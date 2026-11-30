@@ -23,6 +23,8 @@ Repository administrators must configure these GitHub Actions secrets before pub
 - `PACKAGIST_USERNAME` and `PACKAGIST_API_TOKEN` for Packagist. The safe API token of a maintainer
   of `shopware/agentic-commerce` is enough.
 
+A publishing run stops before the Store upload when one of the Packagist secrets is missing.
+
 ## Packagist
 
 `shopware/agentic-commerce` on Packagist is the Git source of a release tag, so every release is

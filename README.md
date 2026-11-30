@@ -72,8 +72,14 @@ Composer installs the extension into `vendor/` and resolves the UCP SDK like any
 The package is the Git source, so it carries no compiled Administration: build it with
 `bin/build-administration.sh`, or with `shopware-cli project ci` in the deployment. Without that
 build the extension works, but its settings in the Administration are missing. Update the extension
-with `composer update shopware/agentic-commerce` and
-`bin/console plugin:update SwagAgenticCommerce`, not through the Administration.
+on the command line, not through the Administration, and build the Administration again, because
+`composer update` replaces the package without a compiled Administration:
+
+```bash
+composer update shopware/agentic-commerce
+bin/console plugin:update SwagAgenticCommerce
+bin/build-administration.sh
+```
 
 Packagist also lists 1.0.0 to 1.4.0. Do not require them: 1.2.0 accepts SDK releases that serve
 another UCP version, and 1.4.0 can break the shop when it is installed through the Administration.

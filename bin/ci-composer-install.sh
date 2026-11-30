@@ -59,7 +59,8 @@ work_dir="$(cd "${work_dir}" && pwd)"
 cd "${shop_dir}"
 read -ra compose <<< "$(lane_detect_compose_cmd)"
 
-in_shop() { "${compose[@]}" exec -T -u "${exec_user}" web sh -c "cd /var/www/html && $1"; }
+# A UID without an entry in the container has HOME=/, where npm cannot create its cache.
+in_shop() { "${compose[@]}" exec -T -u "${exec_user}" -e HOME=/tmp web sh -c "cd /var/www/html && $1"; }
 say() { printf '  %s\n' "$1"; }
 setup_failure() { echo "SETUP FAILURE: $1" >&2; exit 3; }
 

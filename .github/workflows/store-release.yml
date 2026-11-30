@@ -80,8 +80,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.metadata.outputs.version }}
+          PACKAGIST_USERNAME: ${{ secrets.PACKAGIST_USERNAME }}
+          PACKAGIST_API_TOKEN: ${{ secrets.PACKAGIST_API_TOKEN }}
         run: |
           set -euo pipefail
+
+          # packagist-publish runs after the Store upload and the tag, so stop a release without its secrets here.
+          if [[ -z "${PACKAGIST_USERNAME}" || -z "${PACKAGIST_API_TOKEN}" ]]; then
+            echo "PACKAGIST_USERNAME and PACKAGIST_API_TOKEN must be set as secrets. See docs/releasing.md." >&2
+            exit 1
+          fi
 
           main_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')"
           if [[ "${GITHUB_REF_NAME}" != "main" || "${GITHUB_SHA}" != "${main_sha}" ]]; then
