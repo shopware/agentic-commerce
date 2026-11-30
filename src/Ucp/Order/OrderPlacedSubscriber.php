@@ -14,6 +14,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompleter;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManagerInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Lock\LockFactory;
@@ -21,10 +22,12 @@ use Ucp\Sdk\Enum\CheckoutStatus;
 use Ucp\Sdk\Model\Common\Buyer;
 
 /**
- * Records a UCP checkout as completed when the buyer places the order, for example in the
- * storefront after following `continue_url`. Agent-driven completion is covered by
- * {@see CheckoutCompleter}; an order placed anywhere else never reached the completion store,
- * so the checkout read `incomplete` forever and no order webhook ever fired.
+ * Records the order the buyer places, for example in the storefront after following
+ * `continue_url`, as the completion of their UCP checkout. The status follows the order's payment
+ * ({@see CompletionPaymentResult::ofBuyerPlacedOrder()}), as it does after `checkout.complete`.
+ * Agent-driven completion is covered by {@see CheckoutCompleter}; an order placed anywhere else
+ * never reached the completion store, so the checkout read `incomplete` forever and no order
+ * webhook ever fired.
  *
  * @internal
  */
@@ -106,13 +109,15 @@ final class OrderPlacedSubscriber implements EventSubscriberInterface
 
             // Saved before the completion row: a reader that finds the row loads the session
             // afterwards and needs its rotated context token.
+            $payment = CompletionPaymentResult::ofBuyerPlacedOrder($order);
             $this->sessionManager->saveForCheckoutId(
                 $checkoutId,
                 $salesChannelContext,
-                CheckoutStatus::Completed->value,
+                $payment->status->value,
                 $this->buyer($order, $metadata),
                 orderId: $order->getId(),
                 orderDeepLinkCode: $order->getDeepLinkCode(),
+                payment: $payment,
             );
 
             $this->completionStore->complete($checkoutId, $order->getId());

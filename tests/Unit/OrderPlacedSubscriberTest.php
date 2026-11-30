@@ -10,12 +10,17 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Shopware\Core\Checkout\Cart\Event\CheckoutOrderPlacedEvent;
 use Shopware\Core\Checkout\Order\Aggregate\OrderCustomer\OrderCustomerEntity;
+use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionEntity;
+use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Checkout\Order\OrderEntity;
+use Shopware\Core\Checkout\Payment\PaymentMethodEntity;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\PlatformRequest;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
+use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachineStateEntity;
 use Swag\AgenticCommerce\Tests\Unit\System\SalesChannel\Fixtures\StaticSalesChannelTypeResolver;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompleter;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
@@ -23,6 +28,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManagerInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
@@ -35,6 +41,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Ucp\Sdk\Enum\CheckoutStatus;
 use Ucp\Sdk\Model\Common\Buyer;
 use Ucp\Sdk\Model\Order\OrderView;
 use Ucp\Sdk\Model\Webhook\OrderWebhookPayload;
@@ -123,6 +130,42 @@ final class OrderPlacedSubscriberTest extends TestCase
         $subscriber->onOrderPlaced($this->event($this->order()));
 
         self::assertSame(['session', 'row', 'webhook'], $calls, 'The session must carry the rotated context token before the completion row exists');
+    }
+
+    #[Test]
+    public function testABuyerPlacedOrderAwaitingAnExternalPaymentIsRecordedInProgress(): void
+    {
+        $sessionManager = $this->createMock(CheckoutSessionManagerInterface::class);
+        $sessionManager->expects(static::once())
+            ->method('saveForCheckoutId')
+            ->with(
+                self::CHECKOUT_ID,
+                static::isInstanceOf(SalesChannelContext::class),
+                'complete_in_progress',
+                static::isInstanceOf(Buyer::class),
+                [],
+                self::ORDER_ID,
+                self::DEEP_LINK_CODE,
+                null,
+                null,
+                static::callback(static fn (CompletionPaymentResult $payment): bool => CheckoutStatus::CompleteInProgress === $payment->status),
+            );
+
+        $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
+        $completionStore->method('completedOrderId')->willReturn(null);
+        $completionStore->expects(static::once())->method('complete')->with(self::CHECKOUT_ID, self::ORDER_ID);
+
+        $mapper = $this->createMock(ShopwareDataMapperInterface::class);
+        $mapper->method('toOrderView')->willReturn(new OrderView(self::ORDER_ID, 'EUR', [], []));
+        $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
+        $publisher->expects(static::once())
+            ->method('publish')
+            ->with(static::anything(), static::callback(static fn (OrderWebhookPayload $payload): bool => 'order.created' === $payload->event))
+            ->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
+
+        $subscriber = $this->subscriber($this->sessionMetadata(), $sessionManager, $completionStore, $mapper, $publisher);
+
+        $subscriber->onOrderPlaced($this->event($this->orderAwaitingPaymentAt('Swag\\PayPal\\Checkout\\Payment\\Handler\\PayPalPaymentHandler')));
     }
 
     #[Test]
@@ -375,6 +418,28 @@ final class OrderPlacedSubscriberTest extends TestCase
             $orderCustomer->setLastName('Buyer');
             $order->setOrderCustomer($orderCustomer);
         }
+
+        return $order;
+    }
+
+    private function orderAwaitingPaymentAt(string $handlerIdentifier): OrderEntity
+    {
+        $state = new StateMachineStateEntity();
+        $state->setId('33333333333333333333333333333333');
+        $state->setTechnicalName(OrderTransactionStates::STATE_OPEN);
+
+        $paymentMethod = new PaymentMethodEntity();
+        $paymentMethod->setId('44444444444444444444444444444444');
+        $paymentMethod->setHandlerIdentifier($handlerIdentifier);
+
+        $transaction = new OrderTransactionEntity();
+        $transaction->setId('55555555555555555555555555555555');
+        $transaction->setCreatedAt(new \DateTimeImmutable('2026-01-01 10:00:00'));
+        $transaction->setStateMachineState($state);
+        $transaction->setPaymentMethod($paymentMethod);
+
+        $order = $this->order();
+        $order->setTransactions(new OrderTransactionCollection([$transaction]));
 
         return $order;
     }

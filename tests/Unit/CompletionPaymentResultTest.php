@@ -12,6 +12,7 @@ use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionColl
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionEntity;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Checkout\Order\OrderEntity;
+use Shopware\Core\Checkout\Payment\PaymentMethodEntity;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachineStateEntity;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
@@ -22,6 +23,8 @@ use Ucp\Sdk\Enum\CheckoutStatus;
 final class CompletionPaymentResultTest extends TestCase
 {
     private const REDIRECT_URL = 'https://psp.example/pay/1';
+    private const INVOICE_HANDLER = 'Shopware\\Core\\Checkout\\Payment\\Cart\\PaymentHandler\\InvoicePayment';
+    private const PAYPAL_HANDLER = 'Swag\\PayPal\\Checkout\\Payment\\Handler\\PayPalPaymentHandler';
 
     #[Test]
     public function testACompletedSessionStaysCompletedWhileItsTransactionIsOpen(): void
@@ -333,6 +336,118 @@ final class CompletionPaymentResultTest extends TestCase
         self::assertNull(CompletionPaymentResult::failed()->continueUrl(null));
     }
 
+    #[Test]
+    public function testABuyerPlacedOrderWithoutATransactionIsCompleted(): void
+    {
+        self::assertSame(CheckoutStatus::Completed, CompletionPaymentResult::ofBuyerPlacedOrder($this->order())->status);
+    }
+
+    #[Test]
+    public function testABuyerPlacedOrderOpenOnTheShopsOwnPaymentMethodIsCompleted(): void
+    {
+        $order = $this->order($this->transaction(OrderTransactionStates::STATE_OPEN, '2026-01-01 10:00:00', self::INVOICE_HANDLER));
+
+        self::assertSame(CheckoutStatus::Completed, CompletionPaymentResult::ofBuyerPlacedOrder($order)->status);
+    }
+
+    #[Test]
+    public function testABuyerPlacedOrderOpenWithoutAPaymentMethodCountsAsSettledByTheShop(): void
+    {
+        $order = $this->order($this->transaction(OrderTransactionStates::STATE_OPEN, '2026-01-01 10:00:00'));
+
+        self::assertSame(CheckoutStatus::Completed, CompletionPaymentResult::ofBuyerPlacedOrder($order)->status);
+    }
+
+    #[Test]
+    #[DataProvider('externalPaymentHandlers')]
+    public function testABuyerPlacedOrderOpenOnAnExternalPaymentHandlerIsInProgress(string $handlerIdentifier): void
+    {
+        $order = $this->order($this->transaction(OrderTransactionStates::STATE_OPEN, '2026-01-01 10:00:00', $handlerIdentifier));
+        $payment = CompletionPaymentResult::ofBuyerPlacedOrder($order);
+
+        self::assertSame(CheckoutStatus::CompleteInProgress, $payment->status);
+        self::assertSame([], $payment->messages());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function externalPaymentHandlers(): iterable
+    {
+        yield 'payment extension' => [self::PAYPAL_HANDLER];
+        yield 'app' => ['app\\SwagPayPalApp_paypal'];
+    }
+
+    #[Test]
+    #[DataProvider('buyerPlacedAwaitingTransactionStates')]
+    public function testABuyerPlacedOrderStillAwaitingItsPaymentIsInProgressOnEveryHandler(string $transactionState): void
+    {
+        $order = $this->order($this->transaction($transactionState, '2026-01-01 10:00:00', self::INVOICE_HANDLER));
+
+        self::assertSame(CheckoutStatus::CompleteInProgress, CompletionPaymentResult::ofBuyerPlacedOrder($order)->status);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function buyerPlacedAwaitingTransactionStates(): iterable
+    {
+        yield 'in progress' => [OrderTransactionStates::STATE_IN_PROGRESS];
+        yield 'unconfirmed' => [OrderTransactionStates::STATE_UNCONFIRMED];
+        yield 'reminded' => [OrderTransactionStates::STATE_REMINDED];
+    }
+
+    #[Test]
+    #[DataProvider('buyerPlacedSettledTransactionStates')]
+    public function testABuyerPlacedOrderWhosePaymentSettledIsCompleted(string $transactionState): void
+    {
+        $order = $this->order($this->transaction($transactionState, '2026-01-01 10:00:00', self::PAYPAL_HANDLER));
+
+        self::assertSame(CheckoutStatus::Completed, CompletionPaymentResult::ofBuyerPlacedOrder($order)->status);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function buyerPlacedSettledTransactionStates(): iterable
+    {
+        yield 'paid' => [OrderTransactionStates::STATE_PAID];
+        yield 'authorized' => [OrderTransactionStates::STATE_AUTHORIZED];
+        yield 'partially paid' => [OrderTransactionStates::STATE_PARTIALLY_PAID];
+    }
+
+    #[Test]
+    #[DataProvider('buyerPlacedEndedTransactionStates')]
+    public function testABuyerPlacedOrderWhosePaymentEndedWithoutPaymentFailedAndCanBePaidAgain(string $transactionState): void
+    {
+        $order = $this->order($this->transaction($transactionState, '2026-01-01 10:00:00', self::PAYPAL_HANDLER));
+        $payment = CompletionPaymentResult::ofBuyerPlacedOrder($order);
+
+        self::assertSame(CheckoutStatus::Incomplete, $payment->status);
+        self::assertTrue($payment->canBePaidAgain());
+        self::assertSame([], $payment->sessionData());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function buyerPlacedEndedTransactionStates(): iterable
+    {
+        yield 'failed' => [OrderTransactionStates::STATE_FAILED];
+        yield 'cancelled' => [OrderTransactionStates::STATE_CANCELLED];
+    }
+
+    #[Test]
+    public function testTheNewestTransactionDecidesForABuyerPlacedOrder(): void
+    {
+        $order = $this->order(
+            $this->transaction(OrderTransactionStates::STATE_FAILED, '2026-01-01 10:00:00', self::PAYPAL_HANDLER),
+            $this->transaction(OrderTransactionStates::STATE_PAID, '2026-01-01 10:05:00', self::PAYPAL_HANDLER),
+        );
+
+        self::assertSame(CheckoutStatus::Completed, CompletionPaymentResult::ofBuyerPlacedOrder($order)->status);
+    }
+
     private function order(OrderTransactionEntity ...$transactions): OrderEntity
     {
         $order = new OrderEntity();
@@ -342,7 +457,7 @@ final class CompletionPaymentResultTest extends TestCase
         return $order;
     }
 
-    private function transaction(string $state, string $createdAt): OrderTransactionEntity
+    private function transaction(string $state, string $createdAt, ?string $handlerIdentifier = null): OrderTransactionEntity
     {
         $stateMachineState = new StateMachineStateEntity();
         $stateMachineState->setId(Uuid::randomHex());
@@ -352,6 +467,13 @@ final class CompletionPaymentResultTest extends TestCase
         $transaction->setId(Uuid::randomHex());
         $transaction->setCreatedAt(new \DateTimeImmutable($createdAt));
         $transaction->setStateMachineState($stateMachineState);
+
+        if (null !== $handlerIdentifier) {
+            $paymentMethod = new PaymentMethodEntity();
+            $paymentMethod->setId(Uuid::randomHex());
+            $paymentMethod->setHandlerIdentifier($handlerIdentifier);
+            $transaction->setPaymentMethod($paymentMethod);
+        }
 
         return $transaction;
     }

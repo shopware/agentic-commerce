@@ -107,6 +107,36 @@ final class CompletionPaymentResult
         return self::failed(false !== ($sessionMetadata[self::SESSION_RETRYABLE_KEY] ?? null));
     }
 
+    /**
+     * The state of an order the buyer placed in the shop, read from its newest transaction. The
+     * shop's own payment handlers never redirect and leave the transaction open until the merchant
+     * settles it, so on one of them an open transaction is as complete as an agent completion with
+     * that handler. Any other handler is still collecting the payment while the transaction awaits it.
+     */
+    public static function ofBuyerPlacedOrder(OrderEntity $order): self
+    {
+        $transaction = self::latestTransaction($order);
+        if (null === $transaction) {
+            return self::completed();
+        }
+
+        $transactionState = $transaction->getStateMachineState()?->getTechnicalName() ?? OrderTransactionStates::STATE_OPEN;
+        if (\in_array($transactionState, self::FAILED_STATES, true)) {
+            return self::failed();
+        }
+
+        if (!\in_array($transactionState, self::AWAITING_STATES, true)) {
+            return self::completed();
+        }
+
+        // Without a payment method to ask, the order counts as settled by the shop.
+        $handlerIdentifier = $transaction->getPaymentMethod()?->getHandlerIdentifier() ?? PlacedOrderPaymentMethodGate::CORE_HANDLER_NAMESPACE;
+        $settledByTheShop = OrderTransactionStates::STATE_OPEN === $transactionState
+            && str_starts_with($handlerIdentifier, PlacedOrderPaymentMethodGate::CORE_HANDLER_NAMESPACE);
+
+        return $settledByTheShop ? self::completed() : self::inProgress();
+    }
+
     public function canBePaidAgain(): bool
     {
         // A payment call that is really running holds the completion lock, so one left in progress has died.

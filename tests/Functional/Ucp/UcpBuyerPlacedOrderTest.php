@@ -7,6 +7,7 @@ namespace Swag\AgenticCommerce\Tests\Functional\Ucp;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -64,7 +65,7 @@ final class UcpBuyerPlacedOrderTest extends TestCase
     public function testAnAgentDrivenCompletionRecordsItsOwnOrder(): void
     {
         $this->configureUcpRuntime();
-        $invoiceHandlerId = $this->advertiseInvoicePaymentHandler();
+        $invoiceHandlerId = ShopwareOfflinePaymentHandler::INVOICE_ID;
         $productId = $this->seedStorefrontProduct('Agent Completed Album', 'UCP-IT-AGENT');
 
         $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', [
