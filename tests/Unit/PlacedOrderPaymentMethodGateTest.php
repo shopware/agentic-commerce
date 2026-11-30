@@ -8,7 +8,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\DebitPayment;
 use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\InvoicePayment;
 use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\PrePayment;
 use Shopware\Core\Checkout\Payment\PaymentMethodCollection;
@@ -39,6 +38,8 @@ final class PlacedOrderPaymentMethodGateTest extends TestCase
     private const UNREGISTERED_HANDLER_ID = 'com.example.unregistered';
     private const EXTENSION_HANDLER_CLASS = 'Swag\\Example\\PspPaymentHandler';
     private const APP_HANDLER_IDENTIFIER = 'app\\ExampleApp_pay';
+    // Named as a string, because Shopware deprecates the class for 6.8.
+    private const DIRECT_DEBIT_HANDLER_CLASS = 'Shopware\\Core\\Checkout\\Payment\\Cart\\PaymentHandler\\DebitPayment';
 
     private PaymentHandlerRegistryInterface&MockObject $handlerRegistry;
 
@@ -151,7 +152,7 @@ final class PlacedOrderPaymentMethodGateTest extends TestCase
     #[Test]
     public function testAnOrderCannotBePaidAgainByAPaymentExtensionWhenOnlyDirectDebitHasPaymentChangeAfterCheckout(): void
     {
-        $this->methodsOfSalesChannel([DebitPayment::class => [true], self::EXTENSION_HANDLER_CLASS => [false]]);
+        $this->methodsOfSalesChannel([self::DIRECT_DEBIT_HANDLER_CLASS => [true], self::EXTENSION_HANDLER_CLASS => [false]]);
 
         self::assertFalse($this->gateOnShopware('6.7.13.0', self::EXTENSION_HANDLER_ID)->canBePaidByAdvertisedHandler(self::SALES_CHANNEL_ID, $this->requestContext()));
     }
@@ -167,7 +168,7 @@ final class PlacedOrderPaymentMethodGateTest extends TestCase
     #[Test]
     public function testAnOrderCanBePaidAgainByAPaymentExtensionAlongsideDirectDebitAndAppPaymentMethods(): void
     {
-        $this->methodsOfSalesChannel([DebitPayment::class => [false], self::APP_HANDLER_IDENTIFIER => [false], self::EXTENSION_HANDLER_CLASS => [true]]);
+        $this->methodsOfSalesChannel([self::DIRECT_DEBIT_HANDLER_CLASS => [false], self::APP_HANDLER_IDENTIFIER => [false], self::EXTENSION_HANDLER_CLASS => [true]]);
 
         self::assertTrue($this->gateOnShopware('6.7.13.0', self::EXTENSION_HANDLER_ID)->canBePaidByAdvertisedHandler(self::SALES_CHANNEL_ID, $this->requestContext()));
     }
