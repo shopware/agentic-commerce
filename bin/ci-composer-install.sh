@@ -154,13 +154,21 @@ for path in / /admin /.well-known/ucp; do
   fi
 done
 
-entrypoints_url="${SHOP_URL}/bundles/swagagenticcommerce/administration/.vite/entrypoints.json"
-admin_entry="$(curl -fsS --max-time 60 "${entrypoints_url}" 2>/dev/null \
-  | jq -r '[.. | strings | select(endswith(".js"))] | first // empty' 2>/dev/null || true)"
-if [[ -z "${admin_entry}" ]]; then
-  fail "${entrypoints_url} names no JavaScript entry."
+# 6.5 and 6.6 build with webpack to a fixed path; 6.7 builds with Vite and names the hashed entry
+# in entrypoints.json.
+admin_dir="/bundles/swagagenticcommerce/administration"
+entrypoints_url="${SHOP_URL}${admin_dir}/.vite/entrypoints.json"
+shopware_version="$(jq -r '.packages[] | select(.name == "shopware/core") | .version | ltrimstr("v")' composer.lock)"
+if [[ "${shopware_version}" == 6.5.* || "${shopware_version}" == 6.6.* ]]; then
+  admin_entry="${admin_dir}/js/swag-agentic-commerce.js"
 else
-  [[ "${admin_entry}" == /* ]] || admin_entry="/bundles/swagagenticcommerce/administration/${admin_entry}"
+  admin_entry="$(curl -fsS --max-time 60 "${entrypoints_url}" 2>/dev/null \
+    | jq -r '.entryPoints["swag-agentic-commerce"].js[0] // empty' 2>/dev/null || true)"
+fi
+if [[ -z "${admin_entry}" ]]; then
+  fail "${entrypoints_url} names no JavaScript entry for swag-agentic-commerce."
+else
+  [[ "${admin_entry}" == /* ]] || admin_entry="${admin_dir}/${admin_entry}"
   admin_entry_bytes="$(curl -fsS -o /dev/null -w '%{size_download}' --max-time 60 "${SHOP_URL}${admin_entry}" || echo 0)"
   if [[ "${admin_entry_bytes}" -gt 0 ]]; then
     say "the Administration entry ${admin_entry} is served (${admin_entry_bytes} bytes)"

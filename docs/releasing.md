@@ -31,7 +31,7 @@ A publishing run stops before the Store upload when one of the Packagist secrets
 available through `composer require` with the same version as in the Store. Unlike the Store
 archive, it carries no bundled SDK and no compiled Administration: Composer resolves the SDK from
 the pin in `composer.json`, and the project builds the Administration. The `composer-install` job in
-`ci.yml` proves that path on every pull request on a 6.7 shop.
+`ci.yml` proves that path on every pull request on the newest 6.5, 6.6 and 6.7 release.
 
 The `packagist-publish` job in `store-release.yml` runs after the tag exists. It asks Packagist to
 read the repository and fails when Composer's metadata does not list the version within ten minutes.
