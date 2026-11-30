@@ -109,6 +109,62 @@ jobs:
     with:
       label_stamp: ${{ github.event_name == 'pull_request' && 'pull-request' || 'none' }}
 
+  # What `composer require shopware/agentic-commerce` from Packagist gives a developer: the Git
+  # source without the bundled SDK or a compiled Administration, so the project resolves the SDK
+  # and builds the assets itself.
+  composer-install:
+    name: Install through Composer (6.7)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          path: agentic-commerce
+
+      - name: Install shopware-cli
+        uses: shopware/shopware-cli-action@v3
+
+      - name: Let Composer authenticate its GitHub downloads
+        env:
+          GITHUB_TOKEN_FOR_COMPOSER: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.composer
+          (umask 077 && jq -n --arg token "${GITHUB_TOKEN_FOR_COMPOSER}" '{"github-oauth": {"github.com": $token}}' > ~/.composer/auth.json)
+
+      - name: Create a shop on the newest 6.7 release
+        run: |
+          set -euo pipefail
+          shopware_version="$(curl -fsS --retry 3 https://repo.packagist.org/p2/shopware/core.json | jq -L agentic-commerce/bin/lib -r '
+            include "packagist";
+            [expanded_releases("shopware/core")[] | .version | ltrimstr("v") | select(test("^6\\.7\\.[0-9]+\\.[0-9]+$"))]
+            | sort_by(split(".") | map(tonumber)) | last // empty')"
+          if [[ -z "${shopware_version}" ]]; then
+            echo "Packagist lists no Shopware 6.7 release." >&2
+            exit 1
+          fi
+          echo "Shopware ${shopware_version}"
+          agentic-commerce/bin/ci-create-shop.sh shop "${shopware_version}" --php-version 8.4
+
+      - name: Require, install and build the plugin
+        run: agentic-commerce/bin/ci-composer-install.sh shop --exec-user "$(id -u)" --work-dir "${RUNNER_TEMP}/composer-install"
+
+      - name: Upload the shop's logs and Composer files
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: composer-install
+          path: |
+            shop/var/log
+            ${{ runner.temp }}/composer-install
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Take the GitHub token off the runner
+        if: always()
+        run: rm -f ~/.composer/auth.json
+
   acceptance:
     uses: ./.github/workflows/acceptance.yml
     with:
@@ -243,6 +299,7 @@ jobs:
       - admin
       - storefront
       - zip-artifact
+      - composer-install
       - acceptance
       - acceptance-scope
       - acceptance-full

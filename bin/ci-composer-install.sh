@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+#
+# Installs the plugin into a shop the way a developer does with `composer require
+# shopware/agentic-commerce` from Packagist: the source packed like GitHub packs a tag, required into
+# vendor/, installed and activated on the command line, then the Administration built by the project.
+#
+# Fails when
+#   - requiring the plugin moved or removed a package the shop already had,
+#   - the plugin did not land in vendor/shopware/agentic-commerce with the SDK next to it,
+#   - plugin:install changed composer.json or composer.lock, so Shopware ran Composer itself,
+#   - the plugin is not active at the required version and managed by Composer,
+#   - the storefront, the Administration, /.well-known/ucp or the plugin's Administration entry
+#     does not answer HTTP 200.
+#
+# Exit codes: 0 passed, 1 a check failed, 2 wrong usage, 3 the shop could not be prepared.
+#
+# Usage: bin/ci-composer-install.sh <shop-dir> [--exec-user <uid>] [--work-dir <dir>]
+#   <shop-dir> is a shop that bin/ci-create-shop.sh made.
+set -euo pipefail
+
+PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=bin/lib/lane.sh
+source "${PLUGIN_ROOT}/bin/lib/lane.sh"
+
+readonly PLUGIN="SwagAgenticCommerce"
+readonly PACKAGE="shopware/agentic-commerce"
+readonly SHOP_URL="http://127.0.0.1:8000"
+readonly ARTIFACTS_DIR="var/composer-artifacts"
+
+shop_dir=""
+exec_user="www-data"
+work_dir=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --exec-user) exec_user="$2"; shift 2 ;;
+    --work-dir) work_dir="$2"; shift 2 ;;
+    -*) echo "Unknown argument: $1" >&2; exit 2 ;;
+    *)
+      if [[ -n "${shop_dir}" ]]; then
+        echo "Unexpected argument: $1" >&2
+        exit 2
+      fi
+      shop_dir="$1"
+      shift
+      ;;
+  esac
+done
+
+if [[ -z "${shop_dir}" ]]; then
+  echo "Usage: bin/ci-composer-install.sh <shop-dir> [--exec-user <uid>] [--work-dir <dir>]" >&2
+  exit 2
+fi
+
+shop_dir="$(cd "${shop_dir}" && pwd)"
+work_dir="${work_dir:-$(mktemp -d)}"
+mkdir -p "${work_dir}"
+work_dir="$(cd "${work_dir}" && pwd)"
+cd "${shop_dir}"
+read -ra compose <<< "$(lane_detect_compose_cmd)"
+
+in_shop() { "${compose[@]}" exec -T -u "${exec_user}" web sh -c "cd /var/www/html && $1"; }
+say() { printf '  %s\n' "$1"; }
+setup_failure() { echo "SETUP FAILURE: $1" >&2; exit 3; }
+
+has_failed=0
+fail() { echo "FAIL: $1" >&2; has_failed=1; }
+
+capture_composer_state() {
+  cp composer.json "${work_dir}/$1-composer.json"
+  cp composer.lock "${work_dir}/$1-composer.lock"
+}
+
+version="$(jq -er '.version' "${PLUGIN_ROOT}/composer.json")"
+
+echo "== packing ${PACKAGE} ${version} the way GitHub packs a tag for Packagist"
+mkdir -p "${ARTIFACTS_DIR}"
+# git archive applies the export-ignore rules of .gitattributes, as GitHub's tag archives do.
+git -C "${PLUGIN_ROOT}" archive --format=zip --prefix=agentic-commerce/ \
+  -o "${shop_dir}/${ARTIFACTS_DIR}/agentic-commerce-${version}.zip" HEAD \
+  || setup_failure "git archive failed."
+in_shop "composer config repositories.agentic-commerce-source '{\"type\": \"artifact\", \"url\": \"${ARTIFACTS_DIR}\"}'" \
+  || setup_failure "the artifact repository could not be configured."
+say "packed $(unzip -Z1 "${ARTIFACTS_DIR}/agentic-commerce-${version}.zip" | wc -l) entries"
+
+echo "== requiring ${PACKAGE}:${version}"
+capture_composer_state before
+in_shop "composer require --no-interaction ${PACKAGE}:${version}" || setup_failure "composer require failed."
+capture_composer_state required
+
+# Added packages are the plugin, the SDK and the SDK's own dependencies. A package the shop already
+# had must stay where it was.
+moved="$(jq -rn --slurpfile before "${work_dir}/before-composer.lock" --slurpfile after "${work_dir}/required-composer.lock" '
+  def packages: ((.packages // []) + (.["packages-dev"] // []))
+    | map({key: .name, value: [.version, (.dist.reference // null)]}) | from_entries;
+  ($before[0] | packages) as $was | ($after[0] | packages) as $now
+  | $was | keys[] | select($was[.] != $now[.])
+  | "\(.): \($was[.] | tojson) -> \($now[.] // "removed" | tojson)"')"
+if [[ -z "${moved}" ]]; then
+  say "no package the shop already had moved"
+else
+  fail "requiring the plugin moved packages the shop already had:"
+  printf '        %s\n' "${moved}" >&2
+fi
+added="$(jq -rn --slurpfile before "${work_dir}/before-composer.lock" --slurpfile after "${work_dir}/required-composer.lock" '
+  [$before[0].packages[].name] as $was
+  | [$after[0].packages[] | select(.name | IN($was[]) | not) | "\(.name) \(.version)"] | join(", ")')"
+say "added: ${added}"
+
+if [[ -f "vendor/${PACKAGE}/composer.json" && ! -e "custom/plugins/${PLUGIN}" ]]; then
+  say "the plugin is in vendor/${PACKAGE}, not in custom/plugins"
+else
+  fail "the plugin is not in vendor/${PACKAGE} alone."
+fi
+for sdk_package in core symfony-bundle; do
+  if [[ -f "vendor/ucp-php-sdk/${sdk_package}/composer.json" ]]; then
+    say "vendor/ucp-php-sdk/${sdk_package} is installed"
+  else
+    fail "vendor/ucp-php-sdk/${sdk_package} is missing."
+  fi
+done
+
+echo "== installing and activating ${PLUGIN}"
+in_shop "php bin/console plugin:refresh && php bin/console plugin:install --activate ${PLUGIN}" \
+  || fail "plugin:install --activate failed."
+capture_composer_state installed
+if cmp -s "${work_dir}/required-composer.json" "${work_dir}/installed-composer.json" \
+  && cmp -s "${work_dir}/required-composer.lock" "${work_dir}/installed-composer.lock"; then
+  say "plugin:install left composer.json and composer.lock alone"
+else
+  fail "plugin:install changed composer.json or composer.lock, so Shopware ran Composer for the plugin."
+fi
+
+plugin_row="$(db_query "SELECT active, version, managed_by_composer, path FROM plugin WHERE name = '${PLUGIN}'")"
+read -r is_active installed_version is_managed_by_composer plugin_path <<< "${plugin_row}"
+if [[ "${is_active}" == "1" && "${installed_version}" == "${version}" && "${is_managed_by_composer}" == "1" ]]; then
+  say "the plugin is active at ${installed_version}, managed by Composer from ${plugin_path}"
+else
+  fail "the plugin record is '${plugin_row}', expected active, ${version} and managed by Composer."
+fi
+
+echo "== building the Administration as the project does"
+in_shop "bin/build-administration.sh" > "${work_dir}/build-administration.log" 2>&1 \
+  || { tail -n 40 "${work_dir}/build-administration.log" >&2; fail "bin/build-administration.sh failed."; }
+in_shop "php bin/console cache:clear" > /dev/null || fail "cache:clear failed."
+
+echo "== checking the shop"
+for path in / /admin /.well-known/ucp; do
+  if lane_wait_for_200 "${SHOP_URL}${path}"; then
+    say "GET ${path}: HTTP 200"
+  else
+    fail "GET ${path} does not answer 200."
+  fi
+done
+
+entrypoints_url="${SHOP_URL}/bundles/swagagenticcommerce/administration/.vite/entrypoints.json"
+admin_entry="$(curl -fsS --max-time 60 "${entrypoints_url}" 2>/dev/null \
+  | jq -r '[.. | strings | select(endswith(".js"))] | first // empty' 2>/dev/null || true)"
+if [[ -z "${admin_entry}" ]]; then
+  fail "${entrypoints_url} names no JavaScript entry."
+else
+  [[ "${admin_entry}" == /* ]] || admin_entry="/bundles/swagagenticcommerce/administration/${admin_entry}"
+  admin_entry_bytes="$(curl -fsS -o /dev/null -w '%{size_download}' --max-time 60 "${SHOP_URL}${admin_entry}" || echo 0)"
+  if [[ "${admin_entry_bytes}" -gt 0 ]]; then
+    say "the Administration entry ${admin_entry} is served (${admin_entry_bytes} bytes)"
+  else
+    fail "the Administration entry ${admin_entry} is not served."
+  fi
+fi
+
+if [[ "${has_failed}" -eq 0 ]]; then
+  echo "== PASS: ${PACKAGE} ${version} installs through Composer and runs from vendor/"
+fi
+exit "${has_failed}"

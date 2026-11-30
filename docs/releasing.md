@@ -13,12 +13,33 @@ Prepare a release in a pull request by updating:
 - `CHANGELOG.md` and `CHANGELOG_de-DE.md`, renaming their `# next version` heading to `# <version>`.
 
 After merging and waiting for the `main` CI run, dispatch a packaging-only run first. Enable
-`publish` only after that succeeds. Publishing uploads the ZIP to the Shopware Store and creates the
-version tag and GitHub release. It does not update the Store listing metadata or remove the Beta
-label.
+`publish` only after that succeeds. Publishing uploads the ZIP to the Shopware Store, creates the
+version tag and GitHub release, and then has Packagist read the new tag. It does not update the
+Store listing metadata or remove the Beta label.
 
-Repository administrators must configure `SHOPWARE_CLI_ACCOUNT_CLIENT_ID` and
-`SHOPWARE_CLI_ACCOUNT_CLIENT_SECRET` as GitHub Actions secrets before publishing.
+Repository administrators must configure these GitHub Actions secrets before publishing:
+
+- `SHOPWARE_CLI_ACCOUNT_CLIENT_ID` and `SHOPWARE_CLI_ACCOUNT_CLIENT_SECRET` for the Store upload;
+- `PACKAGIST_USERNAME` and `PACKAGIST_API_TOKEN` for Packagist. The safe API token of a maintainer
+  of `shopware/agentic-commerce` is enough.
+
+## Packagist
+
+`shopware/agentic-commerce` on Packagist is the Git source of a release tag, so every release is
+available through `composer require` with the same version as in the Store. Unlike the Store
+archive, it carries no bundled SDK and no compiled Administration: Composer resolves the SDK from
+the pin in `composer.json`, and the project builds the Administration. The `composer-install` job in
+`ci.yml` proves that path on every pull request on a 6.7 shop.
+
+The `packagist-publish` job in `store-release.yml` runs after the tag exists. It asks Packagist to
+read the repository and fails when Composer's metadata does not list the version within ten minutes.
+The Store upload and the tag are done by then, so re-run only that job when it fails.
+
+The package has to exist on Packagist before the first release that publishes to it. Submit
+`https://github.com/shopware/agentic-commerce` on Packagist directly before that release, because
+Packagist imports every existing tag on submission and offers the newest one until the release
+lands. Packagist skips a tag whose `composer.json` declares another `version`, so pre-release tags
+such as `v1.3.1-rc.1`, which carry the version of the last release, never reach it.
 
 ## Pre-releases for testing
 

@@ -53,6 +53,31 @@ from Packagist and keeps Composer enabled. When the SDK is not usable, the plugi
 services, routes or bundles at all; do not only suppress `getAdditionalBundles()` errors, because
 the plugin service graph contains SDK interfaces and transport contracts.
 
+## Installation
+
+Install the release archive from the Shopware Store, or upload it under **Extensions → My extensions
+→ Upload extension**. The archive brings the UCP SDK and a compiled Administration, so the shop
+needs neither Composer nor a build step.
+
+A Composer project can require the extension from Packagist instead, from 1.5.0 on:
+
+```bash
+composer require shopware/agentic-commerce:^1.5
+bin/console plugin:refresh
+bin/console plugin:install --activate SwagAgenticCommerce
+bin/build-administration.sh
+```
+
+Composer installs the extension into `vendor/` and resolves the UCP SDK like any other dependency.
+The package is the Git source, so it carries no compiled Administration: build it with
+`bin/build-administration.sh`, or with `shopware-cli project ci` in the deployment. Without that
+build the extension works, but its settings in the Administration are missing. Update the extension
+with `composer update shopware/agentic-commerce` and
+`bin/console plugin:update SwagAgenticCommerce`, not through the Administration.
+
+Packagist also lists 1.0.0 to 1.4.0. Do not require them: 1.2.0 accepts SDK releases that serve
+another UCP version, and 1.4.0 can break the shop when it is installed through the Administration.
+
 ## UCP
 
 UCP provides the transaction contract for agentic shopping. The plugin exposes lane-aware UCP
@@ -366,13 +391,13 @@ update fails.
 
 ## Further reading
 
-| Document                                                                     | What it covers                                                                   |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [docs/local-development.md](docs/local-development.md)                       | Developing the plugin against the three Shopware lanes.                          |
-| [docs/qa.md](docs/qa.md)                                                     | Test suites, what belongs in which layer, smoke modes, build matrix.             |
-| [docs/releasing.md](docs/releasing.md)                                       | Store releases, the SDK version pin, migrations, test packages on pull requests. |
-| [docs/manual-testing.md](docs/manual-testing.md)                             | Manual human test steps on a lane.                                               |
-| [docs/shopware-version-differences.md](docs/shopware-version-differences.md) | Lane-specific administration, build, and runtime differences.                    |
-| [docs/ucp-version-support.md](docs/ucp-version-support.md)                   | Which UCP version the plugin serves, and what an SDK bump means.                 |
-| [CONTRIBUTING.md](CONTRIBUTING.md)                                           | Rules for changes: compatibility, tests, pull requests, changelog entries.       |
-| [AGENTS.md](AGENTS.md)                                                       | What coding agents need beyond CONTRIBUTING.md.                                  |
+| Document                                                                     | What it covers                                                                         |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [docs/local-development.md](docs/local-development.md)                       | Developing the plugin against the three Shopware lanes.                                |
+| [docs/qa.md](docs/qa.md)                                                     | Test suites, what belongs in which layer, smoke modes, build matrix.                   |
+| [docs/releasing.md](docs/releasing.md)                                       | Store and Packagist releases, the SDK pin, migrations, test packages on pull requests. |
+| [docs/manual-testing.md](docs/manual-testing.md)                             | Manual human test steps on a lane.                                                     |
+| [docs/shopware-version-differences.md](docs/shopware-version-differences.md) | Lane-specific administration, build, and runtime differences.                          |
+| [docs/ucp-version-support.md](docs/ucp-version-support.md)                   | Which UCP version the plugin serves, and what an SDK bump means.                       |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                                           | Rules for changes: compatibility, tests, pull requests, changelog entries.             |
+| [AGENTS.md](AGENTS.md)                                                       | What coding agents need beyond CONTRIBUTING.md.                                        |
