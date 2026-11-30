@@ -6,11 +6,13 @@ namespace Swag\AgenticCommerce\Ucp\Order;
 
 use Psr\Log\LoggerInterface;
 use Shopware\Core\Checkout\Order\OrderEntity;
+use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Ucp\Sdk\Exception\ValidationException;
 use Ucp\Sdk\Model\RequestContext;
 use Ucp\Sdk\Model\Webhook\OrderWebhookPayload;
@@ -28,6 +30,8 @@ final class OrderWebhookEmitter
     public function __construct(
         private readonly UcpConfigService $configService,
         private readonly CheckoutWebhookUrlGuard $webhookUrlGuard,
+        private readonly SalesChannelViewProvider $salesChannelViewProvider,
+        private readonly WebhookOrderLoader $orderLoader,
         private readonly OrderPermalinkBuilder $orderPermalinkBuilder,
         private readonly ShopwareDataMapperInterface $mapper,
         private readonly OrderWebhookPublisherInterface $webhookPublisher,
@@ -35,7 +39,7 @@ final class OrderWebhookEmitter
     ) {
     }
 
-    public function publish(string $event, OrderEntity $order, string $checkoutId): void
+    public function publish(string $event, OrderEntity $order, string $checkoutId, Context $context): void
     {
         $salesChannelId = $order->getSalesChannelId();
         $config = $this->configService->getConfig($salesChannelId);
@@ -55,11 +59,24 @@ final class OrderWebhookEmitter
             return;
         }
 
-        $runtimeConfiguration = $config->toRuntimeConfiguration('', $salesChannelId);
+        // Outside a request nothing states the domain, so the sales channel answers for it. A
+        // channel with a UCP profile domain keeps using that one.
+        $fallbackBaseUri = $this->salesChannelViewProvider->firstDomainUrl($salesChannelId, $context) ?? '';
+        $runtimeConfiguration = $config->toRuntimeConfiguration($fallbackBaseUri, $salesChannelId);
         $host = parse_url($runtimeConfiguration->baseUri, \PHP_URL_HOST) ?: '';
+        if ('' === $host) {
+            $this->logger?->warning('Order webhook not sent: the sales channel has no domain to address the order with.', [
+                'event' => $event,
+                'orderId' => $order->getId(),
+            ]);
+
+            return;
+        }
+
         // The same order URL the completion and the read return: `permalink_url` means one
         // thing, and a continue URL is a checkout return address rather than an order page.
         $requestContext = new RequestContext($host, runtimeConfiguration: $runtimeConfiguration);
+        $order = $this->orderLoader->load($order, $context);
         $permalinkUrl = $this->orderPermalinkBuilder->build($order, $requestContext);
 
         $this->webhookPublisher->publish(

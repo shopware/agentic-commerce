@@ -13,12 +13,16 @@ use Shopware\Core\Checkout\Order\Aggregate\OrderCustomer\OrderCustomerEntity;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionCollection;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionEntity;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
+use Shopware\Core\Checkout\Order\OrderCollection;
 use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Checkout\Payment\PaymentMethodEntity;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
 use Shopware\Core\PlatformRequest;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
+use Shopware\Core\System\SalesChannel\SalesChannelCollection;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachineStateEntity;
 use Swag\AgenticCommerce\Tests\Unit\System\SalesChannel\Fixtures\StaticSalesChannelTypeResolver;
@@ -36,6 +40,7 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
 use Swag\AgenticCommerce\Ucp\Order\OrderPlacedSubscriber;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
+use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -382,6 +387,8 @@ final class OrderPlacedSubscriberTest extends TestCase
                     $this->createMock(EntityRepository::class),
                     new StaticSalesChannelTypeResolver(),
                 )),
+                $this->salesChannelViewProvider(),
+                $this->orderLoader(),
                 new OrderPermalinkBuilder(),
                 $mapper ?? $this->createMock(ShopwareDataMapperInterface::class),
                 $publisher,
@@ -390,6 +397,38 @@ final class OrderPlacedSubscriberTest extends TestCase
             $requestStack,
             $logger,
         );
+    }
+
+    /** A sales channel with no domain: the webhook then uses the profile domain from the config. */
+    private function salesChannelViewProvider(): SalesChannelViewProvider
+    {
+        $repository = $this->createMock(EntityRepository::class);
+        $repository->method('search')->willReturn(new EntitySearchResult(
+            'sales_channel',
+            0,
+            new SalesChannelCollection(),
+            null,
+            new Criteria(),
+            Context::createDefaultContext(),
+        ));
+
+        return new SalesChannelViewProvider($repository, new StaticSalesChannelTypeResolver());
+    }
+
+    /** An order that cannot be read back: the webhook then maps the order the event carried. */
+    private function orderLoader(): WebhookOrderLoader
+    {
+        $repository = $this->createMock(EntityRepository::class);
+        $repository->method('search')->willReturn(new EntitySearchResult(
+            'order',
+            0,
+            new OrderCollection(),
+            null,
+            new Criteria(),
+            Context::createDefaultContext(),
+        ));
+
+        return new WebhookOrderLoader($repository);
     }
 
     /**

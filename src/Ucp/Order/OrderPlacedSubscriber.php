@@ -126,7 +126,7 @@ final class OrderPlacedSubscriber implements EventSubscriberInterface
         }
 
         // Published after the lock: delivery may retry for seconds and needs no exclusivity.
-        $this->webhookEmitter->publish('order.created', $order, $checkoutId);
+        $this->webhookEmitter->publish('order.created', $order, $checkoutId, $event->getContext());
     }
 
     /**

@@ -8,8 +8,17 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
+use Shopware\Core\Checkout\Order\Aggregate\OrderAddress\OrderAddressEntity;
+use Shopware\Core\Checkout\Order\OrderCollection;
 use Shopware\Core\Checkout\Order\OrderEntity;
+use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
+use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
+use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
+use Shopware\Core\System\SalesChannel\SalesChannelCollection;
+use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Swag\AgenticCommerce\Tests\Unit\System\SalesChannel\Fixtures\StaticSalesChannelTypeResolver;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
@@ -19,6 +28,7 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
+use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Ucp\Sdk\Model\Order\OrderView;
 use Ucp\Sdk\Model\RequestContext;
@@ -69,12 +79,113 @@ final class OrderWebhookEmitterTest extends TestCase
                 agentAllowlist: ['agent.example'],
             )),
             $this->guard(),
+            $this->salesChannelViewProvider(),
+            $this->orderLoader($order),
             new OrderPermalinkBuilder(),
             $mapper,
             $publisher,
         );
 
-        $emitter->publish('order.created', $order, self::CHECKOUT_ID);
+        $emitter->publish('order.created', $order, self::CHECKOUT_ID, Context::createDefaultContext());
+    }
+
+    #[Test]
+    public function testWithoutAProfileDomainTheSalesChannelDomainAddressesTheOrder(): void
+    {
+        $order = $this->order();
+
+        $mapper = $this->createMock(ShopwareDataMapperInterface::class);
+        $mapper->expects(static::once())
+            ->method('toOrderView')
+            ->with($order, 'https://channel.example/account/order/'.self::DEEP_LINK_CODE, self::CHECKOUT_ID)
+            ->willReturn(new OrderView(self::ORDER_ID, 'EUR', [], []));
+
+        $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
+        $publisher->expects(static::once())
+            ->method('publish')
+            ->with(
+                'https://agent.example/webhook',
+                static::anything(),
+                static::callback(static fn (RequestContext $context): bool => 'channel.example' === $context->host),
+            )
+            ->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
+
+        $emitter = new OrderWebhookEmitter(
+            $this->configService(new UcpConfig(
+                webhookUrlOverride: 'https://agent.example/webhook',
+                agentAllowlist: ['agent.example'],
+            )),
+            $this->guard(),
+            $this->salesChannelViewProvider('https://channel.example'),
+            $this->orderLoader($order),
+            new OrderPermalinkBuilder(),
+            $mapper,
+            $publisher,
+        );
+
+        $emitter->publish('order.created', $order, self::CHECKOUT_ID, Context::createDefaultContext());
+    }
+
+    #[Test]
+    public function testWithoutAnyDomainNothingIsPublished(): void
+    {
+        $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
+        $publisher->expects(static::never())->method('publish');
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(static::once())->method('warning');
+
+        $emitter = new OrderWebhookEmitter(
+            $this->configService(new UcpConfig(
+                webhookUrlOverride: 'https://agent.example/webhook',
+                agentAllowlist: ['agent.example'],
+            )),
+            $this->guard(),
+            $this->salesChannelViewProvider(),
+            $this->orderLoader(),
+            new OrderPermalinkBuilder(),
+            $this->createMock(ShopwareDataMapperInterface::class),
+            $publisher,
+            $logger,
+        );
+
+        $emitter->publish('order.created', $this->order(), self::CHECKOUT_ID, Context::createDefaultContext());
+    }
+
+    #[Test]
+    public function testTheOrderIsReloadedBeforeItIsMapped(): void
+    {
+        // The order the event carries misses associations the view reads, the billing address
+        // the buyer's phone number sits on among them.
+        $billingAddress = new OrderAddressEntity();
+        $billingAddress->setId('33333333333333333333333333333333');
+        $billingAddress->setPhoneNumber('+49 100 200');
+        $hydrated = $this->order();
+        $hydrated->setBillingAddress($billingAddress);
+
+        $mapper = $this->createMock(ShopwareDataMapperInterface::class);
+        $mapper->expects(static::once())
+            ->method('toOrderView')
+            ->with(static::callback(static fn (OrderEntity $order): bool => '+49 100 200' === $order->getBillingAddress()?->getPhoneNumber()))
+            ->willReturn(new OrderView(self::ORDER_ID, 'EUR', [], []));
+
+        $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
+        $publisher->method('publish')->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
+
+        $emitter = new OrderWebhookEmitter(
+            $this->configService(new UcpConfig(
+                profileDomain: 'https://shop.example',
+                webhookUrlOverride: 'https://agent.example/webhook',
+                agentAllowlist: ['agent.example'],
+            )),
+            $this->guard(),
+            $this->salesChannelViewProvider(),
+            $this->orderLoader($hydrated),
+            new OrderPermalinkBuilder(),
+            $mapper,
+            $publisher,
+        );
+
+        $emitter->publish('order.created', $this->order(), self::CHECKOUT_ID, Context::createDefaultContext());
     }
 
     #[Test]
@@ -92,13 +203,15 @@ final class OrderWebhookEmitterTest extends TestCase
                 agentAllowlist: ['agent.example'],
             )),
             $this->guard(),
+            $this->salesChannelViewProvider(),
+            $this->orderLoader(),
             new OrderPermalinkBuilder(),
             $this->createMock(ShopwareDataMapperInterface::class),
             $publisher,
             $logger,
         );
 
-        $emitter->publish('order.created', $this->order(), self::CHECKOUT_ID);
+        $emitter->publish('order.created', $this->order(), self::CHECKOUT_ID, Context::createDefaultContext());
     }
 
     #[Test]
@@ -112,12 +225,14 @@ final class OrderWebhookEmitterTest extends TestCase
         $emitter = new OrderWebhookEmitter(
             $this->configService(new UcpConfig(profileDomain: 'https://shop.example')),
             $this->guard(),
+            $this->salesChannelViewProvider(),
+            $this->orderLoader(),
             new OrderPermalinkBuilder(),
             $mapper,
             $publisher,
         );
 
-        $emitter->publish('order.updated', $this->order(), self::CHECKOUT_ID);
+        $emitter->publish('order.updated', $this->order(), self::CHECKOUT_ID, Context::createDefaultContext());
     }
 
     private function guard(): CheckoutWebhookUrlGuard
@@ -126,6 +241,50 @@ final class OrderWebhookEmitterTest extends TestCase
             $this->createMock(EntityRepository::class),
             new StaticSalesChannelTypeResolver(),
         ));
+    }
+
+    private function salesChannelViewProvider(?string $domainUrl = null): SalesChannelViewProvider
+    {
+        $salesChannels = new SalesChannelCollection();
+        if (null !== $domainUrl) {
+            $domain = new SalesChannelDomainEntity();
+            $domain->setId('44444444444444444444444444444444');
+            $domain->setUrl($domainUrl);
+
+            $salesChannel = new SalesChannelEntity();
+            $salesChannel->setId(self::SALES_CHANNEL_ID);
+            $salesChannel->setDomains(new SalesChannelDomainCollection([$domain]));
+            $salesChannels->add($salesChannel);
+        }
+
+        $repository = $this->createMock(EntityRepository::class);
+        $repository->method('search')->willReturn(new EntitySearchResult(
+            'sales_channel',
+            $salesChannels->count(),
+            $salesChannels,
+            null,
+            new Criteria(),
+            Context::createDefaultContext(),
+        ));
+
+        return new SalesChannelViewProvider($repository, new StaticSalesChannelTypeResolver());
+    }
+
+    private function orderLoader(?OrderEntity $hydrated = null): WebhookOrderLoader
+    {
+        $orders = new OrderCollection(null !== $hydrated ? [$hydrated] : []);
+
+        $repository = $this->createMock(EntityRepository::class);
+        $repository->method('search')->willReturn(new EntitySearchResult(
+            'order',
+            $orders->count(),
+            $orders,
+            null,
+            new Criteria(),
+            Context::createDefaultContext(),
+        ));
+
+        return new WebhookOrderLoader($repository);
     }
 
     private function order(): OrderEntity
