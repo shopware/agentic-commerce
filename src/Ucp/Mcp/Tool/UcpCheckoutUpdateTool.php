@@ -34,7 +34,7 @@ final class UcpCheckoutUpdateTool
      * @param UcpMcpNestedJsonObject $payload
      */
     #[Schema(properties: ['payload' => ['type' => 'object', 'default' => new \stdClass()]])]
-    public function __invoke(string $id, array $payload = [], bool $dryRun = true): McpToolResult
+    public function __invoke(string $id, array $payload = [], bool $dryRun = true): McpToolResult|string
     {
         try {
             $requestPayload = $payload;

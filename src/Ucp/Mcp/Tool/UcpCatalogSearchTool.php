@@ -24,7 +24,7 @@ final class UcpCatalogSearchTool
     ) {
     }
 
-    public function __invoke(string $query = '', int $limit = 10): McpToolResult
+    public function __invoke(string $query = '', int $limit = 10): McpToolResult|string
     {
         try {
             return $this->toolContext->success($this->operationExecutor->execute(new ShoppingOperationRequest(

@@ -25,7 +25,7 @@ final class UcpCartCancelTool
     ) {
     }
 
-    public function __invoke(string $id, bool $dryRun = true): McpToolResult
+    public function __invoke(string $id, bool $dryRun = true): McpToolResult|string
     {
         try {
             return $this->toolContext->executeMutating(

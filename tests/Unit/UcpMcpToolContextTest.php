@@ -134,6 +134,7 @@ final class UcpMcpToolContextTest extends TestCase
                 return ['ok' => true];
             },
         );
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertFalse($result->isError());
         self::assertSame(['ok' => true], $result->data);
@@ -167,6 +168,7 @@ final class UcpMcpToolContextTest extends TestCase
             $fingerprintInput,
             static fn (): array => ['cancelled' => true],
         );
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertFalse($result->isError());
         self::assertSame(['cancelled' => true], $result->data);
@@ -206,6 +208,7 @@ final class UcpMcpToolContextTest extends TestCase
                 return [];
             },
         );
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertFalse($executed);
         self::assertFalse($result->isError());
@@ -392,6 +395,7 @@ final class UcpMcpToolContextTest extends TestCase
         $context = $this->toolContext($this->requestContext());
 
         $result = $context->failure(new ValidationException('UCP-Agent header with a profile URI is required for UCP runtime requests.', ['$.headers.ucp-agent is required']));
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertFailure(
             $result,
@@ -420,6 +424,7 @@ final class UcpMcpToolContextTest extends TestCase
     public function testFailureMapsUcpExceptionsToATypeAndKeepsTheMessage(\Throwable $exception, string $expectedType, string $expectedCode, string $expectedSeverity): void
     {
         $result = $this->toolContext($this->requestContext())->failure($exception);
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         // `code` and `severity` come from the same descriptor the SDK's HTTP listener
         // reads, so an agent gets the machine-readable part of the failure over MCP too
@@ -433,6 +438,7 @@ final class UcpMcpToolContextTest extends TestCase
         $exception = AgentProfileException::unreachable('http://shop.localhost:8088/.well-known/ucp', new \RuntimeException('Connection refused.'));
 
         $result = $this->toolContext($this->requestContext())->failure($exception);
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         // This is the failure the store suite spent a session on: over REST it answered
         // 424 `agent_profile_unreachable` `recoverable`, over MCP it was `internal` with
@@ -454,6 +460,7 @@ final class UcpMcpToolContextTest extends TestCase
         $result = $this->toolContext($this->requestContext())->failure(
             new AccessDeniedHttpException('Customer is not logged in.'),
         );
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertFailure($result, 'Customer is not logged in.', 'invalid_request', ['type' => 'request', 'severity' => 'recoverable']);
     }
@@ -466,6 +473,7 @@ final class UcpMcpToolContextTest extends TestCase
         $result = $this->toolContext($this->requestContext())->failure(
             new ServiceUnavailableHttpException(null, 'Database "shop_prod" on db-01:3306 is not reachable.'),
         );
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertTrue($result->isError());
         self::assertNotNull($result->error);
@@ -477,6 +485,7 @@ final class UcpMcpToolContextTest extends TestCase
     public function testFailureDoesNotLeakNonUcpExceptionMessages(): void
     {
         $result = $this->toolContext($this->requestContext())->failure(new \RuntimeException('SQLSTATE[42S02]: table "secret" does not exist'));
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertFailure($result, 'The tool call failed unexpectedly.', 'internal_error', ['type' => 'internal', 'severity' => 'unrecoverable']);
     }
@@ -488,6 +497,7 @@ final class UcpMcpToolContextTest extends TestCase
         $logger = new CollectingLogger();
 
         $result = $this->toolContext($this->requestContext(), logger: $logger)->failure($exception);
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         // The generic response is deliberate; the exception vanishing with it was not.
         // Without this the only way to see the cause was to call the same operation over
@@ -536,6 +546,7 @@ final class UcpMcpToolContextTest extends TestCase
             },
             true,
         );
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertTrue($executed, 'A dry run must still run the operation, otherwise it validates nothing.');
         self::assertFalse($result->isError());
@@ -557,6 +568,7 @@ final class UcpMcpToolContextTest extends TestCase
             $this->requestContext(idempotencyRequired: true, idempotencyKey: 'idem-key'),
             idempotencyService: $idempotencyService,
         )->executeMutating('cart.cancel', ['id' => 'cart-id'], static fn (): array => ['cancelled' => true], true);
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertFalse($result->isError());
         self::assertSame(['cancelled' => true], $result->data);
@@ -625,6 +637,7 @@ final class UcpMcpToolContextTest extends TestCase
                 return $preview;
             },
         );
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertSame($preview, $result);
     }
@@ -649,6 +662,7 @@ final class UcpMcpToolContextTest extends TestCase
             true,
             static fn (): McpToolResult => $preview,
         );
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertSame($preview, $result);
     }
@@ -694,6 +708,7 @@ final class UcpMcpToolContextTest extends TestCase
     public function testSuccessOmitsTheDryRunFlagForReadOnlyTools(): void
     {
         $result = $this->toolContext($this->requestContext())->success(['products' => []]);
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertFalse($result->isError());
         self::assertSame(['products' => []], $result->data);
@@ -711,6 +726,7 @@ final class UcpMcpToolContextTest extends TestCase
             ['id' => 'checkout-id', 'status' => 'incomplete'],
             ['Checkout is incomplete.'],
         );
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertFalse($result->isError());
         self::assertSame(['id' => 'checkout-id', 'status' => 'incomplete'], $result->data);
@@ -732,12 +748,47 @@ final class UcpMcpToolContextTest extends TestCase
             'checkout.complete',
             ['id' => 'checkout-id', 'status' => 'ready_for_complete'],
         );
+        self::assertInstanceOf(McpToolResult::class, $result);
 
         self::assertFalse($result->isError());
         self::assertTrue($result->meta['dryRun']);
         self::assertSame(
             ['operation' => 'checkout.complete', 'committed' => false, 'wouldSucceed' => true, 'blockers' => []],
             $result->meta['preview'],
+        );
+    }
+
+    #[Test]
+    public function testSuccessReturnsTheLegacyEnvelopeWhereCoreHasNoToolResult(): void
+    {
+        $result = $this->toolContext($this->requestContext(), toolResults: false)->success(['id' => 'cart-id'], false);
+
+        self::assertSame('{"success":true,"dryRun":false,"data":{"id":"cart-id"}}', $result);
+    }
+
+    #[Test]
+    public function testPreviewReturnsTheLegacyEnvelopeWhereCoreHasNoToolResult(): void
+    {
+        $result = $this->toolContext($this->requestContext(), toolResults: false)->preview(
+            'checkout.complete',
+            ['id' => 'checkout-id'],
+            ['Checkout is incomplete.'],
+        );
+
+        self::assertSame(
+            '{"success":true,"dryRun":true,"preview":{"operation":"checkout.complete","committed":false,"wouldSucceed":false,"blockers":["Checkout is incomplete."]},"data":{"id":"checkout-id"}}',
+            $result,
+        );
+    }
+
+    #[Test]
+    public function testFailureReturnsTheLegacyEnvelopeWhereCoreHasNoToolResult(): void
+    {
+        $result = $this->toolContext($this->requestContext(), toolResults: false)->failure(new ValidationException('Invalid cart.', ['$.id is required']));
+
+        self::assertSame(
+            '{"success":false,"error":{"type":"validation","message":"Invalid cart.","code":"invalid_request","severity":"recoverable","violations":["$.id is required"]}}',
+            $result,
         );
     }
 
@@ -761,6 +812,7 @@ final class UcpMcpToolContextTest extends TestCase
         ?IdempotencyServiceInterface $idempotencyService = null,
         ?Connection $connection = null,
         ?LoggerInterface $logger = null,
+        bool $toolResults = true,
     ): UcpMcpToolContext {
         $request = Request::create('https://shop.example/ucp/mcp');
         $request->attributes->set(SymfonyRequestContextFactory::REQUEST_CONTEXT_ATTRIBUTE, $requestContext);
@@ -771,6 +823,7 @@ final class UcpMcpToolContextTest extends TestCase
             $this->requestStack($request),
             $connection ?? $this->createMock(Connection::class),
             $logger ?? new NullLogger(),
+            $toolResults,
         );
     }
 

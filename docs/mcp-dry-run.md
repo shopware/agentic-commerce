@@ -24,9 +24,9 @@ Read-only already, so no `dryRun`: `cart-get`, `catalog-lookup`, `catalog-search
 
 ## Response shape
 
-The tools return core's `McpToolResult` (Shopware 6.7.16.0 and later, see
-[version differences](shopware-version-differences.md)). The operation result is the result's
-`data`; the dry-run flag is metadata. A rolled-back dry run returns the real operation result:
+On Shopware 6.7.16.0 and later the tools return core's `McpToolResult`. The operation result is the
+result's `data`; the dry-run flag is metadata. A rolled-back dry run returns the real operation
+result:
 
 ```php
 McpToolResult::success($operationResult, ['dryRun' => true]);
@@ -49,6 +49,14 @@ A failure is `McpToolResult::failure()` with the UCP error code (`invalid_reques
 as its code and `type`, `severity` and, for validation errors, `violations` as its details. Clients
 on 2025-06-18 or later get all of them in `structuredContent.error`; the legacy text envelope
 carries only `error` (the message) and `code`.
+
+Before 6.7.16.0 core has no `McpToolResult`, so `UcpMcpToolContext` returns the envelope string
+itself, with the metadata next to `data` and the error details inside `error`:
+
+```json
+{ "success": true, "dryRun": true, "data": { "…": "the operation result" } }
+{ "success": false, "error": { "type": "validation", "message": "…", "code": "invalid_request", "severity": "recoverable" } }
+```
 
 ## Why `checkout-complete` is different
 

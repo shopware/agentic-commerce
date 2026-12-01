@@ -24,7 +24,7 @@ final class UcpOrderGetTool
     ) {
     }
 
-    public function __invoke(string $id): McpToolResult
+    public function __invoke(string $id): McpToolResult|string
     {
         try {
             return $this->toolContext->success($this->operationExecutor->execute(new ShoppingOperationRequest(

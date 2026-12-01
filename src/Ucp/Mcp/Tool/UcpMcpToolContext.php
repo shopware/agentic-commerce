@@ -9,6 +9,7 @@ use Psr\Log\LoggerInterface;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
 use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
+use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -35,13 +36,20 @@ use Ucp\Sdk\Service\IdempotencyServiceInterface;
 #[Package('checkout')]
 final class UcpMcpToolContext
 {
+    private readonly bool $toolResults;
+
+    /**
+     * @param bool|null $toolResults whether to return `McpToolResult`; null detects whether core has it
+     */
     public function __construct(
         private readonly SymfonyRequestContextFactory $requestContextFactory,
         private readonly IdempotencyServiceInterface $idempotencyService,
         private readonly RequestStack $requestStack,
         private readonly Connection $connection,
         private readonly LoggerInterface $logger,
+        ?bool $toolResults = null,
     ) {
+        $this->toolResults = $toolResults ?? UcpMcpToolset::coreSupportsToolResults();
     }
 
     public function requestContext(): RequestContext
@@ -72,11 +80,11 @@ final class UcpMcpToolContext
      * through here is what keeps the validation below from being skipped on the
      * exact path where skipping it matters most.
      *
-     * @param UcpMcpJsonObject                                $fingerprintInput
-     * @param callable(RequestContext): UcpMcpOperationResult $execute
-     * @param (callable(RequestContext): McpToolResult)|null  $preview          renders a read-only preview for a tool whose effects a rollback does not undo
+     * @param UcpMcpJsonObject                                        $fingerprintInput
+     * @param callable(RequestContext): UcpMcpOperationResult         $execute
+     * @param (callable(RequestContext): (McpToolResult|string))|null $preview          renders a read-only preview for a tool whose effects a rollback does not undo
      */
-    public function executeMutating(string $operation, array $fingerprintInput, callable $execute, bool $dryRun = false, ?callable $preview = null): McpToolResult
+    public function executeMutating(string $operation, array $fingerprintInput, callable $execute, bool $dryRun = false, ?callable $preview = null): McpToolResult|string
     {
         $context = $this->requestContext();
 
@@ -145,9 +153,9 @@ final class UcpMcpToolContext
      * @param UcpMcpOperationResult $data
      * @param list<string>          $blockers
      */
-    public function preview(string $operation, array|UcpOperationResponse $data, array $blockers = []): McpToolResult
+    public function preview(string $operation, array|UcpOperationResponse $data, array $blockers = []): McpToolResult|string
     {
-        return McpToolResult::success($this->normalizeData($data), [
+        return $this->result($this->normalizeData($data), [
             'dryRun' => true,
             'preview' => [
                 'operation' => $operation,
@@ -170,7 +178,7 @@ final class UcpMcpToolContext
      *
      * @param callable(RequestContext): UcpMcpOperationResult $execute
      */
-    private function previewMutation(callable $execute, RequestContext $context): McpToolResult
+    private function previewMutation(callable $execute, RequestContext $context): McpToolResult|string
     {
         $this->connection->beginTransaction();
 
@@ -304,20 +312,21 @@ final class UcpMcpToolContext
      * 424 `agent_profile_unreachable` `recoverable` and 401 for the other.
      *
      * The descriptor's `code` is the error code; `type`, `severity` and any
-     * `violations` are the error details. That is how core's McpToolResultParser read
-     * the `{"success": false, "error": {…}}` string this method returned before, so a
-     * client on a current protocol revision sees the same structured error.
+     * `violations` are the error details. That is how core's McpToolResultParser reads
+     * the `{"success": false, "error": {…}}` string returned where core has no
+     * McpToolResult, so both reach a client as the same structured error.
      *
      * Every throwable is logged before it is flattened. The generic response is
      * deliberate, but the exception used to vanish with it — a failure an operator
      * could only reproduce by calling the same operation over REST, where the
      * listener does not swallow it. Logging server-side leaks nothing to the client.
      */
-    public function failure(\Throwable $exception): McpToolResult
+    public function failure(\Throwable $exception): McpToolResult|string
     {
         $this->logger->error('UCP MCP tool call failed.', ['exception' => $exception]);
 
         $descriptor = $this->describe($exception);
+        $message = $descriptor->internal ? 'The tool call failed unexpectedly.' : $exception->getMessage();
 
         $details = [
             'type' => $descriptor->type,
@@ -328,11 +337,14 @@ final class UcpMcpToolContext
             $details['violations'] = $exception->getViolations();
         }
 
-        return McpToolResult::failure(
-            $descriptor->internal ? 'The tool call failed unexpectedly.' : $exception->getMessage(),
-            $descriptor->code,
-            $details,
-        );
+        if ($this->toolResults) {
+            return McpToolResult::failure($message, $descriptor->code, $details);
+        }
+
+        return json_encode([
+            'success' => false,
+            'error' => ['type' => $descriptor->type, 'message' => $message, 'code' => $descriptor->code] + $details,
+        ], \JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -366,9 +378,24 @@ final class UcpMcpToolContext
      * @param UcpMcpOperationResult $data
      * @param bool|null             $dryRun whether the caller mutated state; null for read-only tools, which never do
      */
-    public function success(array|UcpOperationResponse $data, ?bool $dryRun = null): McpToolResult
+    public function success(array|UcpOperationResponse $data, ?bool $dryRun = null): McpToolResult|string
     {
-        return McpToolResult::success($this->normalizeData($data), null === $dryRun ? [] : ['dryRun' => $dryRun]);
+        return $this->result($this->normalizeData($data), null === $dryRun ? [] : ['dryRun' => $dryRun]);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $meta
+     *
+     * @see UcpMcpToolset::coreSupportsToolResults()
+     */
+    private function result(array $data, array $meta): McpToolResult|string
+    {
+        if ($this->toolResults) {
+            return McpToolResult::success($data, $meta);
+        }
+
+        return json_encode(['success' => true] + $meta + ['data' => $data], \JSON_THROW_ON_ERROR);
     }
 
     /**

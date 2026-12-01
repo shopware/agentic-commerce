@@ -24,7 +24,7 @@ final class UcpCatalogLookupTool
     ) {
     }
 
-    public function __invoke(string $ids = '[]'): McpToolResult
+    public function __invoke(string $ids = '[]'): McpToolResult|string
     {
         try {
             return $this->toolContext->success($this->operationExecutor->execute(new ShoppingOperationRequest(

@@ -159,20 +159,20 @@ final class UcpMcpToolDryRunContractTest extends TestCase
     }
 
     /**
-     * Core reads a tool's result from its declared return type: a native `McpToolResult` is rendered
-     * as structured content, while the legacy `{"success": …}` string goes through a parser that core
-     * deprecates for 6.8. A tool that drifted back to `string` would still pass its own tests.
+     * A tool passes on what UcpMcpToolContext builds: a `McpToolResult` where core has it (6.7.16.0),
+     * the legacy `{"success": …}` string before. A tool narrowed to either type breaks the other lines.
      */
     #[DataProvider('mutatingToolProvider')]
     #[DataProvider('readOnlyToolProvider')]
     #[Test]
-    public function testEveryToolReturnsAToolResult(string $tool): void
+    public function testEveryToolReturnsAToolResultOrTheLegacyString(string $tool): void
     {
         $type = (new \ReflectionMethod(self::TOOL_NAMESPACE.$tool, '__invoke'))->getReturnType();
 
-        self::assertInstanceOf(\ReflectionNamedType::class, $type);
-        self::assertFalse($type->allowsNull());
-        self::assertSame(McpToolResult::class, $type->getName());
+        self::assertInstanceOf(\ReflectionUnionType::class, $type);
+        $names = array_map(static fn (\ReflectionType $member): string => $member instanceof \ReflectionNamedType ? $member->getName() : (string) $member, $type->getTypes());
+        sort($names);
+        self::assertSame([McpToolResult::class, 'string'], $names);
     }
 
     /**

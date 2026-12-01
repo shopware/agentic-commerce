@@ -83,12 +83,13 @@ final class UcpMcpToolOperationTest extends TestCase
             $requestStack,
             $this->createMock(Connection::class),
             new NullLogger(),
+            true,
         );
     }
 
     /**
-     * @param \Closure(ShoppingOperationExecutor, UcpMcpToolContext): McpToolResult $call
-     * @param array<string, mixed>                                                  $payload
+     * @param \Closure(ShoppingOperationExecutor, UcpMcpToolContext): (McpToolResult|string) $call
+     * @param array<string, mixed>                                                           $payload
      */
     #[DataProvider('toolCalls')]
     public function testToolRendersARefusedOperationAsAToolError(\Closure $call, string $operation, array $payload): void
@@ -100,6 +101,7 @@ final class UcpMcpToolOperationTest extends TestCase
 
         $result = $call($this->executor, $this->toolContext);
 
+        self::assertInstanceOf(McpToolResult::class, $result);
         $error = $result->error;
         self::assertNotNull($error);
         self::assertSame('Request does not match the schema.', $error->message);
@@ -107,7 +109,7 @@ final class UcpMcpToolOperationTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{\Closure(ShoppingOperationExecutor, UcpMcpToolContext): McpToolResult, string, array<string, mixed>}>
+     * @return iterable<string, array{\Closure(ShoppingOperationExecutor, UcpMcpToolContext): (McpToolResult|string), string, array<string, mixed>}>
      */
     public static function toolCalls(): iterable
     {

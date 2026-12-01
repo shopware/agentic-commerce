@@ -25,7 +25,7 @@ final class UcpDiscountApplyTool
     ) {
     }
 
-    public function __invoke(string $cartId, string $code, bool $dryRun = true): McpToolResult
+    public function __invoke(string $cartId, string $code, bool $dryRun = true): McpToolResult|string
     {
         try {
             $requestPayload = ['cart_id' => $cartId, 'code' => $code];

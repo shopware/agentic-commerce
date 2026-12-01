@@ -33,13 +33,11 @@ final class UcpMcpToolset
     }
 
     /**
-     * Whether core can take the `McpToolResult` the UCP tools return (from 6.7.16.0). Before that the
-     * tools would have to return the `{"success": …}` string that core deprecates, so they are not
-     * registered at all and the MCP transport is not offered.
+     * Whether core takes a `McpToolResult` from a tool (from 6.7.16.0). Before that the UCP tools
+     * return the `{"success": …}` string, which core deprecates once it has the result.
      *
-     * Both classes arrived in 6.7.16.0. The renderer, which turns the result into the MCP result,
-     * is checked too because the tests declare a `McpToolResult` stub on older lanes, and that
-     * stub must not make a kernel booted in the same process register the tools.
+     * The renderer is checked too because the tests declare a `McpToolResult` stub on older lanes,
+     * and that stub must not make a kernel booted in the same process return results it cannot render.
      */
     public static function coreSupportsToolResults(): bool
     {

@@ -28,7 +28,8 @@ To keep PHPStan and the trunk lane green we target the v0.5.0 API:
 - **Errors** are returned **in band** by `UcpMcpToolContext::failure()` as
   `McpToolResult::failure()`: the UCP error code is the result's code, `type`, `severity` and
   `violations` are its details. `success()` returns `McpToolResult::success()` the same way, and
-  core renders both into the tool's MCP content (Shopware 6.7.16.0 and later). Throwing instead is
+  core renders both into the tool's MCP content (Shopware 6.7.16.0 and later; before that both
+  return the `{"success": …}` string, see [dry-run](mcp-dry-run.md)). Throwing instead is
   not an option on this version: the MCP server turns any exception into a generic
   `"Error while executing tool"` JSON-RPC error, so the message the agent needs in order to correct
   its call is lost. In-band tool errors are also what the MCP spec recommends, so this stays correct
