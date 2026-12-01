@@ -140,8 +140,15 @@ else
   fail "the plugin record is '${plugin_row}', expected active, ${version} and managed by Composer."
 fi
 
+shopware_version="$(jq -r '.packages[] | select(.name == "shopware/core") | .version | ltrimstr("v")' composer.lock)"
+
 echo "== building the Administration as the project does"
-in_shop "bin/build-administration.sh" > "${work_dir}/build-administration.log" 2>&1 \
+build_command="bin/build-administration.sh"
+if [[ "${shopware_version}" == 6.5.* ]]; then
+  # 6.5 requires Node 18 to 20, and no shop image ships one; bin/ci-admin-smoke.sh relaxes it the same way.
+  build_command="npm_config_engine_strict=false ${build_command}"
+fi
+in_shop "${build_command}" > "${work_dir}/build-administration.log" 2>&1 \
   || { tail -n 40 "${work_dir}/build-administration.log" >&2; fail "bin/build-administration.sh failed."; }
 in_shop "php bin/console cache:clear" > /dev/null || fail "cache:clear failed."
 
@@ -158,7 +165,6 @@ done
 # in entrypoints.json.
 admin_dir="/bundles/swagagenticcommerce/administration"
 entrypoints_url="${SHOP_URL}${admin_dir}/.vite/entrypoints.json"
-shopware_version="$(jq -r '.packages[] | select(.name == "shopware/core") | .version | ltrimstr("v")' composer.lock)"
 if [[ "${shopware_version}" == 6.5.* || "${shopware_version}" == 6.6.* ]]; then
   admin_entry="${admin_dir}/js/swag-agentic-commerce.js"
 else
