@@ -60,10 +60,10 @@ test.describe('Order webhook target and body @UcpKnownBlocked @UcpBlockedByD31',
     test('completion sends the order to the webhook_url the agent publishes', async ({ TestDataService, UcpAgentWithProfile, request }) => {
         const capture = await TestDataService.createWebhookCaptureChannel();
         const agentPublishingWebhookUrl = await UcpAgentWithProfile({ orderWebhookUrl: capture.targetUrl });
-        const { agent, checkoutPath } = await createCompletableCheckout(TestDataService, agentPublishingWebhookUrl);
+        const { agent, salesChannelId, checkoutPath } = await createCompletableCheckout(TestDataService, agentPublishingWebhookUrl);
         await clearCapturedWebhook(request, capture);
 
-        const placedOrder = await placeOrder(agent, checkoutPath);
+        const placedOrder = await placeOrder(TestDataService, agent, salesChannelId, checkoutPath);
 
         const creationWebhook = await readCapturedWebhook(request, capture);
         expect(creationWebhook, 'no webhook reached the URL the agent published').not.toBeNull();

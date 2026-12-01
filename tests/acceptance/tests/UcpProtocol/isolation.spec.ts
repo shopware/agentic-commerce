@@ -86,8 +86,8 @@ test.describe('Sales channel isolation @UcpProtocol', () => {
 
 test.describe('Agent isolation @UcpProtocol', () => {
     test('another agent cannot read an order this agent placed', async ({ TestDataService, UcpAgent, UcpAgentB }) => {
-        const { agent, buyer, channelUrl, checkoutPath } = await createCompletableCheckout(TestDataService, UcpAgent);
-        const placedOrder = await placeOrder(agent, checkoutPath);
+        const { agent, buyer, channelUrl, salesChannelId, checkoutPath } = await createCompletableCheckout(TestDataService, UcpAgent);
+        const placedOrder = await placeOrder(TestDataService, agent, salesChannelId, checkoutPath);
 
         const foreignOrderRefusal = await UcpAgentB.at(channelUrl).rest.send('GET', `/ucp/v1/orders/${placedOrder.id}`);
 

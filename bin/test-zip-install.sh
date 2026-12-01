@@ -1,33 +1,33 @@
 #!/usr/bin/env bash
 #
 # Installs a built extension ZIP into a running Shopware the way a merchant does -- through the
-# admin upload endpoint -- on a shop that does NOT already provide the UCP SDK.
+# admin upload endpoint -- on a shop that does NOT already provide the UCP SDK. With --from-zip it
+# first installs an earlier archive and then updates it to the ZIP under test.
 #
-# This exists because of a defect that shipped. 1.3.0 vendored the SDK into the plugin's own
-# vendor/, Shopware never loads that autoloader, and `plugin:install` therefore died with
-# SdkNotAvailableException on every Shopware version. None of our checks caught it: the unit suite
-# does not install anything, and `extension validate` does not read vendor/.
+# The script refuses to run when the shop can still resolve Ucp\Sdk\... before it starts, because
+# the archive's own bundled copy would then never be exercised and a pass would prove nothing.
 #
-# The archive now ships no dependencies at all and lets Shopware's own `composer require` install
-# them, so what this asserts is that the install brought the SDK into the shop -- not that the
-# plugin found a copy it carried.
+# After the install or update it fails when
+#   - any Composer package outside shopware/agentic-commerce and ucp-php-sdk/* was added, removed
+#     or changed in composer.lock or vendor/composer/installed.json, or the shop's composer.json
+#     still requires shopware/agentic-commerce,
+#   - a directory directly under vendor/ or vendor/<vendor>/ is empty,
+#   - the storefront, the Administration or /.well-known/ucp does not answer HTTP 200.
 #
-# It then takes the SDK away again from the installed, active extension. That is the state an
-# update leaves behind for one request, and 1.3.0 answered 500 on every page in it, storefront
-# included. Anything wired to the SDK outside the SdkAvailability guard -- a service, a route, a
-# bundle, a class the service glob reflects on -- stops the container compiling and fails there.
-#
-# Above all it was invisible locally, because every sw-dev lane installs the SDK at project level
-# as a Composer path repository. The class was always reachable by another route, so the bundled
-# copy was never once exercised. The archive was only ever tested where the thing it ships was
-# already present.
-#
-# Hence the refusal below: if the shop can still resolve Ucp\Sdk\... before we start, this script
-# stops rather than reporting a pass. A green run that proves nothing is worse than no run.
+# Exit codes: 0 passed, 1 the archive under test failed a check, 2 wrong usage, 3 the shop or the
+# base archive could not be set up, so the archive under test was not exercised.
 #
 # Usage:
-#   bin/test-zip-install.sh --zip <file> --container <name> --shop-url <url> [--admin-user admin]
-#                           [--admin-pass shopware] [--sync-session <mutagen session>]
+#   bin/test-zip-install.sh --zip <file> --container <name> --shop-url <url> [--from-zip <file>]
+#                           [--older-packages] [--admin-user admin] [--admin-pass shopware]
+#                           [--exec-user www-data] [--work-dir <dir>] [--keep]
+#                           [--sync-session <mutagen session>]
+#
+# --older-packages    The shop has older Symfony packages. A --from-zip archive that Shopware has
+#                     to install through Composer (1.4.0) is then required on the command line,
+#                     because installing it through the Administration is the defect.
+# --exec-user         User of the docker exec calls. Defaults to www-data; a shop whose web
+#                     container runs as the host user needs that user's uid.
 #
 # Example (sw-dev lane 6.5):
 #   bin/test-zip-install.sh --zip ~/Downloads/SwagAgenticCommerce-1.3.99.zip \
@@ -38,21 +38,33 @@ set -euo pipefail
 
 PLUGIN="SwagAgenticCommerce"
 SDK_PROBE_CLASS='Ucp\Sdk\Symfony\UcpSdkBundle'
+BUNDLED_SDK_MARKER=".swag-agentic-commerce-bundled-sdk"
+OWN_PACKAGES='^(shopware/agentic-commerce|ucp-php-sdk/.+)$'
 
 zip_file=""
+from_zip=""
 container=""
 shop_url=""
 admin_user="admin"
 admin_pass="shopware"
+exec_user="www-data"
+work_dir=""
+is_kept=0
+has_older_packages=0
 sync_session=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --zip) zip_file="$2"; shift 2 ;;
+    --from-zip) from_zip="$2"; shift 2 ;;
     --container) container="$2"; shift 2 ;;
     --shop-url) shop_url="${2%/}"; shift 2 ;;
     --admin-user) admin_user="$2"; shift 2 ;;
     --admin-pass) admin_pass="$2"; shift 2 ;;
+    --exec-user) exec_user="$2"; shift 2 ;;
+    --work-dir) work_dir="$2"; shift 2 ;;
+    --keep) is_kept=1; shift ;;
+    --older-packages) has_older_packages=1; shift ;;
     --sync-session) sync_session="$2"; shift 2 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -66,29 +78,53 @@ for required in zip_file container shop_url; do
 done
 
 [[ -f "${zip_file}" ]] || { echo "No such zip: ${zip_file}" >&2; exit 2; }
+if [[ -n "${from_zip}" && ! -f "${from_zip}" ]]; then
+  echo "No such zip: ${from_zip}" >&2
+  exit 2
+fi
 
-in_shop() { docker exec -u www-data "${container}" sh -c "cd /var/www/html && $1"; }
+if [[ -z "${work_dir}" ]]; then
+  work_dir="$(mktemp -d)"
+fi
+mkdir -p "${work_dir}"
+work_dir="$(cd "${work_dir}" && pwd)"
+
+in_shop() { docker exec -u "${exec_user}" "${container}" sh -c "cd /var/www/html && $1"; }
 
 say() { printf '  %s\n' "$1"; }
 
-# Print curl's status code, or 000 when there is not one. Keeps the code when curl prints it and
-# then exits non-zero anyway, which is how "404000" happened.
-http_status() {
-  local status
-  status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time "${2:-120}" "$1" 2>/dev/null || true)"
+setup_failure() {
+  echo "SETUP FAILURE: $1" >&2
+  echo "  The archive under test was not exercised." >&2
+  exit 3
+}
 
-  if [[ ! "${status}" =~ ^[0-9]{3}$ ]]; then
-    status="000"
+fail_step() {
+  if [[ "$1" == "base" ]]; then
+    setup_failure "$2"
   fi
+  echo "FAIL: $2" >&2
+  check_composer_state || true
+  exit 1
+}
 
-  printf '%s' "${status}"
+api() { curl -sS -o "$2" -w '%{http_code}' --max-time 300 -H "Authorization: Bearer ${token}" "${@:3}"; }
+
+archive_version() { unzip -p "$1" "${PLUGIN}/composer.json" | jq -r '.version'; }
+
+# 1.4.0 ships neither the bundled SDK nor the marker of 1.3.0, so Shopware has to install it
+# through Composer.
+archive_needs_composer() {
+  local listing
+  listing="$(unzip -Z1 "$1")"
+  ! grep -qE "^${PLUGIN}/(lib/ucp-php-sdk/|\\${BUNDLED_SDK_MARKER}\$)" <<< "${listing}"
 }
 
 # Authenticate before temporarily removing a plugin that may already be active.
 token=$(curl -sS -X POST "${shop_url}/api/oauth/token" -H 'Content-Type: application/json' \
   -d "{\"client_id\":\"administration\",\"grant_type\":\"password\",\"scopes\":\"write\",\"username\":\"${admin_user}\",\"password\":\"${admin_pass}\"}" \
-  | python3 -c 'import json,sys; print(json.load(sys.stdin).get("access_token",""))')
-[[ -n "${token}" ]] || { echo "Could not obtain an admin token from ${shop_url}." >&2; exit 1; }
+  | jq -r '.access_token // empty' || true)
+[[ -n "${token}" ]] || setup_failure "Could not obtain an admin token from ${shop_url}."
 
 # ---------------------------------------------------------------------------------------------
 # Restore. Registered before anything is moved, so an interrupted run still puts the lane back.
@@ -98,7 +134,6 @@ composer_backed_up=0
 registry_backed_up=0
 plugin_moved=0
 sdk_moved=0
-sdk_hidden=0
 archive_present=0
 # Invoked from the EXIT trap below, which shellcheck cannot see.
 # shellcheck disable=SC2317,SC2329
@@ -107,6 +142,10 @@ restore() {
     return 0
   fi
   restored=1
+  if [[ "${is_kept}" -eq 1 ]]; then
+    say "shop left as it is (--keep)"
+    return 0
+  fi
   echo "== restoring the lane"
   if [[ "${composer_backed_up}" -eq 1 ]]; then
     in_shop "cp /tmp/zit-composer.json composer.json && cp /tmp/zit-composer.lock composer.lock" || true
@@ -125,9 +164,6 @@ restore() {
     in_shop "rm -rf custom/plugins/${PLUGIN}" || true
     api POST /dev/null -X POST "${shop_url}/api/_action/extension/refresh" >/dev/null || true
     in_shop "php bin/console cache:clear --no-warmup" >/dev/null 2>&1 || true
-  fi
-  if [[ "${sdk_hidden}" -eq 1 ]]; then
-    in_shop "rm -rf vendor/ucp-php-sdk && mv /tmp/zit-sdk-hidden vendor/ucp-php-sdk" || true
   fi
   if [[ "${sdk_moved}" -eq 1 ]]; then
     in_shop "rm -rf vendor/ucp-php-sdk && mv /tmp/zit-sdk vendor/ucp-php-sdk" || true
@@ -154,16 +190,19 @@ if [[ -n "${sync_session}" ]]; then
   fi
 fi
 
-in_shop "test ! -e /tmp/zit-plugin && test ! -e /tmp/zit-sdk"
-in_shop "cp composer.json /tmp/zit-composer.json && cp composer.lock /tmp/zit-composer.lock"
+in_shop "test ! -e /tmp/zit-plugin && test ! -e /tmp/zit-sdk" \
+  || setup_failure "a previous run left /tmp/zit-plugin or /tmp/zit-sdk in the shop."
+in_shop "cp composer.json /tmp/zit-composer.json && cp composer.lock /tmp/zit-composer.lock" \
+  || setup_failure "composer.json and composer.lock could not be backed up."
 composer_backed_up=1
-in_shop "cp vendor/composer/installed.json /tmp/zit-installed.json && cp vendor/composer/installed.php /tmp/zit-installed.php"
+in_shop "cp vendor/composer/installed.json /tmp/zit-installed.json && cp vendor/composer/installed.php /tmp/zit-installed.php" \
+  || setup_failure "Composer's package registry could not be backed up."
 registry_backed_up=1
 
 # A development lane also registers the plugin and SDK in Composer's package registry.
 # Leaving those entries behind makes Shopware treat the ZIP as Composer-managed and
 # skip its shipped dependencies, even though the registered SDK files were moved away.
-docker exec -i -u www-data "${container}" php <<'PHP'
+docker exec -i -u "${exec_user}" "${container}" php <<'PHP' || setup_failure "the plugin and the SDK could not be removed from the Composer files."
 <?php
 chdir('/var/www/html');
 $names = ['shopware/agentic-commerce', 'ucp-php-sdk/core', 'ucp-php-sdk/symfony-bundle'];
@@ -184,15 +223,15 @@ foreach ($names as $name) {
 file_put_contents('vendor/composer/installed.php', '<?php return '.var_export($versions, true).';');
 PHP
 
-# A development lane has the plugin source checked out here; a CI lane boots without it
-# (ci-smoke.sh with CI_SMOKE_SKIP_PLUGIN=1 removes it). Either way what must not be present when
-# the archive is uploaded is a second copy of the plugin.
+# A development lane has the plugin source checked out here; the shops of the zip-install job have
+# none. Either way what must not be present when the archive is uploaded is a second copy of the
+# plugin.
 if in_shop "test -d custom/plugins/${PLUGIN}"; then
-  in_shop "mv custom/plugins/${PLUGIN} /tmp/zit-plugin"
+  in_shop "mv custom/plugins/${PLUGIN} /tmp/zit-plugin" || setup_failure "the plugin source could not be moved aside."
   plugin_moved=1
 fi
 if in_shop "test -d vendor/ucp-php-sdk"; then
-  in_shop "mv vendor/ucp-php-sdk /tmp/zit-sdk"
+  in_shop "mv vendor/ucp-php-sdk /tmp/zit-sdk" || setup_failure "the project-level SDK could not be moved aside."
   sdk_moved=1
 fi
 say "moved aside: plugin source (${plugin_moved}), project-level SDK (${sdk_moved})"
@@ -202,67 +241,243 @@ say "moved aside: plugin source (${plugin_moved}), project-level SDK (${sdk_move
 probe=$(in_shop "php -r 'require \"vendor/autoload.php\"; echo class_exists(\"${SDK_PROBE_CLASS//\\/\\\\}\") ? \"yes\" : \"no\";'" 2>/dev/null || echo "error")
 if [[ "${probe}" != "no" ]]; then
   echo "REFUSING TO RUN: the shop can still resolve ${SDK_PROBE_CLASS} (probe: ${probe})." >&2
-  echo "  The archive's own vendored copy would never be exercised, so a pass would be" >&2
+  echo "  The archive's own bundled copy would never be exercised, so a pass would be" >&2
   echo "  meaningless. Remove the project-level SDK first." >&2
-  exit 1
+  exit 3
 fi
 say "confirmed: ${SDK_PROBE_CLASS} is NOT resolvable by the shop"
 
-# ---------------------------------------------------------------------------------------------
-echo "== installing the archive through the admin upload endpoint"
+capture_composer_state() {
+  in_shop "cat composer.json" > "${work_dir}/$1-composer.json"
+  in_shop "cat composer.lock" > "${work_dir}/$1-composer.lock"
+  in_shop "cat vendor/composer/installed.json" > "${work_dir}/$1-installed.json"
+}
 
+changed_packages() {
+  jq -rn --slurpfile before "$1" --slurpfile after "$2" --arg own "${OWN_PACKAGES}" '
+    def packages: ((.packages // []) + (.["packages-dev"] // []))
+      | map({key: .name, value: [.version, (.dist.reference // null)]}) | from_entries;
+    ($before[0] | packages) as $was | ($after[0] | packages) as $now
+    | ($was + $now | keys[])
+    | select(test($own) | not)
+    | select($was[.] != $now[.])
+    | "\(.): \($was[.] | tojson) -> \($now[.] | tojson)"'
+}
 
+check_composer_state() {
+  local has_changed=0 moved_in_lock moved_in_registry empty_directories
+  local manifest_without_plugin='del(.require["shopware/agentic-commerce"])'
+  capture_composer_state after
 
-api() { curl -sS -o "$2" -w '%{http_code}' --max-time 300 -H "Authorization: Bearer ${token}" "${@:3}"; }
+  moved_in_lock="$(changed_packages "${work_dir}/before-composer.lock" "${work_dir}/after-composer.lock")"
+  moved_in_registry="$(changed_packages "${work_dir}/before-installed.json" "${work_dir}/after-installed.json")"
+  if [[ -z "${moved_in_lock}" && -z "${moved_in_registry}" ]]; then
+    say "no package outside the plugin's own moved in composer.lock or vendor/composer/installed.json"
+  else
+    echo "FAIL: the install or update moved packages outside shopware/agentic-commerce and ucp-php-sdk/*." >&2
+    if [[ -n "${moved_in_lock}" ]]; then
+      echo "      composer.lock:" >&2
+      printf '%s\n' "${moved_in_lock}" | sed 's/^/        /' >&2
+    fi
+    if [[ -n "${moved_in_registry}" ]]; then
+      echo "      vendor/composer/installed.json:" >&2
+      printf '%s\n' "${moved_in_registry}" | sed 's/^/        /' >&2
+    fi
+    has_changed=1
+  fi
 
-api POST /dev/null -X POST "${shop_url}/api/_action/extension/refresh" >/dev/null
-# Some lanes answer 500 here on a PHP upload_tmp_dir quirk while still extracting the archive,
-# so the upload status is reported rather than enforced; install is the check that matters.
-# Set before the upload, not after a successful install: the upload extracts the archive into
-# custom/plugins/ and refreshes the plugin record, so from here on the lane holds a copy whether
-# or not anything below succeeds -- and an install that does not is the failure this exists for.
-archive_present=1
-upload=$(api POST /tmp/zit-upload.json -X POST "${shop_url}/api/_action/extension/upload" -F "file=@${zip_file};type=application/zip")
-say "upload: HTTP ${upload}"
-api POST /dev/null -X POST "${shop_url}/api/_action/extension/refresh" >/dev/null
+  if [[ "$(jq -S "${manifest_without_plugin}" "${work_dir}/before-composer.json")" != "$(jq -S "${manifest_without_plugin}" "${work_dir}/after-composer.json")" ]]; then
+    echo "FAIL: the install or update changed the shop's composer.json beyond the plugin's own requirement." >&2
+    has_changed=1
+  elif jq -e '.require["shopware/agentic-commerce"]' "${work_dir}/after-composer.json" >/dev/null; then
+    echo "FAIL: the shop's composer.json requires shopware/agentic-commerce after the install or update." >&2
+    has_changed=1
+  else
+    say "composer.json is unchanged and does not require the plugin"
+  fi
 
-install=$(api POST /tmp/zit-install.json -X POST "${shop_url}/api/_action/extension/install/plugin/${PLUGIN}")
-if [[ "${install}" != "204" ]]; then
-  echo "FAIL: install returned HTTP ${install}." >&2
-  python3 -c '
-import json
-try:
-    d = json.load(open("/tmp/zit-install.json"))
-    print("      " + str(d["errors"][0].get("detail"))[:400])
-except Exception:
-    pass' >&2
-  exit 1
+  empty_directories="$(in_shop "find vendor -mindepth 1 -maxdepth 2 -type d -empty")"
+  if [[ -z "${empty_directories}" ]]; then
+    say "no empty directory under vendor/ or vendor/<vendor>/"
+  else
+    echo "FAIL: vendor/ has empty directories:" >&2
+    printf '%s\n' "${empty_directories}" | sed 's/^/        /' >&2
+    has_changed=1
+  fi
+
+  return "${has_changed}"
+}
+
+upload_archive() {
+  local archive="$1" role="$2" upload_http_code
+  api POST /dev/null -X POST "${shop_url}/api/_action/extension/refresh" >/dev/null
+  # Set before the upload, not after a successful install: the upload extracts the archive into
+  # custom/plugins/ and refreshes the plugin record, so from here on the lane holds a copy whether
+  # or not anything below succeeds.
+  archive_present=1
+  upload_http_code=$(api POST "${work_dir}/upload.json" -X POST "${shop_url}/api/_action/extension/upload" -F "file=@${archive};type=application/zip")
+  if [[ "${upload_http_code}" != "204" ]]; then
+    report_error_detail "${work_dir}/upload.json"
+    # The upload request still runs the installed release after the archive is extracted. The
+    # files are in place and the update succeeds, but over 1.3.0 the upload answers 500: 1.3.0
+    # still loads the SDK's event listeners from its own vendor/ucp-php-sdk, which the archive
+    # replaces with lib/ucp-php-sdk.
+    # In prod neither the response nor the shop's log names that cause, so the base version
+    # decides. Any other base must answer 204.
+    if [[ "${role}" != "test" || "${base_version}" != "1.3.0" || "${upload_http_code}" != "500" ]]; then
+      fail_step "${role}" "upload returned HTTP ${upload_http_code}."
+    fi
+  fi
+  say "upload: HTTP ${upload_http_code}"
+  api POST /dev/null -X POST "${shop_url}/api/_action/extension/refresh" >/dev/null
+}
+
+report_error_detail() {
+  {
+    jq -r '"      " + ((.errors[0].detail // "") | tostring | .[0:400])' "$1" 2>/dev/null \
+      || { printf '      '; sed -e 's/<[^>]*>//g' "$1" | tr '\n' ' ' | head -c 400; echo; }
+  } >&2 || true
+}
+
+install_through_admin() {
+  local archive="$1" role="$2" install_http_code activate_http_code
+  upload_archive "${archive}" "${role}"
+
+  install_http_code=$(api POST "${work_dir}/install.json" -X POST "${shop_url}/api/_action/extension/install/plugin/${PLUGIN}")
+  if [[ "${install_http_code}" != "204" ]]; then
+    report_error_detail "${work_dir}/install.json"
+    fail_step "${role}" "install returned HTTP ${install_http_code}."
+  fi
+  say "install: HTTP 204"
+
+  activate_http_code=$(api PUT /dev/null -X PUT "${shop_url}/api/_action/extension/activate/plugin/${PLUGIN}")
+  [[ "${activate_http_code}" == "204" ]] || fail_step "${role}" "activate returned HTTP ${activate_http_code}."
+  say "activate: HTTP 204"
+
+  in_shop "php bin/console cache:clear --no-warmup" > "${work_dir}/cache-clear.log" 2>&1 \
+    || fail_step "${role}" "cache:clear failed after activate."
+}
+
+update_through_admin() {
+  local archive="$1" update_http_code
+  upload_archive "${archive}" test
+
+  update_http_code=$(api POST "${work_dir}/update.json" -X POST "${shop_url}/api/_action/extension/update/plugin/${PLUGIN}")
+  if [[ "${update_http_code}" != "204" ]]; then
+    report_error_detail "${work_dir}/update.json"
+    fail_step test "update returned HTTP ${update_http_code}."
+  fi
+  say "update: HTTP 204"
+}
+
+# What a shop gets whose Composer files name the plugin: the extracted archive required with its
+# SDK, without -W, so every locked package stays where it is.
+install_through_composer() {
+  local archive="$1" version
+  version="$(archive_version "${archive}")"
+  archive_present=1
+  docker cp "${archive}" "${container}:/tmp/zit-base.zip"
+  in_shop "php -r '\$zip = new ZipArchive(); \$zip->open(\"/tmp/zit-base.zip\") === true || exit(1); \$zip->extractTo(\"custom/plugins\") || exit(1);'" \
+    || setup_failure "the base archive could not be extracted."
+  capture_composer_state base-before
+  in_shop "composer require --no-scripts --no-interaction shopware/agentic-commerce:${version}" \
+    || setup_failure "composer require shopware/agentic-commerce:${version} failed."
+  in_shop "php bin/console plugin:refresh && php bin/console plugin:install --activate ${PLUGIN} && php bin/console cache:clear --no-warmup" \
+    || setup_failure "plugin:install of the base failed."
+  capture_composer_state base-after
+  local moved
+  moved="$(changed_packages "${work_dir}/base-before-composer.lock" "${work_dir}/base-after-composer.lock")"
+  if [[ -n "${moved}" ]]; then
+    printf '      %s\n' "${moved}" >&2
+    setup_failure "requiring the base moved locked packages."
+  fi
+  say "base required through Composer, locked packages unchanged"
+}
+
+http_failures=0
+check_http() {
+  local path status
+  http_failures=0
+  for path in / /admin /.well-known/ucp; do
+    status=$(curl -sS -o "${work_dir}/http-body.txt" -w '%{http_code}' --max-time 300 "${shop_url}${path}" || true)
+    if [[ "${status}" == "200" ]]; then
+      say "GET ${path}: HTTP 200"
+      if [[ "${path}" == "/.well-known/ucp" ]]; then
+        cp "${work_dir}/http-body.txt" "${work_dir}/profile.json"
+        say "$(jq -r '"discovery: version \(.ucp.version), \(.ucp.capabilities // {} | length) capabilities"' "${work_dir}/profile.json" 2>/dev/null || echo "discovery: not JSON")"
+      fi
+    else
+      echo "FAIL: GET ${path} returned HTTP ${status:-none}, expected 200." >&2
+      http_failures=$((http_failures + 1))
+    fi
+  done
+}
+
+lookup_plugin() {
+  api POST "${work_dir}/plugin.json" -X POST "${shop_url}/api/search/plugin" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json' \
+    -d "{\"filter\":[{\"type\":\"equals\",\"field\":\"name\",\"value\":\"${PLUGIN}\"}]}"
+}
+
+base_version=""
+if [[ -n "${from_zip}" ]]; then
+  base_version="$(archive_version "${from_zip}")"
+  echo "== installing the base archive ${base_version}"
+  if [[ "${has_older_packages}" -eq 1 ]] && archive_needs_composer "${from_zip}"; then
+    say "${base_version} needs Composer to install and the shop has older packages, so it is required on the command line"
+    install_through_composer "${from_zip}"
+  else
+    install_through_admin "${from_zip}" base
+  fi
+
+  check_http
+  [[ "${http_failures}" -eq 0 ]] || setup_failure "the shop does not answer 200 after the base ${base_version} install."
+  plugin_lookup_http_code=$(lookup_plugin)
+  if [[ "${plugin_lookup_http_code}" != "200" || "$(jq -r '.data[0].active // false' "${work_dir}/plugin.json")" != "true" \
+    || "$(jq -r '.data[0].version // ""' "${work_dir}/plugin.json")" != "${base_version}" ]]; then
+    setup_failure "the base ${base_version} is not active at that version (search: HTTP ${plugin_lookup_http_code})."
+  fi
+  say "base ${base_version} is active"
 fi
-say "install: HTTP 204"
 
-activate=$(api PUT /dev/null -X PUT "${shop_url}/api/_action/extension/activate/plugin/${PLUGIN}")
-[[ "${activate}" == "204" ]] || { echo "FAIL: activate returned HTTP ${activate}." >&2; exit 1; }
-say "activate: HTTP 204"
+uploaded_zip="${zip_file}"
+tested_version="$(archive_version "${zip_file}")"
+if [[ -n "${from_zip}" ]]; then
+  # Shopware offers an update only to a higher version, and a pull request's archive carries the
+  # version of the release it is built on.
+  base_core="${base_version%%-*}"
+  tested_core="${tested_version%%-*}"
+  if [[ "$(printf '%s\n' "${base_core}" "${tested_core}" | sort -V | tail -n 1)" == "${base_core}" ]]; then
+    IFS=. read -r major minor patch <<< "${base_core}"
+    tested_version="${major}.${minor}.$((patch + 1))"
+    uploaded_zip="${work_dir}/${PLUGIN}-${tested_version}.zip"
+    mkdir -p "${work_dir}/restamp/${PLUGIN}"
+    cp "${zip_file}" "${uploaded_zip}"
+    unzip -p "${zip_file}" "${PLUGIN}/composer.json" | jq --arg version "${tested_version}" '.version = $version' \
+      > "${work_dir}/restamp/${PLUGIN}/composer.json"
+    (cd "${work_dir}/restamp" && zip -q "${uploaded_zip}" "${PLUGIN}/composer.json")
+    say "restamped the archive to ${tested_version}, as ${base_version} is installed"
+  fi
+  echo "== updating ${base_version} to ${tested_version} through the admin upload endpoint"
+else
+  echo "== installing the archive through the admin upload endpoint"
+fi
 
-# The lane may already have this QA version marked active, so activation is a no-op.
-# Drop routes cached while the source plugin was moved aside before probing the ZIP.
-in_shop "php bin/console cache:clear --no-warmup" >/tmp/zit-cache-clear.log 2>&1
+capture_composer_state before
+if [[ -n "${from_zip}" ]]; then
+  update_through_admin "${uploaded_zip}"
+else
+  install_through_admin "${uploaded_zip}" test
+fi
 
 # ---------------------------------------------------------------------------------------------
-echo "== checking it actually runs from the copy the archive shipped"
+echo "== checking it runs from the copy the archive shipped, without a Composer run"
 
-status=0
+has_failed=0
 
-discovery=$(curl -sS -o /tmp/zit-profile.json -w '%{http_code}' --max-time 120 "${shop_url}/.well-known/ucp")
-if [[ "${discovery}" == "200" ]]; then
-  python3 -c '
-import json
-d = json.load(open("/tmp/zit-profile.json"))
-u = d["ucp"]
-print("  discovery: HTTP 200, version %s, %d capabilities" % (u["version"], len(u.get("capabilities", {}))))'
-else
-  echo "FAIL: /.well-known/ucp returned HTTP ${discovery}." >&2
-  status=1
+check_http
+if [[ "${http_failures}" -gt 0 ]]; then
+  has_failed=1
 fi
 
 bundle_bytes=$(curl -sS -o /dev/null -w '%{size_download}' --max-time 120 \
@@ -271,145 +486,69 @@ if [[ "${bundle_bytes}" -gt 50000 ]]; then
   say "admin bundle: ${bundle_bytes} bytes served without a build step"
 else
   echo "FAIL: the administration bundle is ${bundle_bytes} bytes." >&2
-  status=1
+  has_failed=1
 fi
 
-# The point of the whole exercise: installing the archive must be what brings the SDK into the
-# shop. executeComposerCommands() makes Shopware run `composer require` against the project, and
-# `custom/plugins/*` is a path repository in shopware/production, so the plugin resolves from the
-# extracted directory and its pinned SDK comes from Packagist -- into the project's vendor, on the
-# one autoloader the shop already has. The refusal above proved none of it was there beforehand.
-probe_script=$(cat <<'PHP'
-<?php
-chdir('/var/www/html');
-$plugin = 'custom/plugins/'.getenv('ZIT_PLUGIN');
-require 'vendor/autoload.php';
-$class = getenv('ZIT_CLASS');
-$origin = class_exists($class) ? (new ReflectionClass($class))->getFileName() : 'unresolved';
-printf(
-    "%s|%s|%s\n",
-    $origin,
-    is_dir($plugin.'/vendor') ? 'plugin-vendor-present' : 'no-plugin-vendor',
-    file_exists('vendor/shopware/agentic-commerce') ? 'required-by-composer' : 'not-required'
-);
-PHP
-)
+for sdk_package in core symfony-bundle; do
+  if in_shop "test -f custom/plugins/${PLUGIN}/lib/ucp-php-sdk/${sdk_package}/composer.json"; then
+    say "the extracted plugin carries lib/ucp-php-sdk/${sdk_package}"
+  else
+    echo "FAIL: the extracted plugin has no lib/ucp-php-sdk/${sdk_package}." >&2
+    has_failed=1
+  fi
+done
 
-probe=$(printf '%s' "${probe_script}" | docker exec -i -u www-data \
-  -e "ZIT_PLUGIN=${PLUGIN}" -e "ZIT_CLASS=${SDK_PROBE_CLASS}" "${container}" php 2>/dev/null \
-  || echo "error|error|error")
+if in_shop "test -e vendor/ucp-php-sdk"; then
+  echo "FAIL: vendor/ucp-php-sdk is in the shop, so something ran Composer for the plugin." >&2
+  has_failed=1
+else
+  say "the shop's vendor/ has no ucp-php-sdk"
+fi
 
-IFS='|' read -r sdk_origin plugin_vendor composer_required <<< "${probe}"
+if in_shop "test -e vendor/shopware/agentic-commerce"; then
+  echo "FAIL: vendor/shopware/agentic-commerce is in the shop, so Shopware required the plugin through Composer." >&2
+  echo "      executeComposerCommands() must return false for the archive." >&2
+  has_failed=1
+else
+  say "Shopware did not require the plugin through Composer"
+fi
 
-case "${sdk_origin}" in
-  */vendor/ucp-php-sdk/*) say "SDK resolved from the shop's own vendor: ${sdk_origin}" ;;
-  */custom/plugins/${PLUGIN}/*)
-    echo "FAIL: the SDK resolved from inside the plugin (${sdk_origin})." >&2
-    echo "      The archive is supposed to ship none, and Composer to install it." >&2
-    status=1
-    ;;
-  *)
-    echo "FAIL: ${SDK_PROBE_CLASS} is not resolvable after install (${sdk_origin})." >&2
-    status=1
-    ;;
-esac
-
-if [[ "${plugin_vendor}" != "no-plugin-vendor" ]]; then
+if in_shop "test -e custom/plugins/${PLUGIN}/vendor"; then
   echo "FAIL: the installed plugin has a vendor/ directory." >&2
   echo "      Its autoloader would register a second Composer ClassLoader in the shop." >&2
-  status=1
+  has_failed=1
 else
   say "the installed plugin carries no vendor/ of its own"
 fi
 
-if [[ "${composer_required}" != "required-by-composer" ]]; then
-  echo "FAIL: vendor/shopware/agentic-commerce is missing, so the install never ran composer." >&2
-  echo "      Something resolved the SDK by another route and this run proves nothing." >&2
-  status=1
-else
-  say "Shopware required the plugin through Composer"
-fi
+check_composer_state || has_failed=1
 
 datasets=$(in_shop "php -r 'require \"vendor/autoload.php\"; echo count(Composer\\InstalledVersions::getAllRawData());'" 2>/dev/null || echo "error")
 if [[ "${datasets}" == "1" ]]; then
   say "Composer reports a single registered autoloader dataset"
 else
   echo "FAIL: Composer reports ${datasets} autoloader datasets, expected 1." >&2
-  status=1
+  has_failed=1
 fi
 
-# ---------------------------------------------------------------------------------------------
-echo "== checking the shop survives its SDK going missing"
-
-# The regression this exists for: an update extracts the new files one request before Shopware
-# runs composer, so an active extension boots with its dependency missing. 1.3.0 answered 500 on
-# every page in that state, storefront included, until someone installed the SDK by hand.
-#
-# Taking the SDK away from an installed, active extension reproduces exactly that, and it is what
-# catches SDK-dependent wiring added outside the SdkAvailability guard -- a service, a route, a
-# bundle, or a class implementing an SDK interface that the service glob then reflects on. Any of
-# those stop the container compiling, and the shop goes down with it.
-in_shop "cp vendor/composer/installed.json /tmp/zit-sdk-registry.json && cp vendor/composer/installed.php /tmp/zit-sdk-registry.php"
-in_shop "mv vendor/ucp-php-sdk /tmp/zit-sdk-hidden"
-sdk_hidden=1
-
-docker exec -i -u www-data "${container}" php <<'PHP' >/dev/null
-<?php
-chdir('/var/www/html');
-$names = ['ucp-php-sdk/core', 'ucp-php-sdk/symfony-bundle'];
-$installed = json_decode(file_get_contents('vendor/composer/installed.json'), true, 512, JSON_THROW_ON_ERROR);
-$installed['packages'] = array_values(array_filter(
-    $installed['packages'],
-    static fn (array $package): bool => !in_array($package['name'], $names, true),
-));
-file_put_contents('vendor/composer/installed.json', json_encode($installed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
-$versions = require 'vendor/composer/installed.php';
-foreach ($names as $name) {
-    unset($versions['versions'][$name]);
-}
-file_put_contents('vendor/composer/installed.php', '<?php return '.var_export($versions, true).';');
-PHP
-
-in_shop "rm -rf var/cache/* var/log/swag-agentic-commerce.log"
-
-storefront="$(http_status "${shop_url}/" 180)"
-if [[ "${storefront}" == "200" ]]; then
-  say "storefront answers 200 with the extension installed and the SDK gone"
+plugin_lookup_http_code=$(lookup_plugin)
+if [[ "${plugin_lookup_http_code}" == "200" && "$(jq -r '.data[0].active // false' "${work_dir}/plugin.json")" == "true" ]]; then
+  say "the plugin is active"
 else
-  echo "FAIL: the storefront answered HTTP ${storefront} without the SDK." >&2
-  echo "      An active extension must not take the shop down while composer has not run yet;" >&2
-  echo "      something is wired to the SDK outside the SdkAvailability guard." >&2
-  status=1
+  echo "FAIL: the plugin is not active after install and activate (search: HTTP ${plugin_lookup_http_code})." >&2
+  has_failed=1
 fi
 
-degraded="$(http_status "${shop_url}/.well-known/ucp")"
-case "${degraded}" in
-  404) say "UCP is switched off rather than failing (HTTP 404)" ;;
-  500)
-    echo "FAIL: /.well-known/ucp answered 500 without the SDK; the routes are still registered." >&2
-    status=1
-    ;;
-  *) echo "FAIL: /.well-known/ucp answered HTTP ${degraded}, expected 404 while degraded." >&2; status=1 ;;
-esac
-
-if in_shop "grep -q 'composer require ucp-php-sdk' var/log/swag-agentic-commerce.log" 2>/dev/null; then
-  say "var/log/swag-agentic-commerce.log names the command that fixes it"
+installed_version="$(jq -r '.data[0].version // ""' "${work_dir}/plugin.json")"
+if [[ "${installed_version}" == "${tested_version}" ]]; then
+  say "the installed version is ${installed_version}"
 else
-  echo "FAIL: nothing in var/log/swag-agentic-commerce.log tells the merchant how to recover." >&2
-  status=1
+  echo "FAIL: the plugin is at version '${installed_version}', expected ${tested_version}." >&2
+  has_failed=1
 fi
 
-# Put it back, so the lane is left as it was found. Recovery is deliberately not asserted here:
-# the install above already proves the same transition -- a shop with no SDK ends with UCP
-# answering -- and doing it a second time by hand only measures when a PHP worker lets go of the
-# container it already built, which is the platform's business and not this extension's.
-in_shop "rm -rf vendor/ucp-php-sdk && mv /tmp/zit-sdk-hidden vendor/ucp-php-sdk"
-in_shop "cp /tmp/zit-sdk-registry.json vendor/composer/installed.json && cp /tmp/zit-sdk-registry.php vendor/composer/installed.php"
-sdk_hidden=0
-in_shop "rm -rf var/cache/*"
-
-if [[ "${status}" -eq 0 ]]; then
-  echo "== PASS: the archive installs, runs, and the shop survives losing the SDK"
+if [[ "${has_failed}" -eq 0 ]]; then
+  echo "== PASS: the archive installs and runs from its own SDK without a Composer run"
 fi
 
-exit "${status}"
+exit "${has_failed}"

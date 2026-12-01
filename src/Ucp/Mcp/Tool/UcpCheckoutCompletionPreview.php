@@ -6,9 +6,10 @@ namespace Swag\AgenticCommerce\Ucp\Mcp\Tool;
 
 use Shopware\Core\Framework\Log\Package;
 use Ucp\Sdk\Enum\CheckoutStatus;
+use Ucp\Sdk\Model\Common\Message;
 
 /**
- * Derives what completing a checkout would do from its current status.
+ * Derives what completing a checkout would do from its current status and its payment.
  *
  * Split out of UcpCheckoutCompleteTool so the money path is testable: the tool
  * itself depends on the final ShoppingOperationExecutor and cannot be constructed
@@ -20,12 +21,54 @@ use Ucp\Sdk\Enum\CheckoutStatus;
 final class UcpCheckoutCompletionPreview
 {
     /**
+     * @param array<mixed> $messages the messages of the checkout as `checkout.get` returns it
+     *
      * @return list<string> reasons a commit would not place an order, empty when it would
      */
-    public function blockers(mixed $status): array
+    public function blockers(mixed $status, ?Message $paymentRefusal = null, array $messages = []): array
     {
         $status = $status instanceof CheckoutStatus ? $status->value : $status;
+        $statusBlockers = $this->failedPaymentBlockers($status, $messages) ?? $this->statusBlockers($status);
 
+        // A completed checkout is replayed before the payment gate runs.
+        if (null === $paymentRefusal || CheckoutStatus::Completed->value === $status) {
+            return $statusBlockers;
+        }
+
+        return [...$statusBlockers, $paymentRefusal->content];
+    }
+
+    /**
+     * Only a checkout whose order is placed reads `incomplete` with `payment_failed`: completing it pays that order again.
+     *
+     * @param array<mixed> $messages
+     *
+     * @return list<string>|null null when the checkout has no failed payment
+     */
+    private function failedPaymentBlockers(mixed $status, array $messages): ?array
+    {
+        if (CheckoutStatus::Incomplete->value !== $status) {
+            return null;
+        }
+
+        foreach ($messages as $message) {
+            if (!\is_array($message) || 'payment_failed' !== ($message['code'] ?? null)) {
+                continue;
+            }
+
+            return 'unrecoverable' === ($message['severity'] ?? null)
+                ? ['The payment failed and the order cannot be paid again through this checkout.']
+                : [];
+        }
+
+        return null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function statusBlockers(mixed $status): array
+    {
         return match ($status) {
             CheckoutStatus::ReadyForComplete->value => [],
             // Completing an already completed checkout replays the existing order
