@@ -21,8 +21,7 @@ test.describe('Concurrent completion @UcpSerial', () => {
         const completionRequest = await completionWithAdvertisedHandler(TestDataService, salesChannelId);
 
         const completions = await Promise.all(Array.from({ length: PARALLEL_COMPLETIONS }, () =>
-            agent.rest.send('POST', `${checkoutPath}/complete`, { body: completionRequest }),
-        ));
+            agent.rest.send('POST', `${checkoutPath}/complete`, { body: completionRequest })));
         const answers = (await Promise.all(completions.map(async completion => `${completion.status()} ${await completion.text()}`))).join('\n');
 
         const inFlightRefusals = await Promise.all(completions.map(isRefusedWhileInFlight));
