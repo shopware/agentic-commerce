@@ -100,9 +100,10 @@ final class UcpMcpToolOperationTest extends TestCase
 
         $result = $call($this->executor, $this->toolContext);
 
-        self::assertTrue($result->isError());
-        self::assertSame('Request does not match the schema.', $result->error?->message);
-        self::assertSame(['$.id is invalid'], $result->error->details['violations'] ?? null);
+        $error = $result->error;
+        self::assertNotNull($error);
+        self::assertSame('Request does not match the schema.', $error->message);
+        self::assertSame(['$.id is invalid'], $error->details['violations'] ?? null);
     }
 
     /**
