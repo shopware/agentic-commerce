@@ -10,7 +10,9 @@ pre-release tag runs the same workflow for a test build instead, see
 Prepare a release in a pull request by updating:
 
 - `composer.json` (`version`), which is the Store release source of truth;
-- `CHANGELOG.md` and `CHANGELOG_de-DE.md`, renaming their `# next version` heading to `# <version>`.
+- `CHANGELOG.md` and `CHANGELOG_de-DE.md`, renaming their `# next version` heading to `# <version>`;
+- the `^1.5` constraint in `README.md` (_Installation_) and in the Packagist bullet of both
+  changelogs, when the first release on Packagist is not a 1.5 release.
 
 After merging and waiting for the `main` CI run, dispatch a packaging-only run first. Enable
 `publish` only after that succeeds. Publishing uploads the ZIP to the Shopware Store, creates the
@@ -23,7 +25,8 @@ Repository administrators must configure these GitHub Actions secrets before pub
 - `PACKAGIST_USERNAME` and `PACKAGIST_API_TOKEN` for Packagist. The safe API token of a maintainer
   of `shopware/agentic-commerce` is enough.
 
-A publishing run stops before the Store upload when one of the Packagist secrets is missing.
+A publishing run stops before the Store upload when one of the Packagist secrets is missing or the
+package is not on Packagist yet.
 
 ## Packagist
 

@@ -85,9 +85,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          # packagist-publish runs after the Store upload and the tag, so stop a release without its secrets here.
+          # packagist-publish runs after the Store upload and the tag, so stop a release here that
+          # cannot reach Packagist.
           if [[ -z "${PACKAGIST_USERNAME}" || -z "${PACKAGIST_API_TOKEN}" ]]; then
             echo "PACKAGIST_USERNAME and PACKAGIST_API_TOKEN must be set as secrets. See docs/releasing.md." >&2
+            exit 1
+          fi
+          if ! curl -fsS --retry 3 -o /dev/null https://packagist.org/packages/shopware/agentic-commerce.json; then
+            echo "shopware/agentic-commerce is not on Packagist. Submit the repository first, see docs/releasing.md." >&2
             exit 1
           fi
 

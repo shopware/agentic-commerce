@@ -112,20 +112,29 @@ jobs:
   # What `composer require shopware/agentic-commerce` from Packagist gives a developer: the Git
   # source without the bundled SDK or a compiled Administration, so the project resolves the SDK
   # and builds the assets itself.
+  composer-install-plan:
+    name: Plan the Composer install runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Resolve the newest release of every Shopware line
+        id: plan
+        run: bin/ci-plan-composer-install.sh
+
   composer-install:
     name: Install through Composer (${{ matrix.line }})
+    needs: composer-install-plan
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - line: '6.5'
-            php_version: '8.2'
-          - line: '6.6'
-            php_version: '8.3'
-          - line: '6.7'
-            php_version: '8.4'
+        include: ${{ fromJSON(needs.composer-install-plan.outputs.matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -143,23 +152,11 @@ jobs:
           mkdir -p ~/.composer
           (umask 077 && jq -n --arg token "${GITHUB_TOKEN_FOR_COMPOSER}" '{"github-oauth": {"github.com": $token}}' > ~/.composer/auth.json)
 
-      - name: Create a shop on the newest ${{ matrix.line }} release
+      - name: Create a shop on Shopware ${{ matrix.shopware_version }}
         env:
-          LINE: ${{ matrix.line }}
+          SHOPWARE_VERSION: ${{ matrix.shopware_version }}
           PHP_VERSION: ${{ matrix.php_version }}
-        run: |
-          set -euo pipefail
-          shopware_version="$(curl -fsS --retry 3 https://repo.packagist.org/p2/shopware/core.json | jq -L agentic-commerce/bin/lib -r --arg line "${LINE}" '
-            include "packagist";
-            [expanded_releases("shopware/core")[] | .version | ltrimstr("v")
-              | select(startswith($line + ".") and test("^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$"))]
-            | sort_by(split(".") | map(tonumber)) | last // empty')"
-          if [[ -z "${shopware_version}" ]]; then
-            echo "Packagist lists no Shopware ${LINE} release." >&2
-            exit 1
-          fi
-          echo "Shopware ${shopware_version}"
-          agentic-commerce/bin/ci-create-shop.sh shop "${shopware_version}" --php-version "${PHP_VERSION}"
+        run: agentic-commerce/bin/ci-create-shop.sh shop "${SHOPWARE_VERSION}" --php-version "${PHP_VERSION}"
 
       - name: Require, install and build the plugin
         run: agentic-commerce/bin/ci-composer-install.sh shop --exec-user "$(id -u)" --work-dir "${RUNNER_TEMP}/composer-install"
@@ -313,6 +310,7 @@ jobs:
       - admin
       - storefront
       - zip-artifact
+      - composer-install-plan
       - composer-install
       - acceptance
       - acceptance-scope
