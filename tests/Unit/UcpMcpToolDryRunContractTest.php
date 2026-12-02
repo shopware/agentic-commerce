@@ -7,6 +7,7 @@ namespace Swag\AgenticCommerce\Tests\Unit;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Shopware\Core\Framework\Mcp\Result\McpToolResult;
 use Ucp\Sdk\Service\ProtocolValidatorInterface;
 
 /**
@@ -155,6 +156,23 @@ final class UcpMcpToolDryRunContractTest extends TestCase
         sort($found);
 
         self::assertSame($classified, $found, 'A tool was added or removed without updating this contract.');
+    }
+
+    /**
+     * A tool passes on what UcpMcpToolContext builds: a `McpToolResult` once the 6.8 behaviour is
+     * active, the legacy `{"success": …}` string before. A tool narrowed to either type breaks the other.
+     */
+    #[DataProvider('mutatingToolProvider')]
+    #[DataProvider('readOnlyToolProvider')]
+    #[Test]
+    public function testEveryToolReturnsAToolResultOrTheLegacyString(string $tool): void
+    {
+        $type = (new \ReflectionMethod(self::TOOL_NAMESPACE.$tool, '__invoke'))->getReturnType();
+
+        self::assertInstanceOf(\ReflectionUnionType::class, $type);
+        $names = array_map(static fn (\ReflectionType $member): string => $member instanceof \ReflectionNamedType ? $member->getName() : (string) $member, $type->getTypes());
+        sort($names);
+        self::assertSame([McpToolResult::class, 'string'], $names);
     }
 
     /**
