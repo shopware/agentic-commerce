@@ -117,7 +117,10 @@ final class ShopwareCartMapperTest extends TestCase
     public function testALineItemCarriesItsProductAndTotalsInMinorUnits(): void
     {
         $shopwareCart = $this->cartWithoutPromotion();
-        $shopwareCart->getLineItems()->get('line-1')?->setQuantity(3);
+        $shopwareLineItem = $shopwareCart->getLineItems()->get('line-1');
+        self::assertNotNull($shopwareLineItem);
+        $shopwareLineItem->setQuantity(3);
+        $shopwareLineItem->setPrice(new CalculatedPrice(10.0, 30.0, new CalculatedTaxCollection(), new TaxRuleCollection(), 3));
 
         $lineItem = (new ShopwareCartMapper())->toCart($shopwareCart, $this->salesChannelContext())->lineItems[0];
 
@@ -126,6 +129,25 @@ final class ShopwareCartMapperTest extends TestCase
         self::assertSame(1000, $lineItem->item->price);
         self::assertSame(3, $lineItem->quantity);
         self::assertEquals([new Total('subtotal', 3000), new Total('total', 3000)], $lineItem->totals);
+    }
+
+    /**
+     * A line's total is Shopware's own number. It is rounded on its own, and a price definition
+     * or extension can set one that is not the unit price times the quantity, as here.
+     */
+    #[Test]
+    public function testALineTotalIsShopwaresTotalPriceNotTheRoundedUnitPriceTimesTheQuantity(): void
+    {
+        $shopwareCart = $this->cartWithoutPromotion();
+        $shopwareLineItem = $shopwareCart->getLineItems()->get('line-1');
+        self::assertNotNull($shopwareLineItem);
+        $shopwareLineItem->setQuantity(3);
+        $shopwareLineItem->setPrice(new CalculatedPrice(10.0, 25.0, new CalculatedTaxCollection(), new TaxRuleCollection(), 3));
+
+        $lineItem = (new ShopwareCartMapper())->toCart($shopwareCart, $this->salesChannelContext())->lineItems[0];
+
+        self::assertSame(1000, $lineItem->item->price);
+        self::assertEquals([new Total('subtotal', 2500), new Total('total', 2500)], $lineItem->totals);
     }
 
     #[Test]

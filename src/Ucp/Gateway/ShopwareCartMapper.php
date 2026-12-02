@@ -67,8 +67,10 @@ final class ShopwareCartMapper
             }
 
             $itemId = $lineItem->getReferencedId() ?? $lineItem->getId();
+            // Shopware rounds the line total on its own, so it is converted rather than derived
+            // from the converted unit price.
             $unitPrice = MinorUnits::fromMajorUnits($lineItem->getPrice()?->getUnitPrice() ?? 0.0, $currency);
-            $lineTotal = $unitPrice * $lineItem->getQuantity();
+            $lineTotal = MinorUnits::fromMajorUnits($lineItem->getPrice()?->getTotalPrice() ?? 0.0, $currency);
             $imageUrl = $lineItem->getCover()?->getUrl();
 
             $lineItems[] = new LineItem(
