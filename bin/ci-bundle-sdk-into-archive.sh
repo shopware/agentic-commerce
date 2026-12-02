@@ -61,7 +61,9 @@ trap 'rm -rf "${work_dir}"' EXIT
 jq_requires=()
 for package in "${SDK_PACKAGES[@]}"; do
   pinned_version="$(jq -r --arg package "${package}" '.require[$package] // empty' "${manifest}")"
-  if [[ ! "${pinned_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  # A prerelease (1.0.0-beta1) is as exact as a release: Composer reads an explicit stability
+  # suffix on a root requirement as permission for that one package.
+  if [[ ! "${pinned_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|RC)[0-9]+)?$ ]]; then
     fail "composer.json must pin ${package} to an exact version, got '${pinned_version}'."
   fi
   jq_requires+=("${package}=${pinned_version}")
