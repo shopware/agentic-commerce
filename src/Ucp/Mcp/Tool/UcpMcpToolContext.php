@@ -39,7 +39,7 @@ final class UcpMcpToolContext
     private readonly bool $toolResults;
 
     /**
-     * @param bool|null $toolResults whether to return `McpToolResult`; null detects whether core has it
+     * @param bool|null $toolResults null follows {@see UcpMcpToolset::toolsReturnToolResults()}
      */
     public function __construct(
         private readonly SymfonyRequestContextFactory $requestContextFactory,
@@ -49,7 +49,7 @@ final class UcpMcpToolContext
         private readonly LoggerInterface $logger,
         ?bool $toolResults = null,
     ) {
-        $this->toolResults = $toolResults ?? UcpMcpToolset::coreSupportsToolResults();
+        $this->toolResults = $toolResults ?? UcpMcpToolset::toolsReturnToolResults();
     }
 
     public function requestContext(): RequestContext
@@ -311,11 +311,6 @@ final class UcpMcpToolContext
      * profile and a rejected signature were both `internal` here while REST answered
      * 424 `agent_profile_unreachable` `recoverable` and 401 for the other.
      *
-     * The descriptor's `code` is the error code; `type`, `severity` and any
-     * `violations` are the error details. That is how core's McpToolResultParser reads
-     * the `{"success": false, "error": {…}}` string returned where core has no
-     * McpToolResult, so both reach a client as the same structured error.
-     *
      * Every throwable is logged before it is flattened. The generic response is
      * deliberate, but the exception used to vanish with it — a failure an operator
      * could only reproduce by calling the same operation over REST, where the
@@ -386,8 +381,6 @@ final class UcpMcpToolContext
     /**
      * @param array<string, mixed> $data
      * @param array<string, mixed> $meta
-     *
-     * @see UcpMcpToolset::coreSupportsToolResults()
      */
     private function result(array $data, array $meta): McpToolResult|string
     {

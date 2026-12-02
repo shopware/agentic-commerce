@@ -11,9 +11,11 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Shopware\Core\Framework\Feature;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
 use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpMcpToolContext;
+use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -759,7 +761,7 @@ final class UcpMcpToolContextTest extends TestCase
     }
 
     #[Test]
-    public function testSuccessReturnsTheLegacyEnvelopeWhereCoreHasNoToolResult(): void
+    public function testSuccessReturnsTheLegacyEnvelopeWithoutToolResults(): void
     {
         $result = $this->toolContext($this->requestContext(), toolResults: false)->success(['id' => 'cart-id'], false);
 
@@ -767,7 +769,7 @@ final class UcpMcpToolContextTest extends TestCase
     }
 
     #[Test]
-    public function testPreviewReturnsTheLegacyEnvelopeWhereCoreHasNoToolResult(): void
+    public function testPreviewReturnsTheLegacyEnvelopeWithoutToolResults(): void
     {
         $result = $this->toolContext($this->requestContext(), toolResults: false)->preview(
             'checkout.complete',
@@ -782,7 +784,7 @@ final class UcpMcpToolContextTest extends TestCase
     }
 
     #[Test]
-    public function testFailureReturnsTheLegacyEnvelopeWhereCoreHasNoToolResult(): void
+    public function testFailureReturnsTheLegacyEnvelopeWithoutToolResults(): void
     {
         $result = $this->toolContext($this->requestContext(), toolResults: false)->failure(new ValidationException('Invalid cart.', ['$.id is required']));
 
@@ -790,6 +792,22 @@ final class UcpMcpToolContextTest extends TestCase
             '{"success":false,"error":{"type":"validation","message":"Invalid cart.","code":"invalid_request","severity":"recoverable","violations":["$.id is required"]}}',
             $result,
         );
+    }
+
+    #[Test]
+    public function testTheToolsKeepTheLegacyEnvelopeUntilTheNextMajorFlagIsActive(): void
+    {
+        $legacyEnvelope = Feature::fake([], fn (): McpToolResult|string => $this->toolContext($this->requestContext(), toolResults: null)->success(['id' => 'cart-id']));
+
+        self::assertSame('{"success":true,"data":{"id":"cart-id"}}', $legacyEnvelope);
+    }
+
+    #[Test]
+    public function testTheToolsReturnAToolResultOnceTheNextMajorFlagIsActiveWhereCoreHasIt(): void
+    {
+        $toolResult = Feature::fake(['v6.8.0.0'], fn (): McpToolResult|string => $this->toolContext($this->requestContext(), toolResults: null)->success(['id' => 'cart-id']));
+
+        self::assertSame(UcpMcpToolset::coreSupportsToolResults(), $toolResult instanceof McpToolResult);
     }
 
     /**
@@ -812,7 +830,7 @@ final class UcpMcpToolContextTest extends TestCase
         ?IdempotencyServiceInterface $idempotencyService = null,
         ?Connection $connection = null,
         ?LoggerInterface $logger = null,
-        bool $toolResults = true,
+        ?bool $toolResults = true,
     ): UcpMcpToolContext {
         $request = Request::create('https://shop.example/ucp/mcp');
         $request->attributes->set(SymfonyRequestContextFactory::REQUEST_CONTEXT_ATTRIBUTE, $requestContext);
