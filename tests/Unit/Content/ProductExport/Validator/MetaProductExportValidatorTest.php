@@ -117,7 +117,7 @@ class MetaProductExportValidatorTest extends TestCase
         $this->createValidator()->validate($entity, $content, $errors);
 
         return array_values(array_map(
-            static fn (ProviderValidationError $error): string => $error->getParameters()['field'],
+            static fn (ProviderValidationError $error): string => (string) $error->getParameters()['field'],
             array_filter($errors->getElements(), static fn (mixed $error): bool => $error instanceof ProviderValidationError)
         ));
     }
