@@ -335,6 +335,24 @@ final class BundledClassLoadingTest extends TestCase
     }
 
     #[Test]
+    public function testTheShopsVendorDirectoryIsTheOneOfTheLoaderThatLoadsShopware(): void
+    {
+        $vendorDir = sys_get_temp_dir().'/swag-agentic-shop-'.bin2hex(random_bytes(6)).'/vendor';
+        $shopLoader = new ClassLoader($vendorDir);
+        $shopLoader->addClassMap(['Shopware\\Core\\Framework\\Plugin' => $vendorDir.'/shopware/core/Framework/Plugin.php']);
+        $shopLoader->register(true);
+        $otherLoader = new ClassLoader($vendorDir.'-other');
+        $otherLoader->register(true);
+
+        try {
+            self::assertSame($vendorDir, BundledClassLoading::shopVendorDirectory());
+        } finally {
+            $otherLoader->unregister();
+            $shopLoader->unregister();
+        }
+    }
+
+    #[Test]
     public function testOnlyAPluginBelowTheVendorDirectoryIsInVendor(): void
     {
         self::assertTrue(BundledClassLoading::isInVendor('/var/www/html/vendor/shopware/agentic-commerce/', '/var/www/html/vendor'));
