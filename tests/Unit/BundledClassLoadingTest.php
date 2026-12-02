@@ -334,6 +334,15 @@ final class BundledClassLoadingTest extends TestCase
         self::assertSame([], BundledClassLoading::readManifest($pluginRoot));
     }
 
+    #[Test]
+    public function testOnlyAPluginBelowTheVendorDirectoryIsInVendor(): void
+    {
+        self::assertTrue(BundledClassLoading::isInVendor('/var/www/html/vendor/shopware/agentic-commerce/', '/var/www/html/vendor'));
+        self::assertTrue(BundledClassLoading::isInVendor('/var/www/html/vendor/composer/../shopware/agentic-commerce', '/var/www/html/vendor/'));
+        self::assertFalse(BundledClassLoading::isInVendor('/var/www/html/custom/plugins/agentic-commerce', '/var/www/html/vendor'));
+        self::assertFalse(BundledClassLoading::isInVendor('/var/www/html/vendor-bin/agentic-commerce', '/var/www/html/vendor'));
+    }
+
     /**
      * @param array<string, mixed> $manifest
      */
