@@ -10,17 +10,17 @@ use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Ucp\Sdk\Exception\ValidationException;
 use Ucp\Sdk\Model\RequestContext;
 use Ucp\Sdk\Model\Webhook\OrderWebhookPayload;
-use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
 
 /**
- * Publishes an order webhook for a UCP checkout outside the UCP request cycle, where no request
- * context exists; it is rebuilt from the sales channel's runtime configuration.
+ * Publishes the order webhooks of a UCP checkout. Outside the UCP request cycle no request context
+ * exists; it is then rebuilt from the sales channel's runtime configuration.
  *
  * @internal
  */
@@ -34,12 +34,29 @@ final class OrderWebhookEmitter
         private readonly WebhookOrderLoader $orderLoader,
         private readonly OrderPermalinkBuilder $orderPermalinkBuilder,
         private readonly ShopwareDataMapperInterface $mapper,
-        private readonly OrderWebhookPublisherInterface $webhookPublisher,
+        private readonly DeferredOrderWebhookPublisher $webhookPublisher,
         private readonly ?LoggerInterface $logger = null,
     ) {
     }
 
-    public function publish(string $event, OrderEntity $order, string $checkoutId, Context $context): void
+    /**
+     * @param RequestContext|null $requestContext the UCP request that caused the webhook, when there is one
+     */
+    public function publish(string $event, OrderEntity $order, string $checkoutId, Context $context, ?RequestContext $requestContext = null): void
+    {
+        try {
+            $this->queue($event, $order, $checkoutId, $context, $requestContext);
+        } catch (\Throwable $exception) {
+            // The order placement or the payment that caused the webhook must go on without it.
+            $this->logger?->error('Order webhook not sent: it could not be built.', [
+                'event' => $event,
+                'orderId' => $order->getId(),
+                'exception' => $exception,
+            ]);
+        }
+    }
+
+    private function queue(string $event, OrderEntity $order, string $checkoutId, Context $context, ?RequestContext $requestContext): void
     {
         $salesChannelId = $order->getSalesChannelId();
         $config = $this->configService->getConfig($salesChannelId);
@@ -59,12 +76,8 @@ final class OrderWebhookEmitter
             return;
         }
 
-        // Outside a request nothing states the domain, so the sales channel answers for it. A
-        // channel with a UCP profile domain keeps using that one.
-        $fallbackBaseUri = $this->salesChannelViewProvider->firstDomainUrl($salesChannelId, $context) ?? '';
-        $runtimeConfiguration = $config->toRuntimeConfiguration($fallbackBaseUri, $salesChannelId);
-        $host = parse_url($runtimeConfiguration->baseUri, \PHP_URL_HOST) ?: '';
-        if ('' === $host) {
+        $requestContext ??= $this->requestContext($config, $salesChannelId, $context);
+        if (null === $requestContext) {
             $this->logger?->warning('Order webhook not sent: the sales channel has no domain to address the order with.', [
                 'event' => $event,
                 'orderId' => $order->getId(),
@@ -75,7 +88,6 @@ final class OrderWebhookEmitter
 
         // The same order URL the completion and the read return: `permalink_url` means one
         // thing, and a continue URL is a checkout return address rather than an order page.
-        $requestContext = new RequestContext($host, runtimeConfiguration: $runtimeConfiguration);
         $order = $this->orderLoader->load($order, $context);
         $permalinkUrl = $this->orderPermalinkBuilder->build($order, $requestContext);
 
@@ -86,5 +98,16 @@ final class OrderWebhookEmitter
             ]),
             $requestContext,
         );
+    }
+
+    private function requestContext(UcpConfig $config, string $salesChannelId, Context $context): ?RequestContext
+    {
+        // Outside a request nothing states the domain, so the sales channel answers for it. A
+        // channel with a UCP profile domain keeps using that one.
+        $fallbackBaseUri = $this->salesChannelViewProvider->firstDomainUrl($salesChannelId, $context) ?? '';
+        $runtimeConfiguration = $config->toRuntimeConfiguration($fallbackBaseUri, $salesChannelId);
+        $host = parse_url($runtimeConfiguration->baseUri, \PHP_URL_HOST) ?: '';
+
+        return '' === $host ? null : new RequestContext($host, runtimeConfiguration: $runtimeConfiguration);
     }
 }

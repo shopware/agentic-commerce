@@ -122,6 +122,57 @@ final class CompletionPaymentResultTest extends TestCase
         self::assertTrue($result->canBePaidAgain(), 'A payment call that died must not block the checkout for good.');
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function transactionStatesOfARunningBuyerPayment(): iterable
+    {
+        yield 'the buyer is at the payment provider' => [OrderTransactionStates::STATE_OPEN];
+        yield 'the payment provider is processing' => [OrderTransactionStates::STATE_IN_PROGRESS];
+        yield 'the payment provider has not confirmed yet' => [OrderTransactionStates::STATE_UNCONFIRMED];
+        yield 'the buyer was reminded' => [OrderTransactionStates::STATE_REMINDED];
+    }
+
+    #[Test]
+    #[DataProvider('transactionStatesOfARunningBuyerPayment')]
+    public function testAnOrderTheBuyerIsStillPayingCannotBePaidAgain(string $transactionState): void
+    {
+        $result = CompletionPaymentResult::ofPlacedOrder(
+            ['status' => CheckoutStatus::CompleteInProgress->value, CompletionPaymentResult::SESSION_BUYER_PAYS_KEY => true],
+            $this->order($this->transaction($transactionState, '2026-11-01 10:00:00', self::PAYPAL_HANDLER)),
+        );
+
+        self::assertSame(CheckoutStatus::CompleteInProgress, $result->status);
+        self::assertFalse($result->canBePaidAgain());
+        self::assertSame([CompletionPaymentResult::SESSION_BUYER_PAYS_KEY => true], $result->sessionData());
+    }
+
+    #[Test]
+    #[DataProvider('failedTransactionStateProvider')]
+    public function testAnOrderWhoseBuyerPaymentEndedWithoutPaymentCanBePaidAgain(string $transactionState): void
+    {
+        $result = CompletionPaymentResult::ofPlacedOrder(
+            ['status' => CheckoutStatus::CompleteInProgress->value, CompletionPaymentResult::SESSION_BUYER_PAYS_KEY => true],
+            $this->order($this->transaction($transactionState, '2026-11-01 10:00:00', self::PAYPAL_HANDLER)),
+        );
+
+        self::assertSame(CheckoutStatus::Incomplete, $result->status);
+        self::assertTrue($result->canBePaidAgain());
+        self::assertSame([], $result->sessionData());
+    }
+
+    #[Test]
+    public function testAnOrderTheBuyerPaidIsCompleted(): void
+    {
+        $result = CompletionPaymentResult::ofPlacedOrder(
+            ['status' => CheckoutStatus::CompleteInProgress->value, CompletionPaymentResult::SESSION_BUYER_PAYS_KEY => true],
+            $this->order($this->transaction(OrderTransactionStates::STATE_PAID, '2026-11-01 10:00:00', self::PAYPAL_HANDLER)),
+        );
+
+        self::assertSame(CheckoutStatus::Completed, $result->status);
+        self::assertFalse($result->canBePaidAgain());
+    }
+
     #[Test]
     public function testAPaymentCallThatDiedAfterTheTransactionFailedReadsFailed(): void
     {
@@ -278,6 +329,7 @@ final class CompletionPaymentResultTest extends TestCase
         self::assertSame([CompletionPaymentResult::SESSION_RETRYABLE_KEY => false], CompletionPaymentResult::failed(false)->sessionData());
         self::assertSame([], CompletionPaymentResult::failed()->sessionData());
         self::assertSame([], CompletionPaymentResult::completed()->sessionData());
+        self::assertSame([], CompletionPaymentResult::inProgress()->sessionData());
     }
 
     #[Test]
@@ -367,6 +419,8 @@ final class CompletionPaymentResultTest extends TestCase
 
         self::assertSame(CheckoutStatus::CompleteInProgress, $payment->status);
         self::assertSame([], $payment->messages());
+        self::assertFalse($payment->canBePaidAgain());
+        self::assertSame([CompletionPaymentResult::SESSION_BUYER_PAYS_KEY => true], $payment->sessionData());
     }
 
     /**
@@ -383,8 +437,10 @@ final class CompletionPaymentResultTest extends TestCase
     public function testABuyerPlacedOrderStillAwaitingItsPaymentIsInProgressOnEveryHandler(string $transactionState): void
     {
         $order = $this->order($this->transaction($transactionState, '2026-01-01 10:00:00', self::INVOICE_HANDLER));
+        $payment = CompletionPaymentResult::ofBuyerPlacedOrder($order);
 
-        self::assertSame(CheckoutStatus::CompleteInProgress, CompletionPaymentResult::ofBuyerPlacedOrder($order)->status);
+        self::assertSame(CheckoutStatus::CompleteInProgress, $payment->status);
+        self::assertFalse($payment->canBePaidAgain());
     }
 
     /**

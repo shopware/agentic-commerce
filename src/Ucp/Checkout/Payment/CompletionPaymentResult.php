@@ -15,7 +15,7 @@ use Ucp\Sdk\Model\Common\Message;
  * What the payment of a placed order means for its checkout.
  *
  * `Completed`: nothing is left for the agent to do. `CompleteInProgress`: the payment call has not
- * returned yet. `RequiresEscalation`: the buyer has to finish
+ * returned yet, or the buyer who placed the order is paying it. `RequiresEscalation`: the buyer has to finish
  * the payment at `$redirectUrl`. `Incomplete`: the payment failed; the agent may complete again
  * while `$retryable` holds. `ReadyForComplete`: the order is still unpaid, and Complete Checkout pays it again.
  *
@@ -26,6 +26,7 @@ final class CompletionPaymentResult
 {
     public const SESSION_REDIRECT_URL_KEY = 'paymentRedirectUrl';
     public const SESSION_RETRYABLE_KEY = 'paymentRetryable';
+    public const SESSION_BUYER_PAYS_KEY = 'paymentByBuyer';
 
     private const AWAITING_STATES = [
         OrderTransactionStates::STATE_OPEN,
@@ -43,6 +44,7 @@ final class CompletionPaymentResult
         public readonly CheckoutStatus $status,
         public readonly ?string $redirectUrl = null,
         public readonly bool $retryable = true,
+        public readonly bool $buyerPays = false,
     ) {
     }
 
@@ -59,6 +61,12 @@ final class CompletionPaymentResult
     public static function inProgress(): self
     {
         return new self(CheckoutStatus::CompleteInProgress);
+    }
+
+    /** The buyer placed the order themselves and is paying it at a payment provider. */
+    public static function buyerIsPaying(): self
+    {
+        return new self(CheckoutStatus::CompleteInProgress, buyerPays: true);
     }
 
     /**
@@ -101,7 +109,7 @@ final class CompletionPaymentResult
         }
 
         if (!$failed && CheckoutStatus::CompleteInProgress->value === $sessionStatus) {
-            return self::inProgress();
+            return true === ($sessionMetadata[self::SESSION_BUYER_PAYS_KEY] ?? null) ? self::buyerIsPaying() : self::inProgress();
         }
 
         return self::failed(false !== ($sessionMetadata[self::SESSION_RETRYABLE_KEY] ?? null));
@@ -134,13 +142,14 @@ final class CompletionPaymentResult
         $settledByTheShop = OrderTransactionStates::STATE_OPEN === $transactionState
             && str_starts_with($handlerIdentifier, PlacedOrderPaymentMethodGate::CORE_HANDLER_NAMESPACE);
 
-        return $settledByTheShop ? self::completed() : self::inProgress();
+        return $settledByTheShop ? self::completed() : self::buyerIsPaying();
     }
 
     public function canBePaidAgain(): bool
     {
         // A payment call that is really running holds the completion lock, so one left in progress has died.
-        return CheckoutStatus::CompleteInProgress === $this->status
+        // The buyer's own payment at a provider holds no lock, so it must not be taken for a dead call.
+        return (CheckoutStatus::CompleteInProgress === $this->status && !$this->buyerPays)
             || CheckoutStatus::ReadyForComplete === $this->status
             || (CheckoutStatus::Incomplete === $this->status && $this->retryable);
     }
@@ -153,6 +162,7 @@ final class CompletionPaymentResult
         return array_filter([
             self::SESSION_REDIRECT_URL_KEY => $this->redirectUrl,
             self::SESSION_RETRYABLE_KEY => $this->retryable ? null : false,
+            self::SESSION_BUYER_PAYS_KEY => $this->buyerPays ? true : null,
         ], static fn (mixed $value): bool => null !== $value);
     }
 

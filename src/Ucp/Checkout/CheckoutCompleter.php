@@ -17,6 +17,7 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
+use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Ucp\Sdk\Enum\CheckoutStatus;
@@ -26,8 +27,6 @@ use Ucp\Sdk\Model\Checkout\PaymentInstrument;
 use Ucp\Sdk\Model\Common\Buyer;
 use Ucp\Sdk\Model\Common\Message;
 use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Model\Webhook\OrderWebhookPayload;
-use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
 
 /** @internal */
 #[Package('checkout')]
@@ -49,7 +48,7 @@ final class CheckoutCompleter
         private readonly LockFactory $lockFactory,
         private readonly CheckoutContinueUrlBuilderInterface $continueUrlBuilder,
         private readonly CheckoutWebhookUrlGuard $webhookUrlGuard,
-        private readonly OrderWebhookPublisherInterface $orderWebhookPublisher,
+        private readonly OrderWebhookEmitter $webhookEmitter,
         private readonly OrderPermalinkBuilder $orderPermalinkBuilder,
         private readonly CompletionPaymentProcessor $completionPayment,
         private readonly CheckoutLegalLinkBuilder $legalLinkBuilder,
@@ -128,6 +127,9 @@ final class CheckoutCompleter
             $this->saveSession($checkoutId, $customerContext, $buyer, $order, $paymentOutcome ?? CompletionPaymentResult::inProgress());
             $this->completionStore->complete($checkoutId, $order->getId());
 
+            // Before the payment call: its transaction changes send `order.updated`, which must not come first.
+            $this->webhookEmitter->publish('order.created', $order, $checkoutId, $customerContext->getContext(), $requestContext);
+
             if (null === $paymentOutcome) {
                 $paymentOutcome = $this->completionPayment->pay(
                     $order->getId(),
@@ -138,16 +140,6 @@ final class CheckoutCompleter
                     $this->errorUrl($checkoutId, $customerContext, $permalinkUrl),
                 );
                 $this->saveSession($checkoutId, $customerContext, $buyer, $order, $paymentOutcome);
-            }
-
-            if (null !== $salesChannelUcpConfig->webhookUrlOverride) {
-                $this->orderWebhookPublisher->publish(
-                    $salesChannelUcpConfig->webhookUrlOverride,
-                    new OrderWebhookPayload(event: 'order.created', orderId: $order->getId(), payload: [
-                        'order' => $this->mapper->toOrderView($order)->toArray(),
-                    ]),
-                    $requestContext,
-                );
             }
 
             return $this->placedCheckout($checkoutId, $order, $customerContext, $permalinkUrl, $paymentOutcome);

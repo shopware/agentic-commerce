@@ -1,7 +1,7 @@
 import { expect, test } from '@fixtures/AcceptanceTest';
 import type { FixtureTypes } from '@fixtures/AcceptanceTest';
 import type { APIRequestContext } from '@playwright/test';
-import { changeOrderState, checkWebhookSignature, clearCapturedWebhook, placeOrderSendingWebhooksToCapture, readCapturedWebhook } from '@services/webhookCapture';
+import { changeOrderState, checkWebhookSignature, clearCapturedWebhook, placeOrderSendingWebhooksToCapture, waitForCapturedWebhook } from '@services/webhookCapture';
 import type { CapturedWebhook, WebhookCapture } from '@services/webhookCapture';
 
 async function expectSignedOrderWebhook(
@@ -10,18 +10,17 @@ async function expectSignedOrderWebhook(
     salesChannelId: string,
     orderId: string,
 ): Promise<CapturedWebhook> {
-    const webhook = await readCapturedWebhook(request, capture);
-    expect(webhook, 'the shop sent no webhook').not.toBeNull();
-    expect(webhook!.body, 'the captured webhook is about this order').toContain(orderId);
-    expect(webhook!.headers['webhook-id']).toBeTruthy();
-    expect(webhook!.headers['webhook-timestamp']).toMatch(/^\d+$/);
+    const webhook = await waitForCapturedWebhook(request, capture);
+    expect(webhook.body, 'the captured webhook is about this order').toContain(orderId);
+    expect(webhook.headers['webhook-id']).toBeTruthy();
+    expect(webhook.headers['webhook-timestamp']).toMatch(/^\d+$/);
 
-    const signatureCheck = await checkWebhookSignature(webhook!, capture, await TestDataService.getProfileSigningKeys(salesChannelId), UcpSigner);
-    expect(signatureCheck.digestMatchesBody, webhook!.headers['content-digest']).toBe(true);
+    const signatureCheck = await checkWebhookSignature(webhook, capture, await TestDataService.getProfileSigningKeys(salesChannelId), UcpSigner);
+    expect(signatureCheck.digestMatchesBody, webhook.headers['content-digest']).toBe(true);
     expect(signatureCheck.coveredComponents).toContain('content-digest');
-    expect(signatureCheck.verified, `${webhook!.headers['signature-input']} with key ${signatureCheck.keyId}`).toBe(true);
+    expect(signatureCheck.verified, `${webhook.headers['signature-input']} with key ${signatureCheck.keyId}`).toBe(true);
 
-    return webhook!;
+    return webhook;
 }
 
 test.describe('Order webhook @UcpSerial', () => {

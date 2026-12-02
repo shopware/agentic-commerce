@@ -26,10 +26,12 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
+use Swag\AgenticCommerce\Ucp\Order\DeferredOrderWebhookPublisher;
 use Swag\AgenticCommerce\Ucp\Order\OrderStateSubscriber;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
 use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Model\Order\OrderView;
 use Ucp\Sdk\Model\RequestContext;
 use Ucp\Sdk\Model\Webhook\OrderWebhookPayload;
@@ -105,7 +107,7 @@ final class OrderStateSubscriberTest extends TestCase
                 $this->orderLoader(),
                 new OrderPermalinkBuilder(),
                 $mapper,
-                $publisher,
+                new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
             ),
         );
 
@@ -167,7 +169,7 @@ final class OrderStateSubscriberTest extends TestCase
                 $this->orderLoader(),
                 $permalinkBuilder,
                 $mapper,
-                $publisher,
+                new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
             ),
         );
 
@@ -198,7 +200,7 @@ final class OrderStateSubscriberTest extends TestCase
                 $this->orderLoader(),
                 new OrderPermalinkBuilder(),
                 $this->createMock(ShopwareDataMapperInterface::class),
-                $publisher,
+                new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
             ),
         );
 

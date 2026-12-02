@@ -72,6 +72,8 @@ use Ucp\Sdk\Model\Common\Message;
 use Ucp\Sdk\Model\Config\RuntimeConfiguration;
 use Ucp\Sdk\Model\Order\OrderView;
 use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Model\Webhook\OrderWebhookPayload;
+use Ucp\Sdk\Model\Webhook\WebhookDispatchResult;
 use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
 
 /**
@@ -80,6 +82,7 @@ use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
 #[CoversClass(CheckoutCompleter::class)]
 final class CheckoutCompleterTest extends TestCase
 {
+    use BuildsOrderWebhookEmitter;
     use BuildsPlacedOrderPaymentMethodGate;
 
     private const CHECKOUT_ID = 'checkout-token';
@@ -146,7 +149,7 @@ final class CheckoutCompleterTest extends TestCase
             $lockFactory,
             $this->uninitialized(CheckoutContinueUrlBuilder::class),
             $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
+            $this->orderWebhookEmitter($this->nullConfigService()),
             new OrderPermalinkBuilder(),
             $this->completionPayment(),
             $this->legalLinkBuilder(),
@@ -191,7 +194,7 @@ final class CheckoutCompleterTest extends TestCase
             $lockFactory,
             $this->uninitialized(CheckoutContinueUrlBuilder::class),
             $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
+            $this->orderWebhookEmitter($this->nullConfigService()),
             new OrderPermalinkBuilder(),
             $this->completionPayment(),
             $this->legalLinkBuilder(),
@@ -228,6 +231,7 @@ final class CheckoutCompleterTest extends TestCase
 
         $order = new OrderEntity();
         $order->setId(self::ORDER_ID);
+        $order->setSalesChannelId(self::SALES_CHANNEL_ID);
 
         $orderGateway = $this->createMock(OrderGatewayInterface::class);
         $orderGateway->expects(static::once())
@@ -341,7 +345,7 @@ final class CheckoutCompleterTest extends TestCase
             $lockFactory,
             $continueUrlBuilder,
             $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $orderWebhookPublisher,
+            $this->orderWebhookEmitter($configService, $orderWebhookPublisher),
             new OrderPermalinkBuilder(),
             $this->completionPayment(),
             $this->legalLinkBuilder(),
@@ -403,7 +407,7 @@ final class CheckoutCompleterTest extends TestCase
             $lockFactory,
             $this->uninitialized(CheckoutContinueUrlBuilder::class),
             $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
+            $this->orderWebhookEmitter($this->nullConfigService()),
             new OrderPermalinkBuilder(),
             $this->completionPayment(),
             $this->legalLinkBuilder(),
@@ -439,6 +443,7 @@ final class CheckoutCompleterTest extends TestCase
 
         $order = new OrderEntity();
         $order->setId(self::ORDER_ID);
+        $order->setSalesChannelId(self::SALES_CHANNEL_ID);
 
         $orderedCart = null;
         $orderGateway = $this->createMock(OrderGatewayInterface::class);
@@ -503,7 +508,7 @@ final class CheckoutCompleterTest extends TestCase
             new LockFactory(new InMemoryStore()),
             $continueUrlBuilder,
             $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
+            $this->orderWebhookEmitter($this->nullConfigService()),
             new OrderPermalinkBuilder(),
             $this->completionPayment(),
             $this->legalLinkBuilder(),
@@ -550,6 +555,47 @@ final class CheckoutCompleterTest extends TestCase
             ['pay'],
             ['session', CheckoutStatus::RequiresEscalation->value, [CompletionPaymentResult::SESSION_REDIRECT_URL_KEY => self::PAYMENT_REDIRECT_URL]],
         ], $calls);
+    }
+
+    #[Test]
+    public function testOrderCreatedIsPublishedBeforeThePaymentRunsWithTheCheckoutIdAndThePermalink(): void
+    {
+        $calls = [];
+        $publishedOrder = null;
+        $requestContext = new RequestContext('shop.example');
+        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
+        $paymentGateway->method('pay')->willReturnCallback(static function () use (&$calls): ?string {
+            $calls[] = ['pay'];
+
+            return null;
+        });
+        $webhookPublisher = $this->createMock(OrderWebhookPublisherInterface::class);
+        $webhookPublisher->expects(static::once())
+            ->method('publish')
+            ->with('https://agent.example/webhook', static::isInstanceOf(OrderWebhookPayload::class), $requestContext)
+            ->willReturnCallback(static function (string $targetUrl, OrderWebhookPayload $payload) use (&$calls, &$publishedOrder): WebhookDispatchResult {
+                $calls[] = [$payload->event];
+                $publishedOrder = $payload->payload['order'];
+
+                return new WebhookDispatchResult($targetUrl, 200, true);
+            });
+        $configService = $this->configService(new UcpConfig(webhookUrlOverride: 'https://agent.example/webhook', agentAllowlist: ['agent.example']));
+        $webhookUrlGuard = new CheckoutWebhookUrlGuard($this->uninitialized(SalesChannelViewProvider::class));
+
+        $completer = $this->placingCompleter($this->orderGatewayPlacing($this->placedOrder()), $this->recordingSessionManager($calls), $this->recordingCompletionStore($calls), $paymentGateway, $this->customerContext(), null, null, self::CONTINUE_URL, $configService, $webhookUrlGuard, $webhookPublisher);
+
+        $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), $requestContext, CheckoutStatus::Incomplete, new PaymentInstrument('card', 'com.example.psp'));
+
+        static::assertSame([
+            ['session', CheckoutStatus::CompleteInProgress->value, []],
+            ['completion row', self::ORDER_ID],
+            ['order.created'],
+            ['pay'],
+            ['session', CheckoutStatus::Completed->value, []],
+        ], $calls);
+        static::assertSame(self::ORDER_ID, $publishedOrder['id'] ?? null);
+        static::assertSame(self::CHECKOUT_ID, $publishedOrder['checkout_id'] ?? null);
+        static::assertSame(self::PERMALINK_URL, $publishedOrder['permalink_url'] ?? null);
     }
 
     #[Test]
@@ -1259,6 +1305,7 @@ final class CheckoutCompleterTest extends TestCase
         ?string $continueUrl = self::CONTINUE_URL,
         ?UcpConfigService $configService = null,
         ?CheckoutWebhookUrlGuard $webhookUrlGuard = null,
+        ?OrderWebhookPublisherInterface $webhookPublisher = null,
     ): CheckoutCompleter {
         $provisioner = $this->createMock(GuestCustomerContextProvisionerInterface::class);
         $provisioner->method('ensureGuestCustomer')->willReturn($customerContext);
@@ -1276,7 +1323,7 @@ final class CheckoutCompleterTest extends TestCase
             $lockFactory ?? new LockFactory(new InMemoryStore()),
             $continueUrlBuilder,
             $webhookUrlGuard ?? $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
+            $this->orderWebhookEmitter($configService ?? $this->nullConfigService(), $webhookPublisher),
             new OrderPermalinkBuilder(),
             $completionPayment ?? $this->completionPayment($paymentGateway),
             $this->legalLinkBuilder(),
@@ -1409,6 +1456,7 @@ final class CheckoutCompleterTest extends TestCase
 
         $order = new OrderEntity();
         $order->setId(self::ORDER_ID);
+        $order->setSalesChannelId(self::SALES_CHANNEL_ID);
         $order->setDeepLinkCode(self::DEEP_LINK_CODE);
         $order->setPrice(new CartPrice(10.0, 10.0, 10.0, $taxes, $taxRules, CartPrice::TAX_STATE_GROSS));
         $order->setShippingCosts(new CalculatedPrice(0.0, 0.0, $taxes, $taxRules));

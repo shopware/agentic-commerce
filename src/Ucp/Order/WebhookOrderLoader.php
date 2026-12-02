@@ -10,6 +10,7 @@ use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\Log\Package;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
 
 /**
  * Loads an order with the associations a UCP order view reads. The events that carry an order load
@@ -21,16 +22,6 @@ use Shopware\Core\Framework\Log\Package;
 #[Package('after-sales')]
 final class WebhookOrderLoader
 {
-    /** @var list<string> the associations {@see \Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper} reads */
-    public const ORDER_VIEW_ASSOCIATIONS = [
-        'orderCustomer',
-        'currency',
-        'billingAddress',
-        'lineItems.cover',
-        'stateMachineState',
-        'transactions.stateMachineState',
-    ];
-
     /**
      * @param EntityRepository<OrderCollection> $orderRepository
      */
@@ -45,10 +36,7 @@ final class WebhookOrderLoader
      */
     public function load(OrderEntity $order, Context $context): OrderEntity
     {
-        $criteria = new Criteria([$order->getId()]);
-        foreach (self::ORDER_VIEW_ASSOCIATIONS as $association) {
-            $criteria->addAssociation($association);
-        }
+        $criteria = (new Criteria([$order->getId()]))->addAssociations(ShopwareDataMapper::ORDER_ASSOCIATIONS);
 
         return $this->orderRepository->search($criteria, $context)->getEntities()->first() ?? $order;
     }

@@ -38,6 +38,7 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
+use Swag\AgenticCommerce\Ucp\Order\DeferredOrderWebhookPublisher;
 use Swag\AgenticCommerce\Ucp\Order\OrderPlacedSubscriber;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
 use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
@@ -153,7 +154,8 @@ final class OrderPlacedSubscriberTest extends TestCase
                 self::DEEP_LINK_CODE,
                 null,
                 null,
-                static::callback(static fn (CompletionPaymentResult $payment): bool => CheckoutStatus::CompleteInProgress === $payment->status),
+                static::callback(static fn (CompletionPaymentResult $payment): bool => CheckoutStatus::CompleteInProgress === $payment->status
+                    && [CompletionPaymentResult::SESSION_BUYER_PAYS_KEY => true] === $payment->sessionData()),
             );
 
         $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
@@ -391,7 +393,7 @@ final class OrderPlacedSubscriberTest extends TestCase
                 $this->orderLoader(),
                 new OrderPermalinkBuilder(),
                 $mapper ?? $this->createMock(ShopwareDataMapperInterface::class),
-                $publisher,
+                new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
             ),
             $lockFactory ?? new LockFactory(new InMemoryStore()),
             $requestStack,

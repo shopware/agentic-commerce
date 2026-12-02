@@ -7,6 +7,8 @@ namespace Swag\AgenticCommerce\Tests\Functional\Ucp;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Shopware\Core\Checkout\Cart\Event\CheckoutOrderPlacedEvent;
+use Shopware\Core\Framework\Test\TestCaseBase\EventDispatcherBehaviour;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -20,6 +22,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class UcpBuyerPlacedOrderTest extends TestCase
 {
+    use EventDispatcherBehaviour;
     use UcpFlowTestBehaviour;
 
     #[Test]
@@ -59,6 +62,62 @@ final class UcpBuyerPlacedOrderTest extends TestCase
         ]);
         self::assertSame(Response::HTTP_OK, $orderRead->getStatusCode(), (string) $orderRead->getContent());
         self::assertSame($orderId, $this->decode($orderRead)['id'], 'Expected the secured order read to return the buyer\'s order.');
+    }
+
+    #[Test]
+    public function testAnAgentCannotPayAnOrderTheBuyerIsStillPayingAtAPaymentProvider(): void
+    {
+        $this->configureUcpRuntime();
+        $productId = $this->seedStorefrontProduct('Provider Paid Album', 'UCP-IT-PROVIDER');
+        $lineItems = [['item' => ['id' => $productId, 'title' => 'Provider Paid Album', 'price' => 19.99], 'quantity' => 1]];
+
+        $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', [
+            'line_items' => $lineItems,
+            'buyer' => ['email' => 'agent-buyer@example.com', 'first_name' => 'Agent', 'last_name' => 'Buyer'],
+            'fulfillment' => ['type' => 'shipping', 'extra' => ['shipping_address' => ['street' => 'Kernel Street 1', 'zipcode' => '12345', 'city' => 'Berlin', 'country_code' => 'DE']]],
+        ]);
+        self::assertSame(Response::HTTP_CREATED, $create->getStatusCode(), (string) $create->getContent());
+        $checkoutId = $this->decode($create)['id'];
+        $buyerToken = $this->registerGuest($checkoutId);
+
+        $this->addEventListener(
+            static::getContainer()->get('event_dispatcher'),
+            CheckoutOrderPlacedEvent::class,
+            static function (CheckoutOrderPlacedEvent $event): void {
+                foreach ($event->getOrder()->getTransactions() ?? [] as $transaction) {
+                    $transaction->getPaymentMethod()?->setHandlerIdentifier('Swag\\PayPal\\Checkout\\Payment\\Handler\\PayPalPaymentHandler');
+                }
+            },
+            1000,
+        );
+        $order = $this->storeApiRequest('POST', '/store-api/checkout/order', [], $buyerToken);
+        self::assertSame(Response::HTTP_OK, $order->getStatusCode(), (string) $order->getContent());
+        $orderId = $this->decode($order)['id'];
+
+        $get = $this->ucpRequest('GET', '/ucp/v1/checkout-sessions/'.$checkoutId);
+        self::assertSame(Response::HTTP_OK, $get->getStatusCode(), (string) $get->getContent());
+        self::assertSame('complete_in_progress', $this->decode($get)['status']);
+
+        $complete = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', [
+            'id' => $checkoutId,
+            'payment' => ['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => ShopwareOfflinePaymentHandler::INVOICE_ID]]],
+        ]);
+        self::assertSame(Response::HTTP_OK, $complete->getStatusCode(), (string) $complete->getContent());
+        self::assertSame('complete_in_progress', $this->decode($complete)['status']);
+
+        $update = $this->ucpRequest('PATCH', '/ucp/v1/checkout-sessions/'.$checkoutId, [
+            'id' => $checkoutId,
+            'line_items' => $lineItems,
+            'payment' => ['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => ShopwareOfflinePaymentHandler::INVOICE_ID]]],
+        ]);
+        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $update->getStatusCode(), (string) $update->getContent());
+
+        self::assertSame(['open'], static::getContainer()->get(Connection::class)->fetchFirstColumn(
+            'SELECT state.technical_name FROM order_transaction
+             INNER JOIN state_machine_state state ON state.id = order_transaction.state_id
+             WHERE order_transaction.order_id = UNHEX(:orderId)',
+            ['orderId' => $orderId],
+        ), 'Expected the transaction of the buyer\'s payment to stay the only one, and open.');
     }
 
     #[Test]

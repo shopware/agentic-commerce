@@ -45,6 +45,13 @@ export async function readCapturedWebhook(request: APIRequestContext, capture: W
     return (JSON.parse(readResponseText) as { data: CapturedWebhook }).data;
 }
 
+/** The shop sends an order webhook after the response of the request that caused it, so the capture may still be empty. */
+export async function waitForCapturedWebhook(request: APIRequestContext, capture: WebhookCapture, message = 'the shop sent no webhook'): Promise<CapturedWebhook> {
+    await expect.poll(() => readCapturedWebhook(request, capture), message).not.toBeNull();
+
+    return (await readCapturedWebhook(request, capture))!;
+}
+
 export async function placeOrderSendingWebhooksToCapture(
     TestDataService: FixtureTypes['TestDataService'],
     UcpAgent: FixtureTypes['UcpAgent'],
@@ -55,6 +62,8 @@ export async function placeOrderSendingWebhooksToCapture(
     await TestDataService.activateUcp(salesChannelId, { webhookUrlOverride: webhookCaptureChannel.targetUrl });
     await clearCapturedWebhook(request, webhookCaptureChannel);
     const placedOrder = await placeOrder(TestDataService, agent, salesChannelId, checkoutPath);
+    // Otherwise the creation webhook can land after a spec has cleared the capture for a later one.
+    await waitForCapturedWebhook(request, webhookCaptureChannel, 'the shop sent no webhook for the placed order');
 
     return { capture: webhookCaptureChannel, salesChannelId, channelUrl, placedOrder };
 }

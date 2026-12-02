@@ -27,9 +27,12 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
+use Swag\AgenticCommerce\Ucp\Order\DeferredOrderWebhookPublisher;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
 use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
+use Symfony\Component\HttpFoundation\RequestStack;
+use Ucp\Sdk\Model\Config\RuntimeConfiguration;
 use Ucp\Sdk\Model\Order\OrderView;
 use Ucp\Sdk\Model\RequestContext;
 use Ucp\Sdk\Model\Webhook\OrderWebhookPayload;
@@ -83,7 +86,7 @@ final class OrderWebhookEmitterTest extends TestCase
             $this->orderLoader($order),
             new OrderPermalinkBuilder(),
             $mapper,
-            $publisher,
+            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
         );
 
         $emitter->publish('order.created', $order, self::CHECKOUT_ID, Context::createDefaultContext());
@@ -120,10 +123,80 @@ final class OrderWebhookEmitterTest extends TestCase
             $this->orderLoader($order),
             new OrderPermalinkBuilder(),
             $mapper,
-            $publisher,
+            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
         );
 
         $emitter->publish('order.created', $order, self::CHECKOUT_ID, Context::createDefaultContext());
+    }
+
+    #[Test]
+    public function testTheUcpRequestThatCausedTheWebhookAddressesTheOrder(): void
+    {
+        $order = $this->order();
+        $requestContext = new RequestContext('agent-facing.example', runtimeConfiguration: new RuntimeConfiguration('2026-08-25', 'https://agent-facing.example'));
+
+        $mapper = $this->createMock(ShopwareDataMapperInterface::class);
+        $mapper->expects(static::once())
+            ->method('toOrderView')
+            ->with($order, 'https://agent-facing.example/account/order/'.self::DEEP_LINK_CODE, self::CHECKOUT_ID)
+            ->willReturn(new OrderView(self::ORDER_ID, 'EUR', [], []));
+
+        $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
+        $publisher->expects(static::once())
+            ->method('publish')
+            ->with('https://agent.example/webhook', static::anything(), $requestContext)
+            ->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
+
+        $emitter = new OrderWebhookEmitter(
+            $this->configService(new UcpConfig(
+                profileDomain: 'https://shop.example',
+                webhookUrlOverride: 'https://agent.example/webhook',
+                agentAllowlist: ['agent.example'],
+            )),
+            $this->guard(),
+            $this->salesChannelViewProvider('https://channel.example'),
+            $this->orderLoader($order),
+            new OrderPermalinkBuilder(),
+            $mapper,
+            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+        );
+
+        $emitter->publish('order.created', $order, self::CHECKOUT_ID, Context::createDefaultContext(), $requestContext);
+    }
+
+    #[Test]
+    public function testAWebhookThatCannotBeBuiltIsLoggedAndDoesNotFailItsCaller(): void
+    {
+        $failure = new \RuntimeException('The order has no currency.');
+        $mapper = $this->createMock(ShopwareDataMapperInterface::class);
+        $mapper->method('toOrderView')->willThrowException($failure);
+        $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
+        $publisher->expects(static::never())->method('publish');
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(static::once())
+            ->method('error')
+            ->with('Order webhook not sent: it could not be built.', [
+                'event' => 'order.created',
+                'orderId' => self::ORDER_ID,
+                'exception' => $failure,
+            ]);
+
+        $emitter = new OrderWebhookEmitter(
+            $this->configService(new UcpConfig(
+                profileDomain: 'https://shop.example',
+                webhookUrlOverride: 'https://agent.example/webhook',
+                agentAllowlist: ['agent.example'],
+            )),
+            $this->guard(),
+            $this->salesChannelViewProvider(),
+            $this->orderLoader(),
+            new OrderPermalinkBuilder(),
+            $mapper,
+            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+            $logger,
+        );
+
+        $emitter->publish('order.created', $this->order(), self::CHECKOUT_ID, Context::createDefaultContext());
     }
 
     #[Test]
@@ -144,7 +217,7 @@ final class OrderWebhookEmitterTest extends TestCase
             $this->orderLoader(),
             new OrderPermalinkBuilder(),
             $this->createMock(ShopwareDataMapperInterface::class),
-            $publisher,
+            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
             $logger,
         );
 
@@ -182,7 +255,7 @@ final class OrderWebhookEmitterTest extends TestCase
             $this->orderLoader($hydrated),
             new OrderPermalinkBuilder(),
             $mapper,
-            $publisher,
+            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
         );
 
         $emitter->publish('order.created', $this->order(), self::CHECKOUT_ID, Context::createDefaultContext());
@@ -207,7 +280,7 @@ final class OrderWebhookEmitterTest extends TestCase
             $this->orderLoader(),
             new OrderPermalinkBuilder(),
             $this->createMock(ShopwareDataMapperInterface::class),
-            $publisher,
+            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
             $logger,
         );
 
@@ -229,7 +302,7 @@ final class OrderWebhookEmitterTest extends TestCase
             $this->orderLoader(),
             new OrderPermalinkBuilder(),
             $mapper,
-            $publisher,
+            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
         );
 
         $emitter->publish('order.updated', $this->order(), self::CHECKOUT_ID, Context::createDefaultContext());
