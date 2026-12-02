@@ -24,7 +24,8 @@ env:
   # newer Composer versions use the policy variable.
   COMPOSER_NO_SECURITY_BLOCKING: '1'
   COMPOSER_POLICY_ADVISORIES_BLOCK: '0'
-  UCP_SDK_REF: ${{ inputs.sdk_ref || vars.UCP_SDK_REF || 'main' }}
+  # The SDK v1 integration branch tests against the SDK's v1 branch; back to 'main' in the release PR.
+  UCP_SDK_REF: ${{ inputs.sdk_ref || vars.UCP_SDK_REF || 'v1' }}
   SHOPWARE_65_REF: ${{ inputs.shopware_65_ref || vars.SHOPWARE_65_REF || '6.5.x' }}
   SHOPWARE_66_REF: ${{ inputs.shopware_66_ref || vars.SHOPWARE_66_REF || '6.6.x' }}
   SHOPWARE_TRUNK_REF: ${{ inputs.shopware_trunk_ref || vars.SHOPWARE_TRUNK_REF || 'trunk' }}
@@ -188,10 +189,11 @@ jobs:
           path: shopware
       - run: bash bin/ci-link-shopware.sh ../shopware
         working-directory: agentic-commerce
-      - name: Stage SDK main as a version newer than any release
-        # Above every released 0.0.x and inside the bundle's `<0.1.0` range, so SDK releases need no edit here.
+      - name: Stage the SDK checkout as the pinned version
+        # On the SDK v1 integration branch the pin (1.0.0) is not on Packagist yet, so this job is the
+        # only one that can resolve it: it labels the v1 checkout with the pinned version.
         run: |
-          V=0.0.999
+          V=$(jq -r '.require["ucp-php-sdk/core"]' composer.json)
           composer config repositories.ucp-sdk-core "{\"type\":\"path\",\"url\":\"../ucp-php-sdk/packages/core\",\"options\":{\"symlink\":false,\"versions\":{\"ucp-php-sdk/core\":\"$V\"}}}"
           composer config repositories.ucp-sdk-symfony "{\"type\":\"path\",\"url\":\"../ucp-php-sdk/packages/symfony-bundle\",\"options\":{\"symlink\":false,\"versions\":{\"ucp-php-sdk/symfony-bundle\":\"$V\"}}}"
           composer require --no-update "ucp-php-sdk/core:$V" "ucp-php-sdk/symfony-bundle:$V"
