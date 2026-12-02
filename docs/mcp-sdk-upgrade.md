@@ -25,16 +25,18 @@ To keep PHPStan and the trunk lane green we target the v0.5.0 API:
 - **Write tools** (`cart.create`, `cart.update`, `checkout.create`, `checkout.update`) take a
   **JSON-string `payload`** that `UcpMcpToolContext::decodeObject()` parses, instead of a typed
   `array $payload` validated by `#[Schema(definition: ShoppingOperationToolSchemas::…)]`.
-- **Errors** are returned **in band** by `UcpMcpToolContext::failure()` as
-  `{"success":false,"error":{…}}` tool content, mirroring the `{"success":true,"data":…}` shape of
-  `success()`. Throwing instead is not an option on this version: the MCP server turns any exception
-  into a generic `"Error while executing tool"` JSON-RPC error, so the message the agent needs in
-  order to correct its call is lost. In-band tool errors are also what the MCP spec recommends, so
-  this stays correct after the SDK bump — a `ToolCallException` is only worth adding for genuinely
-  protocol-level failures (`-32602` invalid input), not for UCP domain errors. Only
-  `Ucp\Sdk\Exception\UcpException` subclasses are surfaced verbatim; everything else is reported as
-  `{"type":"internal"}` with a generic message so internals do not leak to an unauthenticated MCP
-  client.
+- **Errors** are returned **in band** by `UcpMcpToolContext::failure()` as the
+  `{"success":false,"error":{…}}` string, with the UCP error code, `type`, `severity` and
+  `violations` inside `error`. `success()` returns the `{"success":true,…,"data":…}` string the same
+  way. With the `v6.8.0.0` feature flag active on Shopware 6.7.16.0 or later, both return core's
+  `McpToolResult` instead (see [dry-run](mcp-dry-run.md)). Throwing instead is not an option on this
+  version: the MCP server turns any exception into a generic `"Error while executing tool"` JSON-RPC
+  error, so the message the agent needs in order to correct its call is lost. In-band tool errors
+  are also what the MCP spec recommends, so this stays correct after the SDK bump — a
+  `ToolCallException` is only worth adding for genuinely protocol-level failures (`-32602` invalid
+  input), not for UCP domain errors. Only `Ucp\Sdk\Exception\UcpException` subclasses are surfaced
+  verbatim; everything else is reported as `{"type":"internal"}` with a generic message so internals
+  do not leak to an unauthenticated MCP client.
 
 ## Why not just require `mcp/sdk: ^0.6`?
 

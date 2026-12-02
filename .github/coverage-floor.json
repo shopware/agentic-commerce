@@ -5,7 +5,7 @@
   "suites": {
     "php": {
       "format": "clover",
-      "floor": 79.79
+      "floor": 79.81
     },
     "admin": {
       "format": "cobertura",

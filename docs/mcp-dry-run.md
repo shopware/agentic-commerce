@@ -24,7 +24,8 @@ Read-only already, so no `dryRun`: `cart-get`, `catalog-lookup`, `catalog-search
 
 ## Response shape
 
-A rolled-back dry run returns the real operation result, flagged:
+Until the `v6.8.0.0` feature flag is active, `UcpMcpToolContext` returns the `{"success": …}`
+envelope string. A rolled-back dry run returns the real operation result, flagged:
 
 ```json
 { "success": true, "dryRun": true, "data": { "…": "the operation result" } }
@@ -32,6 +33,41 @@ A rolled-back dry run returns the real operation result, flagged:
 
 A commit returns the same envelope with `"dryRun": false`. The flag is always present on a mutating
 tool so an agent can never be in doubt about whether it committed. Read-only tools omit it entirely.
+
+A failure carries the UCP error code (`invalid_request`, `not_found`, …), the `type`, the `severity`
+and, for validation errors, the `violations`:
+
+```json
+{
+  "success": false,
+  "error": {
+    "type": "validation",
+    "message": "…",
+    "code": "invalid_request",
+    "severity": "recoverable",
+    "violations": ["…"]
+  }
+}
+```
+
+From Shopware 6.7.16.0 core parses that string into its `McpToolResult`. Clients on protocol
+2025-06-18 or later get the data, or the error with its details, as `structuredContent`. The text
+block stays the string the tool returned. A `McpToolResult` would not do that yet: core renders the
+text of a failed one with only the message and the code, so a client that reads the text alone would
+lose `type`, `severity` and `violations`. From the release with
+[shopware/shopware#22034](https://github.com/shopware/shopware/pull/22034), core logs a deprecation
+notice for every call that returns the string while the kernel runs in debug mode.
+
+With the `v6.8.0.0` feature flag active on 6.7.16.0 or later, the tools return `McpToolResult`,
+because the release with [shopware/shopware#22034](https://github.com/shopware/shopware/pull/22034)
+refuses the string then. The operation result is the result's `data`; `dryRun` is metadata, which
+core sends in the result's `_meta` as `shopware/dryRun`. A failure keeps its UCP error code as the
+code, and `type`, `severity` and `violations` as the details:
+
+```php
+McpToolResult::success($operationResult, ['dryRun' => true]);
+McpToolResult::failure($message, 'invalid_request', ['type' => 'validation', 'severity' => 'recoverable']);
+```
 
 ## Why `checkout-complete` is different
 
@@ -48,7 +84,8 @@ So `checkout-complete` previews instead of executing: it reads the checkout back
 `checkout.get` path `get_checkout` uses, and reports what a commit would do. It supplies that
 preview to `UcpMcpToolContext::executeMutating()` as a callback rather than branching before the
 call, so it is still the one entry point every mutating tool goes through — see
-[Idempotency](#idempotency):
+[Idempotency](#idempotency). The current checkout is the `data`, and the preview sits next to
+`dryRun`. With a `McpToolResult` both are its metadata.
 
 ```json
 {
@@ -124,6 +161,10 @@ That holds for `checkout-complete` too, which is why its read-only preview is ha
 in the same method, so a tool cannot skip it by previewing differently — a bypass this tool did have
 once, on the one tool that can take money. Anything added later with its own preview shape belongs
 in that `$preview` callback for the same reason.
+
+The idempotency record stores the operation result, never the rendered tool result. A replay is
+rendered with `'dryRun' => false` like the first call, so a record replays the same way whether the
+tools return the string or a `McpToolResult`.
 
 ## Not in this repository
 
