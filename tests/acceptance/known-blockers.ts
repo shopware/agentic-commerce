@@ -21,20 +21,6 @@ export const knownBlockers: KnownBlocker[] = [
         reviewBy: '2026-12-31',
     },
     {
-        key: 'D2',
-        description: 'The profile advertises an empty payment_handlers map, so an agent has no handler to pay with. Completion places the order on the sales channel\'s default payment method without processing a payment.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/shopware/agentic-commerce/issues/279',
-        reviewBy: '2026-12-31',
-    },
-    {
-        key: 'D3',
-        description: 'The A2A transport runs no signature check, so the strict signature policy accepts an unsigned A2A request. A2aController builds a bare RequestContext without a platform profile.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/agentic-commerce-alliance/ucp-php-sdk/issues/206',
-        reviewBy: '2026-12-31',
-    },
-    {
         key: 'D5',
         description: 'The MCP tools read the request from payload, where the MCP binding of UCP 2026-08-25 sends it in checkout or cart with an id and meta, so a spec-conformant create_checkout is refused with "$.line_items is required". The idempotency key is read only from the HTTP request, not from meta. tools/list offers no get_product.',
         owner: 'dgrothaus-sw',
@@ -127,7 +113,7 @@ export const knownBlockers: KnownBlocker[] = [
     },
     {
         key: 'D22',
-        description: 'Cancelling a checkout answers 200 canceled also when it is completed or already cancelled, where UCP 2026-08-25 asks for an error. A cancelled checkout is read back as incomplete, accepts updates and can be completed into an order.',
+        description: 'Cancelling an already cancelled checkout answers 200 canceled, where UCP 2026-08-25 asks for an error. A cancelled checkout is read back as incomplete, accepts updates and can be completed into an order.',
         owner: 'dgrothaus-sw',
         issueUrl: 'https://github.com/shopware/agentic-commerce/issues/320',
         reviewBy: '2026-12-31',
@@ -137,20 +123,6 @@ export const knownBlockers: KnownBlocker[] = [
         description: 'Cancelling a cart answers with the emptied cart, where UCP 2026-08-25 requires the state before deletion. Get and update on the cancelled cart id answer 200, where UCP recommends not_found.',
         owner: 'dgrothaus-sw',
         issueUrl: 'https://github.com/shopware/agentic-commerce/issues/321',
-        reviewBy: '2026-12-31',
-    },
-    {
-        key: 'D24',
-        description: 'Completing a checkout with an instrument whose handler the profile does not advertise answers completed and places an unpaid order on the sales channel\'s default payment method, where it should be refused with payment_failed.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/shopware/agentic-commerce/issues/105',
-        reviewBy: '2026-12-31',
-    },
-    {
-        key: 'D25',
-        description: 'Completing a checkout with no payment instrument or with several answers completed and places an order, where UCP 2026-08-25 requires exactly one instrument and a payment_failed error otherwise.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/agentic-commerce-alliance/ucp-php-sdk/issues/225',
         reviewBy: '2026-12-31',
     },
     {
@@ -210,13 +182,6 @@ export const knownBlockers: KnownBlocker[] = [
         reviewBy: '2026-12-31',
     },
     {
-        key: 'D33',
-        description: 'With embedded origins configured, EmbeddedResponseListener answers an OPTIONS preflight to the embedded routes with 204 also when the embedded transport is switched off, where the GET to the same route answers 404.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/shopware/agentic-commerce/issues/336',
-        reviewBy: '2026-12-31',
-    },
-    {
         key: 'D36',
         description: 'The SDK answers checkout operations with an empty ucp.services, also when the embedded transport is enabled, where UCP 2026-08-25 requires an embedded service binding with config.delegate in the checkout response for a checkout that can be embedded.',
         owner: 'dgrothaus-sw',
@@ -228,6 +193,20 @@ export const knownBlockers: KnownBlocker[] = [
         description: 'A checkout carries no continue_url unless the merchant configures a template, and the embedded page sends ucp.embedded.ready and ucp.embedded.state, where UCP 2026-08-25 loads the embedded checkout from continue_url with ec_version and starts it with the JSON-RPC request ec.ready.',
         owner: 'dgrothaus-sw',
         issueUrl: 'https://github.com/shopware/agentic-commerce/issues/281',
+        reviewBy: '2026-12-31',
+    },
+    {
+        key: 'D39',
+        description: 'The SDK rejects an agent profile whose payment_handlers entries have the shape of UCP 2026-08-25 (id, version, spec, schema), because it requires name, config_schema and instrument_schemas. It negotiates on the entry id, where the specification keys the registry by handler name and makes id an instance identifier.',
+        owner: 'dgrothaus-sw',
+        issueUrl: 'https://github.com/agentic-commerce-alliance/ucp-php-sdk/issues/269',
+        reviewBy: '2026-12-31',
+    },
+    {
+        key: 'D40',
+        description: 'The SDK answers every successful checkout response with an empty ucp.payment_handlers, where UCP 2026-08-25 requires the handlers negotiated between the agent and the profile.',
+        owner: 'dgrothaus-sw',
+        issueUrl: 'https://github.com/agentic-commerce-alliance/ucp-php-sdk/issues/270',
         reviewBy: '2026-12-31',
     },
 ];

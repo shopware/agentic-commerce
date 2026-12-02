@@ -19,7 +19,7 @@ use Ucp\Sdk\Symfony\Operation\ShoppingOperationRequest;
  *
  * @internal
  */
-#[McpTool(name: 'complete_checkout', title: 'UCP Checkout Complete', description: 'Complete a checkout session through the shared UCP checkout capability. This places the order and takes payment. With dryRun=true (the default) nothing is placed: the current checkout is read back and reported together with anything that would block a commit. Set dryRun=false only once the buyer has confirmed the purchase. The payload parameter is a JSON object matching the UCP checkout.complete request; UCP requires a payment object here. Omit it to charge the sales channel default (invoice/offline) method, which needs nothing from the buyer.')]
+#[McpTool(name: 'complete_checkout', title: 'UCP Checkout Complete', description: 'Complete a checkout session through the shared UCP checkout capability. This places the order and takes payment. With dryRun=true (the default) nothing is placed: the current checkout is read back and reported together with anything that would block a commit. Set dryRun=false only once the buyer has confirmed the purchase. The payload parameter is a JSON object matching the UCP checkout.complete request; UCP requires a payment object here. It must carry exactly one instrument whose handler_id is a payment handler the business profile advertises for the sales channel. Otherwise no order is placed and the checkout keeps its status with a recoverable payment_failed error.')]
 #[McpToolGroup(UcpMcpToolset::NAME)]
 #[Package('checkout')]
 final class UcpCheckoutCompleteTool
@@ -30,6 +30,7 @@ final class UcpCheckoutCompleteTool
         private readonly UcpCheckoutCompletionPreview $completionPreview,
         private readonly UcpCheckoutCompletionPayment $completionPayment,
         private readonly ProtocolValidatorInterface $protocolValidator,
+        private readonly UcpCheckoutCompletionPaymentCheck $completionPaymentCheck,
     ) {
     }
 
@@ -66,7 +67,7 @@ final class UcpCheckoutCompleteTool
      * rolled-back transaction: completion synchronously POSTs an `order.created`
      * webhook to the merchant, and a rollback does not recall an HTTP request. The
      * preview is therefore built from the read-only `checkout.get` path — the same
-     * one get_checkout uses — plus the blockers its status implies.
+     * one get_checkout uses — plus the blockers its status and its payment imply.
      *
      * That read never looks at the payload, so the request is validated here explicitly --
      * otherwise an invalid payment object previews clean and fails on commit, which is the one
@@ -85,10 +86,19 @@ final class UcpCheckoutCompleteTool
             $id,
         ));
 
+        $current = $checkout->jsonSerialize();
+        $messages = $current['messages'] ?? [];
+        $paymentRefusal = $this->completionPaymentCheck->refusal(
+            $this->completionPayment->instruments($requestPayload),
+            $current['status'] ?? null,
+            $id,
+            $context,
+        );
+
         return $this->toolContext->preview(
             'checkout.complete',
             $checkout,
-            $this->completionPreview->blockers($checkout->jsonSerialize()['status'] ?? null),
+            $this->completionPreview->blockers($current['status'] ?? null, $paymentRefusal, \is_array($messages) ? $messages : []),
         );
     }
 }
