@@ -22,9 +22,6 @@ use Shopware\Core\Checkout\Order\SalesChannel\AbstractOrderRoute;
 use Shopware\Core\Checkout\Order\SalesChannel\AbstractSetPaymentOrderRoute;
 use Shopware\Core\Checkout\Order\SalesChannel\OrderRoute;
 use Shopware\Core\Checkout\Order\SalesChannel\SetPaymentOrderRoute;
-use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\CashPayment;
-use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\InvoicePayment;
-use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\PrePayment;
 use Shopware\Core\Checkout\Payment\SalesChannel\AbstractHandlePaymentMethodRoute;
 use Shopware\Core\Checkout\Payment\SalesChannel\AbstractPaymentMethodRoute;
 use Shopware\Core\Checkout\Payment\SalesChannel\HandlePaymentMethodRoute;
@@ -99,76 +96,19 @@ use Swag\AgenticCommerce\TestData\Seeder\PromotionSeeder;
 use Swag\AgenticCommerce\TestData\Seeder\TestDataTax;
 use Swag\AgenticCommerce\TestData\ShopLanguagesLoader;
 use Swag\AgenticCommerce\TestData\TestDataEnvironment;
-use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCartAdapter;
-use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCatalogAdapter;
-use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCheckoutAdapter;
-use Swag\AgenticCommerce\Ucp\Adapter\ShopwareDiscountAdapter;
-use Swag\AgenticCommerce\Ucp\Adapter\ShopwareOrderAdapter;
-use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
-use Swag\AgenticCommerce\Ucp\Capability\CartCapability;
-use Swag\AgenticCommerce\Ucp\Capability\CatalogCapability;
-use Swag\AgenticCommerce\Ucp\Capability\CheckoutCapability;
-use Swag\AgenticCommerce\Ucp\Capability\DiscountCapability;
-use Swag\AgenticCommerce\Ucp\Capability\IdentityLinkingCapability;
-use Swag\AgenticCommerce\Ucp\Capability\OrderCapability;
-use Swag\AgenticCommerce\Ucp\Capability\PaymentTokenizationCapability;
-use Swag\AgenticCommerce\Ucp\Capability\UcpExtensionAvailability;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManager;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManagerInterface;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
 use Swag\AgenticCommerce\Ucp\Checkout\DoctrineDbalCheckoutCompletionStore;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\AdvertisedPaymentHandlers;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentGate;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentProcessor;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\RegisteredHandlerCompletionPayment;
 use Swag\AgenticCommerce\Ucp\Config\DoctrineDbalUcpConfigRepository;
 use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
-use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigurationResolver;
 use Swag\AgenticCommerce\Ucp\Config\SystemConfigLegacyConfigStore;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
-use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisioner;
-use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedResponseListener;
-use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
-use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
-use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCatalogGateway;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderPaymentGateway;
-use Swag\AgenticCommerce\Ucp\Http\ConfiguredUrlSafetyValidatorFactory;
-use Swag\AgenticCommerce\Ucp\Http\PathPrefixRestoringRequestContextFactory;
-use Swag\AgenticCommerce\Ucp\Http\PathPrefixRestoringResponseSignatureService;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTaskHandler;
-use Swag\AgenticCommerce\Ucp\Identity\ShopwareIdentityLinkingAdapter;
-use Swag\AgenticCommerce\Ucp\Identity\UcpOAuthScopeRegistry;
-use Swag\AgenticCommerce\Ucp\Mcp\Api\UcpMcpProxyController;
 use Swag\AgenticCommerce\Ucp\Mcp\Routing\StoreApiMcpRouteScopeWhitelist;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCancelTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCreateTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartGetTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartUpdateTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCancelTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCompleteTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpDiscountApplyTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
-use Swag\AgenticCommerce\Ucp\Negotiation\AdvertisedPaymentHandlerNegotiator;
-use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
-use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
-use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolverCacheInvalidator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
@@ -182,28 +122,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\env;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
-use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
-
-use Ucp\Sdk\Adapter\CartAdapterInterface;
-use Ucp\Sdk\Adapter\CatalogAdapterInterface;
-use Ucp\Sdk\Adapter\CheckoutAdapterInterface;
-use Ucp\Sdk\Adapter\DiscountAdapterInterface;
-use Ucp\Sdk\Adapter\OrderAdapterInterface;
-use Ucp\Sdk\Adapter\PaymentAwareCheckoutAdapterInterface;
-use Ucp\Sdk\Contract\CartCapabilityInterface;
-use Ucp\Sdk\Contract\CatalogCapabilityInterface;
-use Ucp\Sdk\Contract\CheckoutCapabilityInterface;
-use Ucp\Sdk\Contract\DiscountCapabilityInterface;
-use Ucp\Sdk\Contract\IdentityLinkingCapabilityInterface;
-use Ucp\Sdk\Contract\OrderCapabilityInterface;
-use Ucp\Sdk\Contract\TokenizationCapabilityInterface;
-use Ucp\Sdk\Service\CapabilityNegotiatorInterface;
-use Ucp\Sdk\Service\HttpRequestContextFactoryInterface;
-use Ucp\Sdk\Service\ProfileBuilderInterface;
-use Ucp\Sdk\Service\ResponseSignatureServiceInterface;
-use Ucp\Sdk\Service\RuntimeConfigurationResolverInterface;
-use Ucp\Sdk\Symfony\Bridge\EmbeddedPageRendererInterface;
 
 return static function (ContainerConfigurator $container): void {
     // Without a usable SDK this file cannot be loaded at all: the ucp_sdk extension below belongs
@@ -222,28 +141,34 @@ return static function (ContainerConfigurator $container): void {
         || '127.0.0.1' === $appUrlHost
         || '::1' === $appUrlHost;
 
-    // `version` is deliberately not passed. An SDK release serves exactly one protocol
-    // version and defaults to it, so the only value that could ever be right is the one
-    // the SDK already holds -- and passing it is how a plugin comes to name a version its
-    // linked SDK no longer serves. The 1.2.x config shipped `version: '2026-04-08'` and did
-    // exactly that: `composer update` resolved SDK 0.0.6, which had dropped that version,
-    // and the container build failed inside `assets:install` during a Shopware core upgrade.
-    // `UcpProtocol::VERSION` still names the release this plugin was written against, for
-    // schema URLs and UcpProtocolVersionGuardTest; the composer constraint is what keeps an
-    // unreviewed SDK bump away from a shop.
+    // No `protocol` section: the protocol versions a request may use are decided per request by
+    // the runtime config resolver, not by this static fallback. Naming a version here is how a
+    // plugin comes to name one its linked SDK no longer serves. The 1.2.x config shipped
+    // `version: '2026-04-08'` and did exactly that: `composer update` resolved SDK 0.0.6, which
+    // had dropped that version, and the container build failed inside `assets:install` during a
+    // Shopware core upgrade.
+    //
+    // Signing keys are never generated on demand in SDK v1 (`auto_generate` is gone). Until the
+    // plugin provisions one on install and update, generate it with `ucp:signing-keys:generate`.
+    $sdkStorageConnection = 'swag_agentic_commerce.ucp.sdk_storage_connection';
     $container->extension('ucp_sdk', [
-        'signature_policy' => 'strict',
-        'idempotency_required' => true,
-        'profile_fetching_development_mode' => env('bool:default:defaults_bool_false:SWAG_AGENTIC_COMMERCE_UCP_PROFILE_FETCHING_DEVELOPMENT_MODE'),
+        'security' => [
+            'signature_policy' => 'strict',
+        ],
+        'idempotency' => [
+            'required' => true,
+        ],
+        'discovery' => [
+            'development_mode' => env('bool:default:defaults_bool_false:SWAG_AGENTIC_COMMERCE_UCP_PROFILE_FETCHING_DEVELOPMENT_MODE'),
+        ],
         'signing_keys' => [
-            'auto_generate' => true,
             'default_kid' => 'default',
             'algorithm' => 'ES256',
             'retire_after' => 'P30D',
-            'retired_key_retention' => 'P30D',
+            'retired_retention' => 'P30D',
         ],
         'storage' => [
-            'dsn' => env('DATABASE_URL'),
+            'connection_service' => $sdkStorageConnection,
         ],
     ]);
 
@@ -254,14 +179,22 @@ return static function (ContainerConfigurator $container): void {
         ->autoconfigure()
         ->private();
 
-    // Replaces the SDK's DSN-only storage connection, which ignores DATABASE_SSL_*; see SdkStorageConnectionFactory.
-    $services->set('ucp_sdk.connection', Connection::class)
+    // The SDK's own DSN-only connection ignores DATABASE_SSL_*; see SdkStorageConnectionFactory.
+    // `storage.connection_service` above makes `ucp_sdk.storage.connection` an alias of this one.
+    $services->set($sdkStorageConnection, Connection::class)
         ->factory([SdkStorageConnectionFactory::class, 'create'])
         ->args([service(Connection::class)])
         ->tag('kernel.reset', ['method' => 'close']);
 
+    // Code that does not compile against SDK v1 yet; see sdk_v1_pending.php.
+    $sdkV1PendingPaths = array_map(
+        static fn (string $path): string => \dirname(__DIR__, 3).'/'.$path,
+        (require __DIR__.'/sdk_v1_pending.php')['src'],
+    );
+
     $services->load('Swag\\AgenticCommerce\\', __DIR__.'/../../*')
         ->exclude([
+            ...$sdkV1PendingPaths,
             __DIR__.'/../../Resources',
             // Test-only helpers (issue #53): registered explicitly below, and only outside prod.
             __DIR__.'/../../Ucp/Test',
@@ -291,21 +224,11 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$cache', service('cache.object'))
         ->tag('kernel.event_subscriber');
 
-    // Its own monolog channel, so a shop can keep these counters with one handler entry
-    // while the default production setup goes on dropping everything below error.
-    // See docs/ucp-version-support.md.
-    $services->set(VersionNegotiationCounter::class)
-        ->tag('kernel.event_subscriber')
-        ->tag('monolog.logger', ['channel' => 'ucp_negotiation']);
-
     $services->set(SalesChannelBaseUrlResolver::class)
         ->arg('$domainRepository', service('sales_channel_domain.repository'));
 
     $services->set(FallbackAgenticFileRenderer::class)
         ->arg('$salesChannelRepository', service('sales_channel.repository'));
-
-    $services->set(CheckoutLegalLinkBuilder::class)
-        ->arg('$cmsPageRepository', service('cms_page.repository'));
 
     if (!CoreSalesChannelFileFeature::isAvailableByClass()) {
         $services->set(RemoveLeadingSpacesTwigExtension::class);
@@ -323,9 +246,6 @@ return static function (ContainerConfigurator $container): void {
             ContainerInterface::IGNORE_ON_INVALID_REFERENCE,
         )
         ->arg('$inner', service('.inner'));
-
-    $services->set(ShopwareCatalogGateway::class)
-        ->arg('$productListRoute', service(ProductListRoute::class));
 
     // Shopware decorable-route aliases.
 
@@ -351,81 +271,6 @@ return static function (ContainerConfigurator $container): void {
 
     $services->alias(CheckoutCompletionStoreInterface::class, DoctrineDbalCheckoutCompletionStore::class);
     $services->alias(CheckoutContinueUrlBuilderInterface::class, CheckoutContinueUrlBuilder::class);
-    $services->alias(CheckoutSessionManagerInterface::class, CheckoutSessionManager::class);
-    $services->alias(GuestCustomerContextProvisionerInterface::class, GuestCustomerContextProvisioner::class);
-    $services->alias(ShopwareDataMapperInterface::class, ShopwareDataMapper::class);
-    $services->alias(OrderGatewayInterface::class, ShopwareOrderGateway::class);
-    $services->alias(OrderPaymentGatewayInterface::class, ShopwareOrderPaymentGateway::class);
-
-    $services->set(CheckoutWebhookUrlGuard::class)
-        ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride);
-
-    // Reached only for an instrument naming a handler the profile advertises. Replacing it is the
-    // whole integration: alias your own service here and the instrument reaches it.
-    // See docs/completion-payment.md.
-    $services->alias(AbstractCompletionPaymentApplier::class, RegisteredHandlerCompletionPayment::class);
-
-    $services->set(CompletionPaymentProcessor::class)
-        ->arg('$logger', service('logger')->nullOnInvalid());
-
-    // Lazy, as a direct reference recurses without end: profile builder, capability registry, checkout capability, adapter, the gate.
-    $services->set(AdvertisedPaymentHandlers::class)
-        ->arg('$profileBuilder', service_closure(ProfileBuilderInterface::class));
-
-    $services->set(CompletionPaymentGate::class)
-        ->arg('$logger', service('logger')->nullOnInvalid());
-
-    $services->set(AdvertisedPaymentHandlerNegotiator::class)
-        ->decorate(CapabilityNegotiatorInterface::class)
-        ->arg('$inner', service('.inner'));
-
-    $services->set(SalesChannelPaymentMethods::class)
-        ->arg('$paymentMethodRepository', service('payment_method.repository'));
-
-    $services->alias(CatalogAdapterInterface::class, ShopwareCatalogAdapter::class);
-    $services->alias(CartAdapterInterface::class, ShopwareCartAdapter::class);
-    $services->alias(CheckoutAdapterInterface::class, ShopwareCheckoutAdapter::class);
-    $services->alias(PaymentAwareCheckoutAdapterInterface::class, ShopwareCheckoutAdapter::class);
-    $services->alias(DiscountAdapterInterface::class, ShopwareDiscountAdapter::class);
-    $services->alias(OrderAdapterInterface::class, ShopwareOrderAdapter::class);
-
-    $services->alias(CatalogCapabilityInterface::class, CatalogCapability::class);
-    $services->alias(CartCapabilityInterface::class, CartCapability::class);
-    $services->alias(CheckoutCapabilityInterface::class, CheckoutCapability::class);
-    $services->alias(DiscountCapabilityInterface::class, DiscountCapability::class);
-    $services->alias(OrderCapabilityInterface::class, OrderCapability::class);
-    $services->alias(IdentityLinkingCapabilityInterface::class, IdentityLinkingCapability::class);
-    $services->alias(TokenizationCapabilityInterface::class, PaymentTokenizationCapability::class);
-    $services->alias(EmbeddedPageRendererInterface::class, ShopwareEmbeddedPageRenderer::class);
-
-    // Capabilities that collect tagged adapters via iteration.
-
-    $services->set(IdentityLinkingCapability::class)
-        ->arg('$adapterIterable', tagged_iterator('ucp_sdk.adapter.identity_linking'));
-
-    $services->set(UcpExtensionAvailability::class)
-        ->arg('$identityLinkingAdapterIterable', tagged_iterator('ucp_sdk.adapter.identity_linking'));
-
-    $services->set(UcpOAuthScopeRegistry::class)
-        ->arg('$scopeProviders', tagged_iterator('swag_agentic_commerce.ucp.oauth_scope_provider'));
-
-    // Tagged service registrations.
-
-    $services->set(ShopwareIdentityLinkingAdapter::class)
-        ->tag('ucp_sdk.adapter.identity_linking');
-
-    // One handler per offline payment method of core, each resolving to the method of the sales channel.
-    foreach ([
-        ShopwareOfflinePaymentHandler::INVOICE_ID => InvoicePayment::class,
-        ShopwareOfflinePaymentHandler::PREPAYMENT_ID => PrePayment::class,
-        ShopwareOfflinePaymentHandler::CASH_ON_DELIVERY_ID => CashPayment::class,
-    ] as $handlerId => $coreHandlerClass) {
-        $services->set('swag_agentic_commerce.ucp.payment_handler.'.$handlerId, ShopwareOfflinePaymentHandler::class)
-            ->arg('$id', $handlerId)
-            ->arg('$coreHandlerClass', $coreHandlerClass)
-            ->tag('ucp_sdk.payment_handler');
-    }
-
     // Scheduled tasks.
     $services->set(CleanupExpiredOAuthTokensTask::class)
         ->tag('shopware.scheduled.task');
@@ -434,34 +279,10 @@ return static function (ContainerConfigurator $container): void {
     $services->set(CleanupExpiredOAuthTokensTaskHandler::class)
         ->arg('$scheduledTaskRepository', service('scheduled_task.repository'));
 
-    // Store API MCP tools.
-
-    $services->set(UcpCatalogSearchTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCatalogLookupTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCartCreateTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCartGetTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCartUpdateTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCartCancelTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpDiscountApplyTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCheckoutCreateTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCheckoutGetTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCheckoutUpdateTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCheckoutCompleteTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCheckoutCancelTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpOrderGetTool::class)->tag('shopware.store_api_mcp.tool');
-
     $services->set(StoreApiMcpRouteScopeWhitelist::class)
         ->tag('shopware.route_scope_whitelist');
 
     // Public controllers.
-
-    $services->set(UcpMcpProxyController::class)
-        ->arg('$salesChannelRepository', service('sales_channel.repository'))
-        ->tag('controller.service_arguments');
-
-    $services->set(UcpAdminController::class)
-        ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
-        ->tag('controller.service_arguments');
 
     $services->set(FallbackAgenticFileController::class)
         ->tag('controller.service_arguments');
@@ -587,27 +408,9 @@ return static function (ContainerConfigurator $container): void {
         // ask the workers to stop: the same signal PluginLifecycleService raises after an install.
         ->arg('$restartSignalCachePool', service('cache.messenger.restart_workers_signal')->nullOnInvalid());
 
-    // Feeds the shop's per-channel/global UCP allowlists into the SDK's URL-safety
-    // validator; ReplaceSdkUrlSafetyValidatorPass swaps the SDK definition to this factory.
-    $services->set(ConfiguredUrlSafetyValidatorFactory::class)
-        ->arg('$profileFetchingDevelopmentMode', env('bool:default:defaults_bool_false:SWAG_AGENTIC_COMMERCE_UCP_PROFILE_FETCHING_DEVELOPMENT_MODE'))
-        ->arg('$logger', service('logger')->nullOnInvalid());
-
     $services->alias(AbstractSalesChannelTypeResolver::class, SalesChannelTypeResolver::class);
     $services->alias(UcpConfigRepositoryInterface::class, DoctrineDbalUcpConfigRepository::class);
     $services->alias(LegacyConfigStoreInterface::class, SystemConfigLegacyConfigStore::class);
-    // The same development-mode switch the URL-safety validator gets (above). The SDK's
-    // request-context factory reads it from the resolved RuntimeConfiguration, so without this
-    // the shop could never act as its own agent locally, whatever the environment said.
-    $services->set(ShopwareRuntimeConfigurationResolver::class)
-        ->arg('$profileFetchingDevelopmentMode', env('bool:default:defaults_bool_false:SWAG_AGENTIC_COMMERCE_UCP_PROFILE_FETCHING_DEVELOPMENT_MODE'));
-    $services->alias(RuntimeConfigurationResolverInterface::class, ShopwareRuntimeConfigurationResolver::class);
-    $services->set(PathPrefixRestoringRequestContextFactory::class)
-        ->decorate(HttpRequestContextFactoryInterface::class)
-        ->arg('$inner', service('.inner'));
-    $services->set(PathPrefixRestoringResponseSignatureService::class)
-        ->decorate(ResponseSignatureServiceInterface::class)
-        ->arg('$inner', service('.inner'));
     // Fetched from the container by the plugin's activate()/update() hooks.
     $services->alias(AgenticFilesCoreBridgeInterface::class, CoreSalesChannelFileBridge::class)->public();
 

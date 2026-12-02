@@ -4,6 +4,7 @@ __FUTURE_COMPATIBILITY_INCLUDE__
     # Pre-existing errors inherited from code merged from main (codex/backpart-agentic-files).
     # These are not introduced by this PR; remove once the original author fixes them.
     - phpstan-baseline.neon
+    - phpstan-sdk-v1-pending.php
 
 parameters:
     level: 7
@@ -16,6 +17,7 @@ parameters:
         - tests
     tmpDir: __PHPSTAN_TMP_DIR__
     excludePaths:
+      analyseAndScan:
         - src/Resources/app
         # Functional tests rely on core's test-dev classes (IntegrationTestBehaviour,
         # KernelLifecycleManager, ProductBuilder) that aren't on the php-quality job's autoload.

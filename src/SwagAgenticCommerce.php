@@ -20,8 +20,6 @@ use Swag\AgenticCommerce\DependencyInjection\TestAgentProfileFetcherCompilerPass
 use Swag\AgenticCommerce\Exception\PluginFilesReplacedException;
 use Swag\AgenticCommerce\Exception\SdkNotAvailableException;
 use Swag\AgenticCommerce\Ucp\DependencyInjection\AdvertiseUcpToolsWithoutToolsetPinningPass;
-use Swag\AgenticCommerce\Ucp\DependencyInjection\ReplaceSdkSigningKeyCommandsPass;
-use Swag\AgenticCommerce\Ucp\DependencyInjection\ReplaceSdkUrlSafetyValidatorPass;
 use Swag\AgenticCommerce\UpdateProtection\ClassPreloader;
 use Swag\AgenticCommerce\UpdateProtection\LeftoverComposerDependencyRemover;
 use Swag\AgenticCommerce\UpdateProtection\PendingSdkSchema;
@@ -29,7 +27,7 @@ use Swag\AgenticCommerce\UpdateProtection\UpdateProtectionServices;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\HttpKernel\Bundle\Bundle;
-use Ucp\Sdk\Symfony\Bridge\DoctrineDbal\SchemaBootstrapper;
+use Ucp\Sdk\Symfony\Storage\SchemaBootstrapper;
 
 // By path, because this class is used before the plugin's PSR-4 entries are guaranteed.
 require_once __DIR__.'/BundledClassLoading.php';
@@ -100,19 +98,8 @@ final class SwagAgenticCommerce extends Plugin
             1000,
         );
 
-        // Runs before the console command-loader pass so the SDK's generic
-        // signing-key commands are gone by the time command names are mapped,
-        // leaving the plugin's sales-channel-aware subclasses in their place.
-        $container->addCompilerPass(
-            new ReplaceSdkSigningKeyCommandsPass(),
-            PassConfig::TYPE_BEFORE_OPTIMIZATION,
-            10000,
-        );
-
-        // Build the SDK's URL-safety validator from the plugin's per-channel/global
-        // allowlists instead of the SDK bundle's static (empty) semantic config, so
-        // configured remote profile hosts are actually fetchable.
-        $container->addCompilerPass(new ReplaceSdkUrlSafetyValidatorPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 1000);
+        // ReplaceSdkSigningKeyCommandsPass and ReplaceSdkUrlSafetyValidatorPass are not registered
+        // while they are pending the SDK v1 migration; see Resources/config/sdk_v1_pending.php.
 
         // Must run after core's McpToolDiscoveryCompilerPass (priority 0 on 6.7.14, 20 from 6.7.15), which resets the list.
         $container->addCompilerPass(new AdvertiseUcpToolsWithoutToolsetPinningPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);
