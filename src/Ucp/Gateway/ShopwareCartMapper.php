@@ -157,8 +157,9 @@ final class ShopwareCartMapper
             );
         }
 
+        // A request that cleared the codes is answered with the empty list it sent.
         $codes = $submittedCodes ?? $heldCodes;
-        if ([] === $applied && [] === $codes) {
+        if ([] === $applied && [] === $codes && null === $submittedCodes) {
             return null;
         }
 

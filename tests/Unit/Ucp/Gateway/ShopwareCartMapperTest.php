@@ -114,6 +114,16 @@ final class ShopwareCartMapperTest extends TestCase
     }
 
     #[Test]
+    public function testARequestThatClearedTheCodesIsAnsweredWithAnEmptyCodeList(): void
+    {
+        $cart = (new ShopwareCartMapper())->toCart($this->cartWithoutPromotion(), $this->salesChannelContext(), []);
+
+        self::assertNotNull($cart->discounts);
+        self::assertSame([], $cart->discounts->codes);
+        self::assertSame([], $cart->discounts->applied);
+    }
+
+    #[Test]
     public function testALineItemCarriesItsProductAndTotalsInMinorUnits(): void
     {
         $shopwareCart = $this->cartWithoutPromotion();
