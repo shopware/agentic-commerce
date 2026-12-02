@@ -23,6 +23,8 @@ use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Symfony\Component\HttpFoundation\Request;
 use Ucp\Sdk\Domain\Cart\Cart;
 use Ucp\Sdk\Domain\Common\LineItem as UcpLineItem;
+use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Domain\Common\MessageType;
 use Ucp\Sdk\Error\BusinessOutcomeException;
 use Ucp\Sdk\Error\MessageSeverity;
 use Ucp\Sdk\Error\ResourceNotFoundException;
@@ -282,20 +284,26 @@ final class ShopwareCartGateway
 
         $alternatives = $this->purchasableVariantsOf(array_values($missing), $context);
 
-        $reasons = [];
+        // One message per refused line, each pointing at its own line item.
+        $messages = [];
         foreach ($missing as $index => $id) {
-            $reasons[] = \sprintf(
-                '$.line_items[%d].item.id "%s" could not be added.%s',
-                $index,
-                $id,
-                isset($alternatives[$id])
-                    ? \sprintf(' It is the parent of a variant product; buy one of its variants instead: %s.', implode(', ', $alternatives[$id]))
-                    : ' The product is not purchasable in this sales channel.',
+            $messages[] = new Message(
+                MessageType::Error,
+                \sprintf(
+                    '"%s" could not be added.%s',
+                    $id,
+                    isset($alternatives[$id])
+                        ? \sprintf(' It is the parent of a variant product; buy one of its variants instead: %s.', implode(', ', $alternatives[$id]))
+                        : ' The product is not purchasable in this sales channel.',
+                ),
+                'item_unavailable',
+                \sprintf('$.line_items[%d].item.id', $index),
+                'plain',
+                MessageSeverity::Recoverable,
             );
         }
 
-        // One error, so one path: it names the line when only one was refused.
-        throw new BusinessOutcomeException('item_unavailable', implode(' ', $reasons), MessageSeverity::Recoverable, 1 === \count($missing) ? \sprintf('$.line_items[%d].item.id', array_key_first($missing)) : null);
+        throw BusinessOutcomeException::withMessages($messages);
     }
 
     /**

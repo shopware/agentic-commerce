@@ -419,6 +419,7 @@ final class ShopwareCartGatewayTest extends TestCase
             self::assertSame('item_unavailable', $exception->errorCode);
             self::assertSame(MessageSeverity::Recoverable, $exception->severity);
             self::assertSame('$.line_items[0].item.id', $exception->path);
+            self::assertCount(1, $exception->messages());
             self::assertStringContainsString('could not be added', $exception->getMessage());
             self::assertStringContainsString('parent-a', $exception->getMessage());
         }
@@ -515,12 +516,17 @@ final class ShopwareCartGatewayTest extends TestCase
             );
             self::fail('Expected both dropped line items to be reported.');
         } catch (BusinessOutcomeException $exception) {
-            self::assertNull($exception->path, 'one error cannot point at two lines');
-            $violations = $exception->getMessage();
-            self::assertStringContainsString('narrow-variant', $violations, 'the second parent still gets its alternatives');
-            self::assertStringNotContainsString('not purchasable in this sales channel', $violations);
-            self::assertStringContainsString('wide-variant-00', $violations);
-            self::assertStringNotContainsString('wide-variant-59', $violations, 'and the wide one is capped rather than dumped whole');
+            [$wideMessage, $narrowMessage] = $exception->messages();
+
+            // One message per refused line, each pointing at its own line.
+            self::assertSame('$.line_items[0].item.id', $wideMessage->path);
+            self::assertSame('$.line_items[1].item.id', $narrowMessage->path);
+            self::assertSame('item_unavailable', $narrowMessage->code);
+            self::assertSame(MessageSeverity::Recoverable, $narrowMessage->severity);
+            self::assertStringContainsString('narrow-variant', $narrowMessage->content, 'the second parent still gets its alternatives');
+            self::assertStringNotContainsString('not purchasable in this sales channel', $narrowMessage->content);
+            self::assertStringContainsString('wide-variant-00', $wideMessage->content);
+            self::assertStringNotContainsString('wide-variant-59', $wideMessage->content, 'and the wide one is capped rather than dumped whole');
         }
     }
 
