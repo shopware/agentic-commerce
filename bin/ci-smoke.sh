@@ -369,8 +369,8 @@ if (is_file($servicesConfigPath)) {
     }
 }
 
-$connectionFactory = 'Ucp\\Sdk\\Symfony\\Bridge\\DoctrineDbal\\ConnectionFactory';
-$schemaBootstrapper = 'Ucp\\Sdk\\Symfony\\Bridge\\DoctrineDbal\\SchemaBootstrapper';
+$connectionFactory = 'Ucp\\Sdk\\Symfony\\Storage\\ConnectionFactory';
+$schemaBootstrapper = 'Ucp\\Sdk\\Symfony\\Storage\\SchemaBootstrapper';
 if (!class_exists($connectionFactory) || !class_exists($schemaBootstrapper)) {
     fwrite(STDERR, "UCP SDK DBAL storage classes are not available.\n");
     exit(1);
