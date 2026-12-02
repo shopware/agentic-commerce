@@ -2,8 +2,8 @@
 #
 # Installs the plugin into a shop the way a developer does with `composer require
 # shopware/agentic-commerce` from Packagist: the source packed like GitHub packs a tag, required into
-# vendor/, installed and activated on the command line, then the Administration built by the project,
-# and finally uninstalled.
+# vendor/, installed and activated on the command line, checked before and after the project builds
+# the Administration, and finally uninstalled.
 #
 # Fails when
 #   - requiring the plugin moved or removed a package the shop already had,
@@ -12,6 +12,9 @@
 #   - Composer resolved the plugin from anywhere but the archive packed here,
 #   - plugin:install changed composer.json or composer.lock, so Shopware ran Composer itself,
 #   - the plugin is not active at the required version and managed by Composer,
+#   - before the Administration build, the storefront, the Administration or /.well-known/ucp does
+#     not answer HTTP 200, or the plugin's Administration entry is served, so the package carries a
+#     compiled Administration,
 #   - the storefront, the Administration, /.well-known/ucp or the plugin's Administration entry
 #     does not answer HTTP 200,
 #   - plugin:uninstall failed, changed composer.json, composer.lock or vendor/, left the plugin
@@ -71,6 +74,19 @@ setup_failure() { echo "SETUP FAILURE: $1" >&2; exit 3; }
 
 has_failed=0
 fail() { echo "FAIL: $1" >&2; has_failed=1; }
+
+# Usage: expect_http_200 <message prefix> <path>...
+expect_http_200() {
+  local prefix="$1" path
+  shift
+  for path in "$@"; do
+    if lane_wait_for_200 "${SHOP_URL}${path}"; then
+      say "${prefix}GET ${path}: HTTP 200"
+    else
+      fail "${prefix}GET ${path} does not answer 200."
+    fi
+  done
+}
 
 capture_composer_state() {
   cp composer.json "${work_dir}/$1-composer.json"
@@ -167,6 +183,24 @@ else
 fi
 
 shopware_version="$(jq -r '.packages[] | select(.name == "shopware/core") | .version | ltrimstr("v")' composer.lock)"
+# 6.5 and 6.6 build with webpack to a fixed path; 6.7 builds with Vite and names the hashed entry
+# in entrypoints.json.
+admin_dir="/bundles/swagagenticcommerce/administration"
+entrypoints_url="${SHOP_URL}${admin_dir}/.vite/entrypoints.json"
+if [[ "${shopware_version}" == 6.5.* || "${shopware_version}" == 6.6.* ]]; then
+  unbuilt_admin_path="${admin_dir}/js/swag-agentic-commerce.js"
+else
+  unbuilt_admin_path="${admin_dir}/.vite/entrypoints.json"
+fi
+
+echo "== checking the shop before the Administration build"
+expect_http_200 "before the build, " / /admin /.well-known/ucp
+unbuilt_admin_status="$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "${SHOP_URL}${unbuilt_admin_path}" || true)"
+if [[ "${unbuilt_admin_status}" == "404" ]]; then
+  say "before the build, ${unbuilt_admin_path} is not served (HTTP 404)"
+else
+  fail "before the build, ${unbuilt_admin_path} answers HTTP ${unbuilt_admin_status}, expected 404, so the package carries a compiled Administration."
+fi
 
 echo "== building the Administration as the project does"
 build_command="bin/build-administration.sh"
@@ -178,19 +212,9 @@ in_shop "${build_command}" > "${work_dir}/build-administration.log" 2>&1 \
   || { tail -n 40 "${work_dir}/build-administration.log" >&2; fail "bin/build-administration.sh failed."; }
 in_shop "php bin/console cache:clear" > /dev/null || fail "cache:clear failed."
 
-echo "== checking the shop"
-for path in / /admin /.well-known/ucp; do
-  if lane_wait_for_200 "${SHOP_URL}${path}"; then
-    say "GET ${path}: HTTP 200"
-  else
-    fail "GET ${path} does not answer 200."
-  fi
-done
+echo "== checking the shop after the Administration build"
+expect_http_200 "" / /admin /.well-known/ucp
 
-# 6.5 and 6.6 build with webpack to a fixed path; 6.7 builds with Vite and names the hashed entry
-# in entrypoints.json.
-admin_dir="/bundles/swagagenticcommerce/administration"
-entrypoints_url="${SHOP_URL}${admin_dir}/.vite/entrypoints.json"
 if [[ "${shopware_version}" == 6.5.* || "${shopware_version}" == 6.6.* ]]; then
   admin_entry="${admin_dir}/js/swag-agentic-commerce.js"
 else
@@ -224,15 +248,9 @@ if [[ "$(db_query "SELECT installed_at IS NULL FROM plugin WHERE name = '${PLUGI
 else
   fail "the plugin record still has an installation date after plugin:uninstall."
 fi
-for path in / /admin; do
-  if lane_wait_for_200 "${SHOP_URL}${path}"; then
-    say "after the uninstall, GET ${path}: HTTP 200"
-  else
-    fail "after the uninstall, GET ${path} does not answer 200."
-  fi
-done
+expect_http_200 "after the uninstall, " / /admin
 
 if [[ "${has_failed}" -eq 0 ]]; then
-  echo "== PASS: ${PACKAGE} ${version} installs through Composer, runs from vendor/ and uninstalls without Composer"
+  echo "== PASS: ${PACKAGE} ${version} installs through Composer, runs from vendor/ with and without a built Administration and uninstalls without Composer"
 fi
 exit "${has_failed}"
