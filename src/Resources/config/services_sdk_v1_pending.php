@@ -35,7 +35,6 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\AdvertisedPaymentHandlers;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentGate;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentProcessor;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\RegisteredHandlerCompletionPayment;
-use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigurationResolver;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisioner;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
 use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
@@ -46,9 +45,6 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderPaymentGateway;
-use Swag\AgenticCommerce\Ucp\Http\ConfiguredUrlSafetyValidatorFactory;
-use Swag\AgenticCommerce\Ucp\Http\PathPrefixRestoringRequestContextFactory;
-use Swag\AgenticCommerce\Ucp\Http\PathPrefixRestoringResponseSignatureService;
 use Swag\AgenticCommerce\Ucp\Identity\ShopwareIdentityLinkingAdapter;
 use Swag\AgenticCommerce\Ucp\Identity\UcpOAuthScopeRegistry;
 use Swag\AgenticCommerce\Ucp\Mcp\Api\UcpMcpProxyController;
@@ -70,7 +66,6 @@ use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 
-use function Symfony\Component\DependencyInjection\Loader\Configurator\env;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
 
@@ -92,10 +87,7 @@ use Ucp\Sdk\Contract\IdentityLinkingCapabilityInterface;
 use Ucp\Sdk\Contract\OrderCapabilityInterface;
 use Ucp\Sdk\Contract\TokenizationCapabilityInterface;
 use Ucp\Sdk\Service\CapabilityNegotiatorInterface;
-use Ucp\Sdk\Service\HttpRequestContextFactoryInterface;
 use Ucp\Sdk\Service\ProfileBuilderInterface;
-use Ucp\Sdk\Service\ResponseSignatureServiceInterface;
-use Ucp\Sdk\Service\RuntimeConfigurationResolverInterface;
 use Ucp\Sdk\Symfony\Bridge\EmbeddedPageRendererInterface;
 
 return static function (ServicesConfigurator $services, bool $allowHttpLocalWebhookOverride): void {
@@ -210,23 +202,4 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
     $services->set(UcpAdminController::class)
         ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
         ->tag('controller.service_arguments');
-
-    // Feeds the shop's per-channel/global UCP allowlists into the SDK's URL-safety
-    // validator; ReplaceSdkUrlSafetyValidatorPass swaps the SDK definition to this factory.
-    $services->set(ConfiguredUrlSafetyValidatorFactory::class)
-        ->arg('$profileFetchingDevelopmentMode', env('bool:default:defaults_bool_false:SWAG_AGENTIC_COMMERCE_UCP_PROFILE_FETCHING_DEVELOPMENT_MODE'))
-        ->arg('$logger', service('logger')->nullOnInvalid());
-
-    // The same development-mode switch the URL-safety validator gets (above). The SDK's
-    // request-context factory reads it from the resolved RuntimeConfiguration, so without this
-    // the shop could never act as its own agent locally, whatever the environment said.
-    $services->set(ShopwareRuntimeConfigurationResolver::class)
-        ->arg('$profileFetchingDevelopmentMode', env('bool:default:defaults_bool_false:SWAG_AGENTIC_COMMERCE_UCP_PROFILE_FETCHING_DEVELOPMENT_MODE'));
-    $services->alias(RuntimeConfigurationResolverInterface::class, ShopwareRuntimeConfigurationResolver::class);
-    $services->set(PathPrefixRestoringRequestContextFactory::class)
-        ->decorate(HttpRequestContextFactoryInterface::class)
-        ->arg('$inner', service('.inner'));
-    $services->set(PathPrefixRestoringResponseSignatureService::class)
-        ->decorate(ResponseSignatureServiceInterface::class)
-        ->arg('$inner', service('.inner'));
 };

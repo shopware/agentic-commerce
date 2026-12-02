@@ -34,6 +34,26 @@ final class PathPrefixedProfileNotFoundListenerTest extends TestCase
         $this->listener()->onRequest($this->requestEvent($profileRequestWithStrippedPrefix));
     }
 
+    public function testAVersionedProfileBelowAPathPrefixIsNotFound(): void
+    {
+        $versionedProfileRequestWithStrippedPrefix = Request::create('https://shop.example/.well-known/ucp/2026-04-08');
+        $versionedProfileRequestWithStrippedPrefix->attributes->set(RequestTransformer::ORIGINAL_REQUEST_URI, '/de/.well-known/ucp/2026-04-08');
+
+        $this->expectException(NotFoundHttpException::class);
+
+        $this->listener()->onRequest($this->requestEvent($versionedProfileRequestWithStrippedPrefix));
+    }
+
+    public function testAVersionedProfileAtTheOriginRootIsServed(): void
+    {
+        $rootVersionedProfileRequest = Request::create('https://shop.example/.well-known/ucp/2026-04-08');
+        $rootVersionedProfileRequest->attributes->set(RequestTransformer::ORIGINAL_REQUEST_URI, '/.well-known/ucp/2026-04-08');
+
+        $this->listener()->onRequest($this->requestEvent($rootVersionedProfileRequest));
+
+        $this->addToAssertionCount(1);
+    }
+
     public function testTheProfileAtTheOriginRootIsServed(): void
     {
         $rootProfileRequest = Request::create('https://shop.example/.well-known/ucp');

@@ -11,7 +11,6 @@ use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigException;
 use Swag\AgenticCommerce\Ucp\UcpProtocol;
-use Ucp\Sdk\Enum\PlatformPolicy;
 use Ucp\Sdk\Enum\Transport;
 
 /** @internal */
@@ -24,7 +23,7 @@ final class UcpConfigTest extends TestCase
      */
     #[DataProvider('adminConfigMatrixProvider')]
     #[Test]
-    public function testItBuildsExpectedRuntimeConfigurationFromAdminConfig(
+    public function testItDerivesTheRuntimeSettingsFromAdminConfig(
         array $payload,
         bool $storeApiMcpAvailable,
         string $fallbackBaseUri,
@@ -37,21 +36,17 @@ final class UcpConfigTest extends TestCase
             self::assertSame($expectedValue, self::configProperty($config, $property), \sprintf('Failed asserting config property "%s".', $property));
         }
 
-        $runtimeConfiguration = $config->toRuntimeConfiguration($fallbackBaseUri, 'sales-channel-id', $storeApiMcpAvailable);
         $actualTransports = array_map(
             static fn (Transport $transport): string => $transport->value,
-            $runtimeConfiguration->transports,
+            $config->runtimeTransports($storeApiMcpAvailable),
         );
 
-        self::assertSame($expectedRuntime['baseUri'], $runtimeConfiguration->baseUri);
-        self::assertSame($expectedRuntime['signaturePolicy'], $runtimeConfiguration->signaturePolicy->value);
-        self::assertSame($expectedRuntime['idempotencyRequired'], $runtimeConfiguration->idempotencyRequired);
-        self::assertSame($expectedRuntime['allowedProfileHosts'], $runtimeConfiguration->allowedProfileHosts);
-        self::assertSame($expectedRuntime['allowedAgentDomains'], $runtimeConfiguration->allowedAgentDomains);
-        self::assertSame($expectedRuntime['enabledCapabilities'], $runtimeConfiguration->enabledCapabilities);
+        self::assertSame($expectedRuntime['baseUri'], $config->resolveBaseUri($fallbackBaseUri));
+        self::assertSame($expectedRuntime['allowedProfileHosts'], $config->allowedProfileHosts($fallbackBaseUri));
+        self::assertSame($expectedRuntime['allowedAgentDomains'], $config->allowedAgentDomains($fallbackBaseUri));
+        self::assertSame($expectedRuntime['enabledCapabilities'], $config->runtimeEnabledCapabilityDescriptors());
         self::assertSame($expectedRuntime['transports'], $actualTransports);
-        self::assertSame($expectedRuntime['transportEndpoints'], $runtimeConfiguration->transportEndpoints);
-        self::assertSame('sales-channel-id', $runtimeConfiguration->tenantIdentifier);
+        self::assertSame($expectedRuntime['transportEndpoints'], $config->transportEndpoints($fallbackBaseUri, $storeApiMcpAvailable));
     }
 
     #[Test]
@@ -231,17 +226,17 @@ final class UcpConfigTest extends TestCase
         $splitConfig = UcpConfig::fromArray([
             'remoteProfileAllowlist' => ['platform.example'],
             'agentAllowlist' => ['agent.example'],
-        ])->toRuntimeConfiguration('https://merchant.example');
+        ]);
 
-        self::assertSame(['platform.example'], $splitConfig->allowedProfileHosts);
-        self::assertSame(['agent.example'], $splitConfig->allowedAgentDomains);
+        self::assertSame(['platform.example'], $splitConfig->allowedProfileHosts('https://merchant.example'));
+        self::assertSame(['agent.example'], $splitConfig->allowedAgentDomains('https://merchant.example'));
 
         $legacyConfig = UcpConfig::fromArray([
             'platformAllowlist' => ['legacy.example'],
-        ])->toRuntimeConfiguration('https://merchant.example');
+        ]);
 
-        self::assertSame(['legacy.example'], $legacyConfig->allowedProfileHosts);
-        self::assertSame(['legacy.example'], $legacyConfig->allowedAgentDomains);
+        self::assertSame(['legacy.example'], $legacyConfig->allowedProfileHosts('https://merchant.example'));
+        self::assertSame(['legacy.example'], $legacyConfig->allowedAgentDomains('https://merchant.example'));
     }
 
     #[Test]
@@ -251,7 +246,6 @@ final class UcpConfigTest extends TestCase
 
         self::assertSame('listed', $config->platformPolicy);
         self::assertSame('listed', $config->toArray()['platformPolicy']);
-        self::assertSame(PlatformPolicy::Listed, $config->toRuntimeConfiguration('https://merchant.example')->platformPolicy);
     }
 
     #[Test]
@@ -260,18 +254,18 @@ final class UcpConfigTest extends TestCase
         $open = UcpConfig::fromArray([
             'platformPolicy' => 'all',
             'platformAllowlist' => ['preapproved.example'],
-        ])->toRuntimeConfiguration('https://merchant.example');
+        ]);
 
-        self::assertSame(PlatformPolicy::All, $open->platformPolicy);
-        self::assertSame(['preapproved.example'], $open->allowedProfileHosts);
-        self::assertSame([], $open->allowedAgentDomains);
+        self::assertSame('all', $open->platformPolicy);
+        self::assertSame(['preapproved.example'], $open->allowedProfileHosts('https://merchant.example'));
+        self::assertSame([], $open->allowedAgentDomains('https://merchant.example'));
 
         $gated = UcpConfig::fromArray([
             'platformPolicy' => 'all',
             'agentAllowlist' => ['agent.example'],
-        ])->toRuntimeConfiguration('https://merchant.example');
+        ]);
 
-        self::assertSame(['agent.example'], $gated->allowedAgentDomains);
+        self::assertSame(['agent.example'], $gated->allowedAgentDomains('https://merchant.example'));
     }
 
     #[Test]
@@ -295,11 +289,11 @@ final class UcpConfigTest extends TestCase
     {
         $lists = ['remoteProfileAllowlist' => ['agent.example'], 'platformAllowlist' => ['platform.example', 'agent.example']];
 
-        $all = UcpConfig::fromArray([...$lists, 'platformPolicy' => 'all'])->toRuntimeConfiguration('https://merchant.example');
-        self::assertSame(['agent.example', 'platform.example'], $all->allowedProfileHosts);
+        $all = UcpConfig::fromArray([...$lists, 'platformPolicy' => 'all']);
+        self::assertSame(['agent.example', 'platform.example'], $all->allowedProfileHosts('https://merchant.example'));
 
-        $listed = UcpConfig::fromArray([...$lists, 'platformPolicy' => 'listed'])->toRuntimeConfiguration('https://merchant.example');
-        self::assertSame(['agent.example'], $listed->allowedProfileHosts);
+        $listed = UcpConfig::fromArray([...$lists, 'platformPolicy' => 'listed']);
+        self::assertSame(['agent.example'], $listed->allowedProfileHosts('https://merchant.example'));
     }
 
     #[Test]
@@ -346,8 +340,6 @@ final class UcpConfigTest extends TestCase
             ],
             'expectedRuntime' => [
                 'baseUri' => 'https://merchant.example/shop',
-                'signaturePolicy' => 'strict',
-                'idempotencyRequired' => true,
                 'allowedProfileHosts' => ['merchant.example'],
                 'allowedAgentDomains' => ['merchant.example'],
                 'enabledCapabilities' => [],
@@ -371,8 +363,6 @@ final class UcpConfigTest extends TestCase
             ],
             'expectedRuntime' => [
                 'baseUri' => 'https://merchant.example',
-                'signaturePolicy' => 'strict',
-                'idempotencyRequired' => true,
                 'allowedProfileHosts' => ['merchant.example'],
                 'allowedAgentDomains' => ['merchant.example'],
                 'enabledCapabilities' => [],
@@ -399,8 +389,6 @@ final class UcpConfigTest extends TestCase
             ],
             'expectedRuntime' => [
                 'baseUri' => 'https://merchant.example',
-                'signaturePolicy' => 'log',
-                'idempotencyRequired' => false,
                 'allowedProfileHosts' => ['merchant.example'],
                 'allowedAgentDomains' => ['merchant.example'],
                 'enabledCapabilities' => [
@@ -426,8 +414,6 @@ final class UcpConfigTest extends TestCase
             ],
             'expectedRuntime' => [
                 'baseUri' => 'https://merchant.example/domain',
-                'signaturePolicy' => 'strict',
-                'idempotencyRequired' => true,
                 'allowedProfileHosts' => ['merchant.example'],
                 'allowedAgentDomains' => ['merchant.example'],
                 'enabledCapabilities' => $defaultDescriptors,
@@ -452,8 +438,6 @@ final class UcpConfigTest extends TestCase
             ],
             'expectedRuntime' => [
                 'baseUri' => 'https://custom.example',
-                'signaturePolicy' => 'log',
-                'idempotencyRequired' => true,
                 'allowedProfileHosts' => ['custom.example'],
                 'allowedAgentDomains' => ['custom.example'],
                 'enabledCapabilities' => $defaultDescriptors,
@@ -476,8 +460,6 @@ final class UcpConfigTest extends TestCase
             ],
             'expectedRuntime' => [
                 'baseUri' => 'https://merchant.example',
-                'signaturePolicy' => 'strict',
-                'idempotencyRequired' => true,
                 'allowedProfileHosts' => ['merchant.example'],
                 'allowedAgentDomains' => ['merchant.example'],
                 'enabledCapabilities' => $defaultDescriptors,
@@ -516,8 +498,6 @@ final class UcpConfigTest extends TestCase
             ],
             'expectedRuntime' => [
                 'baseUri' => 'https://merchant.example',
-                'signaturePolicy' => 'off',
-                'idempotencyRequired' => true,
                 'allowedProfileHosts' => ['platform.example'],
                 'allowedAgentDomains' => ['agent.example'],
                 'enabledCapabilities' => $defaultDescriptors,

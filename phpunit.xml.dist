@@ -38,23 +38,15 @@
             <exclude>tests/Unit/ShopwareOfflinePaymentHandlerTest.php</exclude>
             <exclude>tests/Unit/ShopwareOrderGatewayTest.php</exclude>
             <exclude>tests/Unit/ShopwareOrderPaymentGatewayTest.php</exclude>
-            <exclude>tests/Unit/ShopwareRuntimeConfigurationResolverTest.php</exclude>
             <exclude>tests/Unit/Ucp/Command/UcpConfigValidateCommandTest.php</exclude>
             <exclude>tests/Unit/Ucp/Command/UcpSetupCommandTest.php</exclude>
             <exclude>tests/Unit/Ucp/Command/UcpSigningKeyCommandTenantTest.php</exclude>
             <exclude>tests/Unit/Ucp/DependencyInjection/ReplaceSdkSigningKeyCommandsPassTest.php</exclude>
-            <exclude>tests/Unit/Ucp/DependencyInjection/ReplaceSdkUrlSafetyValidatorPassTest.php</exclude>
             <exclude>tests/Unit/Ucp/Gateway/ShopwareCartGatewayTest.php</exclude>
             <exclude>tests/Unit/Ucp/Gateway/ShopwareCatalogGatewayTest.php</exclude>
-            <exclude>tests/Unit/Ucp/Http/ConfiguredUrlSafetyValidatorFactoryTest.php</exclude>
-            <exclude>tests/Unit/Ucp/Http/PathPrefixRestoringRequestContextFactoryTest.php</exclude>
-            <exclude>tests/Unit/Ucp/Http/PathPrefixRestoringResponseSignatureServiceTest.php</exclude>
-            <exclude>tests/Unit/UcpCapabilityCatalogTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentCheckTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPreviewTest.php</exclude>
-            <exclude>tests/Unit/UcpConfigRuntimeConfigurationTest.php</exclude>
-            <exclude>tests/Unit/UcpConfigTest.php</exclude>
             <exclude>tests/Unit/UcpExtensionCapabilityTest.php</exclude>
             <exclude>tests/Unit/UcpMcpProxyControllerTest.php</exclude>
             <exclude>tests/Unit/UcpMcpToolContextTest.php</exclude>

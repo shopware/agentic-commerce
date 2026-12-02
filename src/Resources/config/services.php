@@ -102,10 +102,12 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\DoctrineDbalCheckoutCompletionStore;
 use Swag\AgenticCommerce\Ucp\Config\DoctrineDbalUcpConfigRepository;
 use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
+use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
 use Swag\AgenticCommerce\Ucp\Config\SystemConfigLegacyConfigStore;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedResponseListener;
+use Swag\AgenticCommerce\Ucp\Http\ShopwareRequestUriExtractor;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTaskHandler;
 use Swag\AgenticCommerce\Ucp\Mcp\Routing\StoreApiMcpRouteScopeWhitelist;
@@ -123,6 +125,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_se
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
+
+use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
+use Ucp\Sdk\Symfony\Bridge\RequestUriExtractorInterface;
 
 return static function (ContainerConfigurator $container): void {
     // Without a usable SDK this file cannot be loaded at all: the ucp_sdk extension below belongs
@@ -219,6 +224,12 @@ return static function (ContainerConfigurator $container): void {
     $services->set(SalesChannelDomainResolver::class)
         ->arg('$domainRepository', service('sales_channel_domain.repository'))
         ->arg('$cache', service('cache.object'));
+
+    $services->alias(RuntimeConfigResolverInterface::class, ShopwareRuntimeConfigResolver::class);
+
+    $services->set(ShopwareRequestUriExtractor::class)
+        ->decorate(RequestUriExtractorInterface::class)
+        ->arg('$inner', service('.inner'));
 
     $services->set(SalesChannelDomainResolverCacheInvalidator::class)
         ->arg('$cache', service('cache.object'))
