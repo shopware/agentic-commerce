@@ -17,7 +17,7 @@ Prepare a release in a pull request by updating:
 After merging and waiting for the `main` CI run, dispatch a packaging-only run first. Enable
 `publish` only after that succeeds. Publishing uploads the ZIP to the Shopware Store, creates the
 version tag and GitHub release, and then has Packagist read the new tag. It does not update the
-Store listing metadata or remove the Beta label.
+Store listing metadata, such as its description or a beta label.
 
 Repository administrators must configure these GitHub Actions secrets before publishing:
 
