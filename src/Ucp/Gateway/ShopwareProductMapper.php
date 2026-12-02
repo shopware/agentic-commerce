@@ -52,7 +52,7 @@ final class ShopwareProductMapper
             $product->getId(),
             $title,
             $description,
-            new Money(MinorUnits::fromMajorUnits($price, $currency), $currency),
+            Money::fromMajorUnits($price, $currency),
             null,
             [],
             null,

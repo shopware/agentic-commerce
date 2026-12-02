@@ -16,6 +16,7 @@ use Ucp\Sdk\Domain\Common\Item;
 use Ucp\Sdk\Domain\Common\LineItem;
 use Ucp\Sdk\Domain\Common\Message;
 use Ucp\Sdk\Domain\Common\MessageType;
+use Ucp\Sdk\Domain\Common\MinorUnits;
 use Ucp\Sdk\Domain\Common\Total;
 use Ucp\Sdk\Error\MessageSeverity;
 
