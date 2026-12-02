@@ -27,7 +27,7 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 #[Package('discovery')]
 final class AgenticCommerceProductExportCriteriaSubscriber implements EventSubscriberInterface
 {
-    private const AGENTIC_PROVIDERS = ['open-ai', 'google'];
+    private const AGENTIC_PROVIDERS = ['open-ai', 'google', 'meta'];
 
     public static function getSubscribedEvents(): array
     {
