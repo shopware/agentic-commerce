@@ -306,6 +306,7 @@ if [[ "${SKIP_PLUGIN}" == "1" ]]; then
     && { composer config --unset repositories.ucp-sdk-symfony >/dev/null 2>&1 || true; } \
     && { composer remove --no-update --no-interaction shopware/agentic-commerce ucp-php-sdk/core ucp-php-sdk/symfony-bundle >/dev/null 2>&1 || true; }'
 else
+  sdk_requires=''
   if [[ "${UCP_SDK_SOURCE}" == "path" ]]; then
     sdk_repositories="composer config repositories.ucp-sdk-core '{\"type\":\"path\",\"url\":\"custom/ucp-php-sdk/packages/core\",\"options\":{\"symlink\":true,\"versions\":{\"ucp-php-sdk/core\":\"0.0.10\"}}}' \
       && composer config repositories.ucp-sdk-symfony '{\"type\":\"path\",\"url\":\"custom/ucp-php-sdk/packages/symfony-bundle\",\"options\":{\"symlink\":true,\"versions\":{\"ucp-php-sdk/symfony-bundle\":\"0.0.10\"}}}'"
@@ -315,13 +316,16 @@ else
     # does not keep resolving the staged checkout.
     sdk_repositories="{ composer config --unset repositories.ucp-sdk-core >/dev/null 2>&1 || true; } \
       && { composer config --unset repositories.ucp-sdk-symfony >/dev/null 2>&1 || true; }"
+    # Required at the root as well: Composer honours the stability of an exact prerelease pin
+    # (1.0.0-beta1) only for a root requirement, and a shop's minimum-stability is "stable".
+    sdk_requires="$(jq -er '.require | to_entries[] | select(.key | startswith("ucp-php-sdk/")) | "\(.key):\(.value)"' "${PLUGIN_ROOT}/composer.json" | tr '\n' ' ')"
   fi
 
   web sh -lc "cd /var/www/html \
     && composer config repositories.swag-agentic-commerce '{\"type\":\"path\",\"url\":\"custom/plugins/SwagAgenticCommerce\",\"options\":{\"symlink\":true,\"versions\":{\"shopware/agentic-commerce\":\"${PLUGIN_COMPOSER_VERSION}\"}}}' \
     && ${sdk_repositories} \
     && { composer remove --no-update --no-interaction ucp-php-sdk/core ucp-php-sdk/symfony-bundle >/dev/null 2>&1 || true; } \
-    && composer require --update-no-dev --no-scripts --no-interaction --no-progress --prefer-dist shopware/agentic-commerce:${PLUGIN_COMPOSER_VERSION} --with-all-dependencies"
+    && composer require --update-no-dev --no-scripts --no-interaction --no-progress --prefer-dist shopware/agentic-commerce:${PLUGIN_COMPOSER_VERSION} ${sdk_requires}--with-all-dependencies"
 fi
 
 write_composer_security_audit
