@@ -74,6 +74,24 @@ final class SwagAgenticCommerceTest extends TestCase
     }
 
     #[Test]
+    public function testACopyInTheShopsVendorDirectoryLeavesComposerToTheProject(): void
+    {
+        $projectDir = $this->temporaryDirectoryWithManifest([]);
+        $pluginRoot = $projectDir.'/vendor/shopware/agentic-commerce';
+        mkdir($pluginRoot, 0o777, true);
+        $shopLoader = new ClassLoader($projectDir.'/vendor');
+        $shopLoader->addClassMap(['Shopware\\Core\\Framework\\Plugin' => $projectDir.'/vendor/shopware/core/Framework/Plugin.php']);
+        $shopLoader->register(true);
+
+        try {
+            self::assertFalse((new SwagAgenticCommerce(true, $pluginRoot))->executeComposerCommands());
+            self::assertTrue((new SwagAgenticCommerce(true, $projectDir.'/custom/plugins/agentic-commerce'))->executeComposerCommands());
+        } finally {
+            $shopLoader->unregister();
+        }
+    }
+
+    #[Test]
     public function testTheManifestRequiresTheSdkComposerHasToResolve(): void
     {
         $manifest = json_decode(

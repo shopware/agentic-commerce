@@ -395,19 +395,25 @@ any of that.
 
 **The repository manifest stays as it is.** A development checkout has no `lib/`, requires the SDK
 from Packagist, and keeps `executeComposerCommands()` true, so the lanes and CI install through
-Composer as before. Never commit `lib/`.
+Composer as before. Never commit `lib/`. The same manifest is what `shopware/agentic-commerce` on
+Packagist serves: Composer installs the plugin into `vendor/`, and `executeComposerCommands()` is
+false there too, so core runs no Composer on install, update or uninstall: the project's
+`composer.json` manages the package. The `composer-install` job in `ci.yml` proves that path; see
+_Packagist_ in [docs/releasing.md](docs/releasing.md).
 
 **Never ship a plugin-local `vendor/autoload.php` again.** Shopware never loads it, so it only works
 if the plugin loads it, which registers a second Composer `ClassLoader` in the shop, reported by
 FroshTools as `2 autoloaders registered` (FriendsOfShopware/FroshTools#469). 1.3.0 shipped that way.
 PSR-4 entries in the manifest are the bundling that works.
 
-**Which copy of the SDK runs.** The bundled copy, always. `BundledClassLoading` prepends the `lib/`
-PSR-4 entries to the root loader and points the class map entries of the copies in the shop's root
-`vendor/` (the plugin and the SDK that 1.4.0 required, or an SDK a cluster project required) at the
-plugin directory and `lib/`. Core can then remove that Composer dependency at any point without the
-running process losing a class. The base class loads `BundledClassLoading` by path, because it runs
-before the plugin's PSR-4 entries are guaranteed. Keep it free of any other plugin or SDK class.
+**Which copy of the SDK runs.** In the archive, the bundled copy, always; a copy of the extension in
+`vendor/` has no `lib/` and runs the SDK Composer installed next to it. `BundledClassLoading`
+prepends the `lib/` PSR-4 entries to the root loader and points the class map entries of the copies
+in the shop's root `vendor/` (the plugin and the SDK that 1.4.0 required, or an SDK a cluster
+project required) at the plugin directory and `lib/`. Core can then remove that Composer dependency
+at any point without the running process losing a class. The base class loads `BundledClassLoading`
+by path, because it runs before the plugin's PSR-4 entries are guaranteed. Keep it free of any other
+plugin or SDK class.
 
 **The 1.4.0 requirement in the shop's `composer.json`.** Core removes it during the update from
 6.6.10.4 on. On older versions `LeftoverComposerDependencyRemover` does the same from `update()`,
