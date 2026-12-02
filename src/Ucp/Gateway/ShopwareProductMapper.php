@@ -8,7 +8,6 @@ use Shopware\Core\Content\Product\ProductEntity;
 use Shopware\Core\Content\Product\SalesChannel\SalesChannelProductEntity;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
-use Ucp\Sdk\Domain\Catalog\InputCorrelation;
 use Ucp\Sdk\Domain\Catalog\Product;
 use Ucp\Sdk\Domain\Catalog\ProductVariant;
 use Ucp\Sdk\Domain\Common\Description;
@@ -27,10 +26,7 @@ use Ucp\Sdk\Domain\Common\Money;
 #[Package('inventory')]
 final class ShopwareProductMapper
 {
-    /**
-     * @param list<InputCorrelation> $inputs the lookup ids this product answers; lookup only
-     */
-    public function toProduct(ProductEntity $product, SalesChannelContext $context, array $inputs = []): Product
+    public function toProduct(ProductEntity $product, SalesChannelContext $context): Product
     {
         $name = $product->getTranslation('name');
         if (!\is_string($name) || '' === $name) {
@@ -64,11 +60,6 @@ final class ShopwareProductMapper
             null,
             [],
             $media,
-            null,
-            [],
-            [],
-            null,
-            $inputs,
         );
 
         return new Product($product->getId(), $title, $description, [$variant], null, null, [], $media);

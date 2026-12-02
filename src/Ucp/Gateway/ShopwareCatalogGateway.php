@@ -146,7 +146,8 @@ final class ShopwareCatalogGateway
 
         $orderedProducts = [];
         foreach ($inputsByProductId as $productId => $inputs) {
-            $orderedProducts[] = $this->mapper->toProduct($products[$productId], $context, $inputs);
+            $product = $this->mapper->toProduct($products[$productId], $context);
+            $orderedProducts[] = $product->withVariants([$product->variants[0]->withInputs($inputs)]);
         }
 
         return $orderedProducts;
