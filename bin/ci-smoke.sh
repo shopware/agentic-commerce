@@ -390,7 +390,7 @@ foreach ([
     'ucp_idempotency',
     'ucp_oauth_state',
     'ucp_platform_profile_cache',
-    'ucp_negotiation_sessions',
+    'ucp_agent_key_directory_cache',
     'ucp_signature_nonces',
     'ucp_discovery_windows',
     'ucp_discovery_backoff',
