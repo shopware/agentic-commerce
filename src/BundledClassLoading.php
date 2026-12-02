@@ -40,16 +40,33 @@ final class BundledClassLoading
             return;
         }
 
-        foreach (ClassLoader::getRegisteredLoaders() as $vendorDir => $loader) {
-            if (false === $loader->findFile('Shopware\\Core\\Framework\\Plugin')) {
-                continue;
-            }
+        $vendorDir = self::shopVendorDirectory();
 
-            self::$isRegistered = true;
-            self::registerOn($loader, $vendorDir, \dirname(__DIR__));
-
+        if (null === $vendorDir) {
             return;
         }
+
+        self::$isRegistered = true;
+        self::registerOn(ClassLoader::getRegisteredLoaders()[$vendorDir], $vendorDir, \dirname(__DIR__));
+    }
+
+    /**
+     * The `vendor/` directory of the loader that loads Shopware itself, null outside a shop.
+     */
+    public static function shopVendorDirectory(): ?string
+    {
+        foreach (ClassLoader::getRegisteredLoaders() as $vendorDir => $loader) {
+            if (false !== $loader->findFile('Shopware\\Core\\Framework\\Plugin')) {
+                return $vendorDir;
+            }
+        }
+
+        return null;
+    }
+
+    public static function isInVendor(string $pluginRoot, string $vendorDir): bool
+    {
+        return str_starts_with(self::normaliseDirectory($pluginRoot).'/', self::normaliseDirectory($vendorDir).'/');
     }
 
     public static function registerOn(ClassLoader $loader, string $vendorDir, string $pluginRoot): void
@@ -60,7 +77,7 @@ final class BundledClassLoading
 
         // A plugin inside `vendor/` is the Composer copy itself, so there is nothing to win over.
         $isBundledSdkPreferred = is_dir($pluginRoot.'/'.self::BUNDLED_SDK_DIRECTORY)
-            && !str_starts_with($pluginRoot.'/', $vendorDir.'/');
+            && !self::isInVendor($pluginRoot, $vendorDir);
 
         foreach ($relativeDirectoriesByPrefix as $prefix => $relativeDirectories) {
             $registeredDirectories = $loader->getPrefixesPsr4()[$prefix] ?? [];
