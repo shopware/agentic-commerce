@@ -196,13 +196,6 @@ export const knownBlockers: KnownBlocker[] = [
         reviewBy: '2026-12-31',
     },
     {
-        key: 'D38',
-        description: 'The plugin grants the preflight of an embedded allowed origin, but the SDK refuses that origin\'s GET to the embedded page with 403, because it checks the Origin against the agent allowlist, which falls back to the shop\'s own host when empty.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/shopware/agentic-commerce/issues/343',
-        reviewBy: '2026-12-31',
-    },
-    {
         key: 'D39',
         description: 'The SDK rejects an agent profile whose payment_handlers entries have the shape of UCP 2026-08-25 (id, version, spec, schema), because it requires name, config_schema and instrument_schemas. It negotiates on the entry id, where the specification keys the registry by handler name and makes id an instance identifier.',
         owner: 'dgrothaus-sw',
