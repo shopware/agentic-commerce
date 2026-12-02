@@ -135,6 +135,8 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.composer-install-plan.outputs.matrix) }}
+    env:
+      CACHE_KEY_PREFIX: composer-install-composer-${{ matrix.line }}-
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -143,6 +145,14 @@ jobs:
 
       - name: Install shopware-cli
         uses: shopware/shopware-cli-action@v3
+
+      - name: Restore Composer's download cache
+        id: composer-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.composer/cache
+          key: ${{ env.CACHE_KEY_PREFIX }}${{ matrix.shopware_version }}
+          restore-keys: ${{ env.CACHE_KEY_PREFIX }}
 
       - name: Let Composer authenticate its GitHub downloads
         env:
@@ -158,8 +168,16 @@ jobs:
           PHP_VERSION: ${{ matrix.php_version }}
         run: agentic-commerce/bin/ci-create-shop.sh shop "${SHOPWARE_VERSION}" --php-version "${PHP_VERSION}"
 
-      - name: Require, install and build the plugin
+      - name: Require, install, build and uninstall the plugin
         run: agentic-commerce/bin/ci-composer-install.sh shop --exec-user "$(id -u)" --work-dir "${RUNNER_TEMP}/composer-install"
+
+      # Keyed by the Shopware release, not the shop's lock, which changes with every commit's archive.
+      - name: Save Composer's download cache
+        if: ${{ !cancelled() && steps.composer-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.composer/cache
+          key: ${{ env.CACHE_KEY_PREFIX }}${{ matrix.shopware_version }}
 
       - name: Upload the shop's logs and Composer files
         if: failure()

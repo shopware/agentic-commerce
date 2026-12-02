@@ -81,8 +81,17 @@ bin/console plugin:update SwagAgenticCommerce
 bin/build-administration.sh
 ```
 
-Packagist also lists 1.0.0 to 1.4.0. Do not require them: 1.2.0 accepts SDK releases that serve
-another UCP version, and 1.4.0 can break the shop when it is installed through the Administration.
+Installing, updating and uninstalling the extension run no Composer in such a project, so remove the
+package yourself after the uninstall:
+
+```bash
+bin/console plugin:uninstall SwagAgenticCommerce
+composer remove shopware/agentic-commerce
+```
+
+Packagist also lists 1.0.0 to 1.4.0. Do not require them: 1.0.0 accepts any Shopware version, and
+1.2.0 accepts SDK releases that serve another UCP version. Require `^1.5`, so Composer cannot fall
+back to them.
 
 ## UCP
 
@@ -348,10 +357,12 @@ archive bundles the SDK, so Shopware installs no requirements for it. Clear the 
 conflict is resolved.
 ```
 
-The extension brings its own copy of the UCP SDK. When it cannot use it, for example because a PHP
-extension the SDK needs is not loaded, the extension registers nothing instead of taking the shop
-down with it. The storefront keeps serving, `/.well-known/ucp` answers `404` rather than `500`, and
-the product feeds stay quiet.
+In a Composer project, the last sentence names the `composer require` command for the SDK instead.
+
+The release archive brings its own copy of the UCP SDK; a Composer project has it in `vendor/`. When
+the extension cannot use the SDK, for example because a PHP extension the SDK needs is not loaded,
+the extension registers nothing instead of taking the shop down with it. The storefront keeps
+serving, `/.well-known/ucp` answers `404` rather than `500`, and the product feeds stay quiet.
 
 To recover, fix what the log entry names, then clear the cache. Deactivating and reactivating the
 extension in the administration has the same effect, and is the more reliable one if a worker is
@@ -363,10 +374,11 @@ the container is being compiled, which is before any logger service exists.
 ### Cluster setups and Composer-managed projects
 
 The release archive needs nothing from Composer, so a cluster setup deploys it like any other
-extension. The extension always uses the SDK it brings, also when the shop's root `vendor/` holds
-another copy. If you added `ucp-php-sdk/core` and `ucp-php-sdk/symfony-bundle` to the project's
-`composer.json` for 1.4.0, nothing uses them any more, and you can remove them with
-`composer remove ucp-php-sdk/core ucp-php-sdk/symfony-bundle`.
+extension. The archive always uses the SDK it brings, also when the shop's root `vendor/` holds
+another copy. If you installed the archive and added `ucp-php-sdk/core` and
+`ucp-php-sdk/symfony-bundle` to the project's `composer.json` for 1.4.0, nothing uses them any more,
+and you can remove them with `composer remove ucp-php-sdk/core ucp-php-sdk/symfony-bundle`. A
+project that requires the extension from Packagist uses the SDK in its `vendor/` instead.
 
 A project that requires the release archive through Composer, for example through a path repository,
 gets the bundled SDK with it: the archive's `composer.json` replaces both SDK packages.

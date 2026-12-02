@@ -208,6 +208,7 @@ jobs:
   packagist-publish:
     name: Publish the release on Packagist
     needs: [release-metadata, release-publish]
+    if: inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions: {}
@@ -242,7 +243,9 @@ jobs:
             fi
             sleep 15
           done
-          echo "${metadata_url} does not list ${VERSION} after 10 minutes." >&2
+          echo "${metadata_url} does not list ${VERSION} after 10 minutes. It lists:" >&2
+          curl -fsS --max-time 30 "${metadata_url}" \
+            | jq -r '[.packages["shopware/agentic-commerce"][]?.version] | join(", ")' >&2 || true
           exit 1
 
   prerelease-metadata:

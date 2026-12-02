@@ -2,15 +2,20 @@
 #
 # Installs the plugin into a shop the way a developer does with `composer require
 # shopware/agentic-commerce` from Packagist: the source packed like GitHub packs a tag, required into
-# vendor/, installed and activated on the command line, then the Administration built by the project.
+# vendor/, installed and activated on the command line, then the Administration built by the project,
+# and finally uninstalled.
 #
 # Fails when
 #   - requiring the plugin moved or removed a package the shop already had,
 #   - the plugin did not land in vendor/shopware/agentic-commerce with the SDK next to it,
+#   - the archive holds anything but src/ without tests and the manifest, readme, license and changelogs,
+#   - Composer resolved the plugin from anywhere but the archive packed here,
 #   - plugin:install changed composer.json or composer.lock, so Shopware ran Composer itself,
 #   - the plugin is not active at the required version and managed by Composer,
 #   - the storefront, the Administration, /.well-known/ucp or the plugin's Administration entry
-#     does not answer HTTP 200.
+#     does not answer HTTP 200,
+#   - plugin:uninstall failed, changed composer.json, composer.lock or vendor/, left the plugin
+#     installed, or the storefront or the Administration no longer answers HTTP 200.
 #
 # Exit codes: 0 passed, 1 a check failed, 2 wrong usage, 3 the shop could not be prepared.
 #
@@ -70,24 +75,45 @@ fail() { echo "FAIL: $1" >&2; has_failed=1; }
 capture_composer_state() {
   cp composer.json "${work_dir}/$1-composer.json"
   cp composer.lock "${work_dir}/$1-composer.lock"
+  cp vendor/composer/installed.json "${work_dir}/$1-installed.json"
 }
 
 version="$(jq -er '.version' "${PLUGIN_ROOT}/composer.json")"
 
 echo "== packing ${PACKAGE} ${version} the way GitHub packs a tag for Packagist"
 mkdir -p "${ARTIFACTS_DIR}"
+archive="${ARTIFACTS_DIR}/agentic-commerce-${version}.zip"
 # git archive applies the export-ignore rules of .gitattributes, as GitHub's tag archives do.
-git -C "${PLUGIN_ROOT}" archive --format=zip --prefix=agentic-commerce/ \
-  -o "${shop_dir}/${ARTIFACTS_DIR}/agentic-commerce-${version}.zip" HEAD \
+git -C "${PLUGIN_ROOT}" archive --format=zip --prefix=agentic-commerce/ -o "${shop_dir}/${archive}" HEAD \
   || setup_failure "git archive failed."
 in_shop "composer config repositories.agentic-commerce-source '{\"type\": \"artifact\", \"url\": \"${ARTIFACTS_DIR}\"}'" \
   || setup_failure "the artifact repository could not be configured."
-say "packed $(unzip -Z1 "${ARTIFACTS_DIR}/agentic-commerce-${version}.zip" | wc -l) entries"
+say "packed $(unzip -Z1 "${archive}" | wc -l) entries"
+# The Store archive's contents without the bundled SDK and the compiled Administration.
+unexpected_files="$(unzip -Z1 "${archive}" | sed 's#^agentic-commerce/##' \
+  | grep -vE '^(composer\.json|LICENSE|README\.md|CHANGELOG(_de-DE)?\.md|\.shopware-extension\.yml|src/.*)?$' \
+  || true)$(unzip -Z1 "${archive}" | grep -E '^agentic-commerce/src/Ucp/Test/|\.spec\.js$' || true)"
+if [[ -z "${unexpected_files}" ]]; then
+  say "the archive holds only what the Store archive ships"
+else
+  fail "the archive holds files that .gitattributes should export-ignore:"
+  head -n 10 <<< "${unexpected_files}" | sed 's/^/        /' >&2
+fi
 
 echo "== requiring ${PACKAGE}:${version}"
 capture_composer_state before
 in_shop "composer require --no-interaction ${PACKAGE}:${version}" || setup_failure "composer require failed."
 capture_composer_state required
+
+# Once the version is on Packagist too, an archive Composer cannot read would silently fall back to it.
+locked_dist="$(jq -r --arg name "${PACKAGE}" \
+  '.packages[] | select(.name == $name) | "\(.dist.url // "-") \(.dist.shasum // "-")"' "${work_dir}/required-composer.lock")"
+read -r dist_url dist_shasum <<< "${locked_dist}"
+if [[ "${dist_url}" == *"${archive}" && "${dist_shasum}" == "$(sha1sum "${archive}" | cut -d ' ' -f 1)" ]]; then
+  say "Composer resolved ${PACKAGE} from ${archive}"
+else
+  fail "Composer resolved ${PACKAGE} from '${dist_url}' (sha1 ${dist_shasum}), not from ${archive}."
+fi
 
 # Added packages are the plugin, the SDK and the SDK's own dependencies. A package the shop already
 # had must stay where it was.
@@ -183,7 +209,30 @@ else
   fi
 fi
 
+echo "== uninstalling ${PLUGIN}"
+in_shop "php bin/console plugin:uninstall ${PLUGIN}" || fail "plugin:uninstall failed."
+capture_composer_state uninstalled
+if cmp -s "${work_dir}/installed-composer.json" "${work_dir}/uninstalled-composer.json" \
+  && cmp -s "${work_dir}/installed-composer.lock" "${work_dir}/uninstalled-composer.lock" \
+  && cmp -s "${work_dir}/installed-installed.json" "${work_dir}/uninstalled-installed.json"; then
+  say "plugin:uninstall left composer.json, composer.lock and vendor/ alone"
+else
+  fail "plugin:uninstall changed composer.json, composer.lock or vendor/, so Shopware ran Composer for the plugin."
+fi
+if [[ "$(db_query "SELECT installed_at IS NULL FROM plugin WHERE name = '${PLUGIN}'")" == "1" ]]; then
+  say "the plugin is uninstalled"
+else
+  fail "the plugin record still has an installation date after plugin:uninstall."
+fi
+for path in / /admin; do
+  if lane_wait_for_200 "${SHOP_URL}${path}"; then
+    say "after the uninstall, GET ${path}: HTTP 200"
+  else
+    fail "after the uninstall, GET ${path} does not answer 200."
+  fi
+done
+
 if [[ "${has_failed}" -eq 0 ]]; then
-  echo "== PASS: ${PACKAGE} ${version} installs through Composer and runs from vendor/"
+  echo "== PASS: ${PACKAGE} ${version} installs through Composer, runs from vendor/ and uninstalls without Composer"
 fi
 exit "${has_failed}"

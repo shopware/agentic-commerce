@@ -22,8 +22,9 @@ Store listing metadata or remove the Beta label.
 Repository administrators must configure these GitHub Actions secrets before publishing:
 
 - `SHOPWARE_CLI_ACCOUNT_CLIENT_ID` and `SHOPWARE_CLI_ACCOUNT_CLIENT_SECRET` for the Store upload;
-- `PACKAGIST_USERNAME` and `PACKAGIST_API_TOKEN` for Packagist. The safe API token of a maintainer
-  of `shopware/agentic-commerce` is enough.
+- `PACKAGIST_USERNAME` and `PACKAGIST_API_TOKEN` for Packagist: the user name and safe API token of
+  the shared Shopware Packagist account, not of a person, so releases keep working when maintainers
+  change. That account also submits the package.
 
 A publishing run stops before the Store upload when one of the Packagist secrets is missing or the
 package is not on Packagist yet.
@@ -31,9 +32,11 @@ package is not on Packagist yet.
 ## Packagist
 
 `shopware/agentic-commerce` on Packagist is the Git source of a release tag, so every release is
-available through `composer require` with the same version as in the Store. Unlike the Store
-archive, it carries no bundled SDK and no compiled Administration: Composer resolves the SDK from
-the pin in `composer.json`, and the project builds the Administration. The `composer-install` job in
+available through `composer require` with the same version as in the Store. `.gitattributes` keeps
+it to the files of the Store archive, but it carries no bundled SDK and no compiled Administration:
+Composer resolves the SDK from the pin in `composer.json`, and the project builds the
+Administration. In `vendor/` the extension tells Shopware to run no Composer, so installing,
+updating and uninstalling leave the project's `composer.json` alone. The `composer-install` job in
 `ci.yml` proves that path on every pull request on the newest 6.5, 6.6 and 6.7 release.
 
 The `packagist-publish` job in `store-release.yml` runs after the tag exists. It asks Packagist to
@@ -200,7 +203,8 @@ archive ships a `vendor/` or loses the bundled SDK, the manifest changes or the 
 Moving the SDK pin is therefore a change to the shipped code like any other: the next release
 bundles the new version, and the update protection in `src/UpdateProtection/` keeps the request that
 extracts it from mixing classes of two versions. Another copy of the SDK in the shop's root
-`vendor/` does not matter, because the bundled copy always wins.
+`vendor/` does not matter to the archive, because its bundled copy always wins. A Packagist install
+has no bundled copy and uses the SDK in `vendor/`.
 
 Only the `sdk-main-compatibility` job and local smoke runs with `UCP_SDK_SOURCE=path` use path
 repositories for the SDK, see [Which SDK a CI job resolves](#which-sdk-a-ci-job-resolves).
