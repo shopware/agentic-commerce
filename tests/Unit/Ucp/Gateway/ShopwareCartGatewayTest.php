@@ -16,6 +16,7 @@ use Shopware\Core\Content\Product\SalesChannel\ProductListResponse;
 use Shopware\Core\Content\Product\SalesChannel\SalesChannelProductEntity;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
+use Shopware\Core\Framework\DataAbstractionLayer\FieldVisibility;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsAnyFilter;
@@ -32,18 +33,21 @@ use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\RecordingCartItemRemove
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\RecordingCartItemUpdateRoute;
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\RecordingCartLoadRoute;
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\StaticSalesChannelContextService;
-use Swag\AgenticCommerce\Ucp\Adapter\ShopwareDiscountAdapter;
 use Swag\AgenticCommerce\Ucp\Cart\CartSessionStore;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartGateway;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartMapper;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Symfony\Component\HttpFoundation\Request;
-use Ucp\Sdk\Exception\ResourceNotFoundException;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Checkout\DiscountCode;
-use Ucp\Sdk\Model\Common\LineItem as UcpLineItem;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Config\RuntimeConfig;
+use Ucp\Sdk\Domain\Common\Item;
+use Ucp\Sdk\Domain\Common\LineItem as UcpLineItem;
+use Ucp\Sdk\Domain\Http\HttpRequest;
+use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Error\BusinessOutcomeException;
+use Ucp\Sdk\Error\MessageSeverity;
+use Ucp\Sdk\Error\ResourceNotFoundException;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /** @internal */
 final class ShopwareCartGatewayTest extends TestCase
@@ -59,7 +63,7 @@ final class ShopwareCartGatewayTest extends TestCase
             'cart-token',
             [$this->ucpLineItem('product-a', 2)],
             ['SUMMER10'],
-            new RequestContext('shop.test'),
+            self::requestContext(),
         );
 
         self::assertCount(1, $addRoute->addedPayloads);
@@ -88,12 +92,13 @@ final class ShopwareCartGatewayTest extends TestCase
         $loadRoute = new RecordingCartLoadRoute($cart);
         $gateway = $this->gateway($cart, loadRoute: $loadRoute);
 
-        $result = $gateway->getCart('cart-token', new RequestContext('shop.test'));
+        $result = $gateway->getCart('cart-token', self::requestContext());
 
         self::assertSame(['cart-token'], $loadRoute->loadedTokens);
         self::assertSame('cart-token', $result->id);
         self::assertCount(1, $result->lineItems);
-        self::assertSame('product-a', $result->lineItems[0]->id);
+        self::assertSame('product-a-line-item', $result->lineItems[0]->id);
+        self::assertSame('product-a', $result->lineItems[0]->item->id);
     }
 
     #[Test]
@@ -128,7 +133,7 @@ final class ShopwareCartGatewayTest extends TestCase
                 $this->ucpLineItem('product-c', 2),
             ],
             ['NEW10'],
-            new RequestContext('shop.test'),
+            self::requestContext(),
         );
 
         self::assertSame(['product-b-line-item', $this->promotionLineItemId('OLD10')], $removeRoute->removedIds);
@@ -155,8 +160,12 @@ final class ShopwareCartGatewayTest extends TestCase
         self::assertCount(3, $result->lineItems);
     }
 
+    /**
+     * `discounts.codes` replaces the codes previously submitted, so a code sent again stays and is
+     * not added a second time, while the cart's products are left as the line items say.
+     */
     #[Test]
-    public function testDiscountAdapterAppliesDiscountWithoutRemovingExistingCartLineItems(): void
+    public function testResubmittingACodeKeepsItAndAddsOnlyTheNewOne(): void
     {
         $cart = new Cart('cart-token');
         $cart->add($this->productLineItem('product-line-item', 'product-id', 2));
@@ -166,29 +175,32 @@ final class ShopwareCartGatewayTest extends TestCase
         $removeRoute = new RecordingCartItemRemoveRoute();
         $gateway = $this->gateway($cart, $addRoute, $removeRoute);
 
-        $result = (new ShopwareDiscountAdapter($gateway))->applyCartDiscount(
+        $result = $gateway->updateCart(
             'cart-token',
-            new DiscountCode('SUMMER10'),
-            new RequestContext('shop.test'),
+            [$this->ucpLineItem('product-id', 2)],
+            ['WELCOME', 'SUMMER10'],
+            self::requestContext(),
         );
 
         self::assertTrue($cart->getLineItems()->has('product-line-item'));
         self::assertTrue($cart->getLineItems()->has($this->promotionLineItemId('WELCOME')));
         self::assertTrue($cart->getLineItems()->has($this->promotionLineItemId('SUMMER10')));
         self::assertSame([], $removeRoute->removedIds);
-        self::assertCount(1, $addRoute->addedPayloads);
-        self::assertSame([[
+        self::assertSame([[[
             'id' => $this->promotionLineItemId('SUMMER10'),
             'type' => LineItem::PROMOTION_LINE_ITEM_TYPE,
             'referencedId' => 'SUMMER10',
             'quantity' => 1,
-        ]], $addRoute->addedPayloads[0]);
-        self::assertSame('cart-token', $result->id);
-        self::assertCount(3, $result->lineItems);
+        ]]], $addRoute->addedPayloads);
+        self::assertSame(['WELCOME', 'SUMMER10'], $result->discounts?->codes);
     }
 
+    /**
+     * The SDK passes an omitted `discounts` and an empty `codes` alike, as an empty list, and the
+     * spec reads an empty list as "clear". So an update without codes removes the coded ones.
+     */
     #[Test]
-    public function testApplyingExistingDiscountCodeDoesNotAddItAgain(): void
+    public function testAnUpdateWithoutCodesClearsTheCodedPromotions(): void
     {
         $cart = new Cart('cart-token');
         $cart->add($this->productLineItem('product-line-item', 'product-id', 2));
@@ -198,12 +210,11 @@ final class ShopwareCartGatewayTest extends TestCase
         $removeRoute = new RecordingCartItemRemoveRoute();
         $gateway = $this->gateway($cart, $addRoute, $removeRoute);
 
-        $gateway->applyDiscountCode('cart-token', 'SUMMER10', new RequestContext('shop.test'));
+        $gateway->updateCart('cart-token', [$this->ucpLineItem('product-id', 2)], [], self::requestContext());
 
-        self::assertTrue($cart->getLineItems()->has('product-line-item'));
+        self::assertSame([$this->promotionLineItemId('SUMMER10')], $removeRoute->removedIds);
         self::assertSame([], $addRoute->addedPayloads);
-        self::assertSame([], $removeRoute->removedIds);
-        self::assertCount(2, $cart->getLineItems());
+        self::assertTrue($cart->getLineItems()->has('product-line-item'));
     }
 
     #[Test]
@@ -215,7 +226,7 @@ final class ShopwareCartGatewayTest extends TestCase
         $loadRoute = new RecordingCartLoadRoute($cart);
         $gateway = $this->gateway($cart, deleteRoute: $deleteRoute, loadRoute: $loadRoute);
 
-        $result = $gateway->cancelCart('cart-token', new RequestContext('shop.test'));
+        $result = $gateway->cancelCart('cart-token', self::requestContext());
 
         self::assertSame(1, $deleteRoute->deleteCalls);
         self::assertSame(['cart-token', 'cart-token'], $loadRoute->loadedTokens);
@@ -229,7 +240,7 @@ final class ShopwareCartGatewayTest extends TestCase
         $deleteRoute = new RecordingCartDeleteRoute();
         $gateway = $this->gateway($cart, deleteRoute: $deleteRoute);
 
-        $gateway->cancelCart('cart-token', new RequestContext('shop.test'));
+        $gateway->cancelCart('cart-token', self::requestContext());
 
         self::assertSame(0, $deleteRoute->deleteCalls);
     }
@@ -241,7 +252,7 @@ final class ShopwareCartGatewayTest extends TestCase
         $cart->add($this->productLineItem('product-line-item', 'product-id', 2));
         $gateway = $this->gateway($cart);
 
-        [$salesChannelContext, $loadedCart] = $gateway->loadCheckoutCart('cart-token', new RequestContext('shop.test'));
+        [$salesChannelContext, $loadedCart] = $gateway->loadCheckoutCart('cart-token', self::requestContext());
 
         self::assertSame('cart-token', $salesChannelContext->getToken());
         self::assertSame($cart, $loadedCart);
@@ -258,7 +269,7 @@ final class ShopwareCartGatewayTest extends TestCase
             'cart-token',
             [$this->ucpLineItem('product-a', 2)],
             [],
-            new RequestContext('shop.test'),
+            self::requestContext(),
         );
 
         self::assertSame('cart-token', $salesChannelContext->getToken());
@@ -285,7 +296,7 @@ final class ShopwareCartGatewayTest extends TestCase
         $this->expectException(ResourceNotFoundException::class);
 
         try {
-            $gateway->getCart('guessed-token', new RequestContext('shop.test'));
+            $gateway->getCart('guessed-token', self::requestContext());
         } finally {
             self::assertSame([], $loadRoute->loadedTokens, 'An unknown cart must be refused before Shopware is asked to create one.');
         }
@@ -310,18 +321,17 @@ final class ShopwareCartGatewayTest extends TestCase
         $this->expectException(ResourceNotFoundException::class);
 
         try {
-            $gateway->getCart('seen-elsewhere', new RequestContext('shop.test'));
+            $gateway->getCart('seen-elsewhere', self::requestContext());
         } finally {
             self::assertSame([], $loadRoute->loadedTokens, 'A context stored by unrelated traffic is not a cart this plugin handed out.');
         }
     }
 
-    public function testUpdatingApplyingToOrCancellingACartNobodyCreatedIsNotFound(): void
+    public function testUpdatingOrCancellingACartNobodyCreatedIsNotFound(): void
     {
-        $requestContext = new RequestContext('shop.test');
+        $requestContext = self::requestContext();
         $calls = [
             static fn (ShopwareCartGateway $gateway) => $gateway->updateCart('guessed-token', [], [], $requestContext),
-            static fn (ShopwareCartGateway $gateway) => $gateway->applyDiscountCode('guessed-token', 'SAVE10', $requestContext),
             static fn (ShopwareCartGateway $gateway) => $gateway->cancelCart('guessed-token', $requestContext),
         ];
 
@@ -347,7 +357,7 @@ final class ShopwareCartGatewayTest extends TestCase
         });
         $gateway = $this->gateway(new Cart('fresh-token'), persister: $persister);
 
-        $gateway->createCart('fresh-token', [$this->ucpLineItem('product-a', 1)], [], new RequestContext('shop.test'));
+        $gateway->createCart('fresh-token', [$this->ucpLineItem('product-a', 1)], [], self::requestContext());
 
         self::assertArrayHasKey('fresh-token', $saved);
         self::assertArrayHasKey('ucpCart', $saved['fresh-token']['swagAgenticCommerce']);
@@ -381,11 +391,15 @@ final class ShopwareCartGatewayTest extends TestCase
         $gateway = $this->gateway($cart, addRoute: $droppingAddRoute);
 
         try {
-            $gateway->createCart('token-drop', [new UcpLineItem('parent-a', 'Acoustic Guitar', 25.08, 1)], [], new RequestContext('shop.test'));
+            $gateway->createCart('token-drop', [$this->ucpLineItem('parent-a', 1)], [], self::requestContext());
             self::fail('Expected the dropped line item to be reported.');
-        } catch (ValidationException $exception) {
-            self::assertStringContainsString('could not be added', implode(' ', $exception->getViolations()));
-            self::assertStringContainsString('parent-a', implode(' ', $exception->getViolations()));
+        } catch (BusinessOutcomeException $exception) {
+            // The code the spec defines for it, and recoverable: the agent can pick another item.
+            self::assertSame('item_unavailable', $exception->errorCode);
+            self::assertSame(MessageSeverity::Recoverable, $exception->severity);
+            self::assertSame('$.line_items[0].item.id', $exception->path);
+            self::assertStringContainsString('could not be added', $exception->getMessage());
+            self::assertStringContainsString('parent-a', $exception->getMessage());
         }
     }
 
@@ -420,10 +434,10 @@ final class ShopwareCartGatewayTest extends TestCase
         );
 
         try {
-            $gateway->createCart('token-parent', [new UcpLineItem('parent-a', 'Acoustic Guitar', 25.08, 1)], [], new RequestContext('shop.test'));
+            $gateway->createCart('token-parent', [$this->ucpLineItem('parent-a', 1)], [], self::requestContext());
             self::fail('Expected the dropped line item to be reported.');
-        } catch (ValidationException $exception) {
-            $violations = implode(' ', $exception->getViolations());
+        } catch (BusinessOutcomeException $exception) {
+            $violations = $exception->getMessage();
             self::assertStringContainsString('parent of a variant product', $violations);
             self::assertStringContainsString('variant-a', $violations);
             self::assertStringContainsString('variant-b', $violations);
@@ -472,15 +486,16 @@ final class ShopwareCartGatewayTest extends TestCase
             $gateway->createCart(
                 'token-two-parents',
                 [
-                    new UcpLineItem('parent-wide', 'Wide', 10.0, 1),
-                    new UcpLineItem('parent-narrow', 'Narrow', 20.0, 1),
+                    $this->ucpLineItem('parent-wide', 1),
+                    $this->ucpLineItem('parent-narrow', 1),
                 ],
                 [],
-                new RequestContext('shop.test'),
+                self::requestContext(),
             );
             self::fail('Expected both dropped line items to be reported.');
-        } catch (ValidationException $exception) {
-            $violations = implode(' ', $exception->getViolations());
+        } catch (BusinessOutcomeException $exception) {
+            self::assertNull($exception->path, 'one error cannot point at two lines');
+            $violations = $exception->getMessage();
             self::assertStringContainsString('narrow-variant', $violations, 'the second parent still gets its alternatives');
             self::assertStringNotContainsString('not purchasable in this sales channel', $violations);
             self::assertStringContainsString('wide-variant-00', $violations);
@@ -512,6 +527,8 @@ final class ShopwareCartGatewayTest extends TestCase
         foreach ($variantIdsByParent as $parentId => $variantIds) {
             foreach ($variantIds as $variantId) {
                 $variant = new SalesChannelProductEntity();
+                // What the hydrator sets; EntitySearchResult asserts it matches the result's entity name.
+                $variant->internalSetEntityData('product', new FieldVisibility([]));
                 $variant->setId($variantId);
                 $variant->setParentId((string) $parentId);
                 $variants[] = $variant;
@@ -579,7 +596,7 @@ final class ShopwareCartGatewayTest extends TestCase
             $updateRoute ?? new RecordingCartItemUpdateRoute(),
             $removeRoute ?? new RecordingCartItemRemoveRoute(),
             $deleteRoute ?? new RecordingCartDeleteRoute(),
-            new ShopwareDataMapper(),
+            new ShopwareCartMapper(),
             new ShopwareVersionDetector(versionOverride: '6.6.0.0'),
             new CartSessionStore($persister ?? $this->knownCartPersister()),
             // Only consulted when a requested line item did not make it into the cart, which the
@@ -687,6 +704,16 @@ final class ShopwareCartGatewayTest extends TestCase
 
     private function ucpLineItem(string $id, int $quantity): UcpLineItem
     {
-        return new UcpLineItem($id, $id, 0.0, $quantity);
+        return new UcpLineItem(null, new Item($id), $quantity);
+    }
+
+    private static function requestContext(): RequestContext
+    {
+        return new RequestContext(
+            Transport::Rest,
+            new HttpRequest('POST', 'https://shop.test/ucp/2026-08-25/carts'),
+            RuntimeConfig::builder('https://shop.test')->build(),
+            'request-id',
+        );
     }
 }

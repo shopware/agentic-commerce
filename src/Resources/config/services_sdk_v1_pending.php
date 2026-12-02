@@ -11,17 +11,10 @@ declare(strict_types=1);
 use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\CashPayment;
 use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\InvoicePayment;
 use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\PrePayment;
-use Shopware\Core\Content\Product\SalesChannel\ProductListRoute;
-use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCartAdapter;
-use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCatalogAdapter;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCheckoutAdapter;
-use Swag\AgenticCommerce\Ucp\Adapter\ShopwareDiscountAdapter;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareOrderAdapter;
 use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
-use Swag\AgenticCommerce\Ucp\Capability\CartCapability;
-use Swag\AgenticCommerce\Ucp\Capability\CatalogCapability;
 use Swag\AgenticCommerce\Ucp\Capability\CheckoutCapability;
-use Swag\AgenticCommerce\Ucp\Capability\DiscountCapability;
 use Swag\AgenticCommerce\Ucp\Capability\IdentityLinkingCapability;
 use Swag\AgenticCommerce\Ucp\Capability\OrderCapability;
 use Swag\AgenticCommerce\Ucp\Capability\PaymentTokenizationCapability;
@@ -40,7 +33,6 @@ use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
 use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCatalogGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
@@ -73,16 +65,10 @@ use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurat
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
 
-use Ucp\Sdk\Adapter\CartAdapterInterface;
-use Ucp\Sdk\Adapter\CatalogAdapterInterface;
 use Ucp\Sdk\Adapter\CheckoutAdapterInterface;
-use Ucp\Sdk\Adapter\DiscountAdapterInterface;
 use Ucp\Sdk\Adapter\OrderAdapterInterface;
 use Ucp\Sdk\Adapter\PaymentAwareCheckoutAdapterInterface;
-use Ucp\Sdk\Contract\CartCapabilityInterface;
-use Ucp\Sdk\Contract\CatalogCapabilityInterface;
 use Ucp\Sdk\Contract\CheckoutCapabilityInterface;
-use Ucp\Sdk\Contract\DiscountCapabilityInterface;
 use Ucp\Sdk\Contract\IdentityLinkingCapabilityInterface;
 use Ucp\Sdk\Contract\OrderCapabilityInterface;
 use Ucp\Sdk\Contract\TokenizationCapabilityInterface;
@@ -100,9 +86,6 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
 
     $services->set(CheckoutLegalLinkBuilder::class)
         ->arg('$cmsPageRepository', service('cms_page.repository'));
-
-    $services->set(ShopwareCatalogGateway::class)
-        ->arg('$productListRoute', service(ProductListRoute::class));
 
     $services->alias(CheckoutSessionManagerInterface::class, CheckoutSessionManager::class);
     $services->alias(GuestCustomerContextProvisionerInterface::class, GuestCustomerContextProvisioner::class);
@@ -135,17 +118,11 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
     $services->set(SalesChannelPaymentMethods::class)
         ->arg('$paymentMethodRepository', service('payment_method.repository'));
 
-    $services->alias(CatalogAdapterInterface::class, ShopwareCatalogAdapter::class);
-    $services->alias(CartAdapterInterface::class, ShopwareCartAdapter::class);
     $services->alias(CheckoutAdapterInterface::class, ShopwareCheckoutAdapter::class);
     $services->alias(PaymentAwareCheckoutAdapterInterface::class, ShopwareCheckoutAdapter::class);
-    $services->alias(DiscountAdapterInterface::class, ShopwareDiscountAdapter::class);
     $services->alias(OrderAdapterInterface::class, ShopwareOrderAdapter::class);
 
-    $services->alias(CatalogCapabilityInterface::class, CatalogCapability::class);
-    $services->alias(CartCapabilityInterface::class, CartCapability::class);
     $services->alias(CheckoutCapabilityInterface::class, CheckoutCapability::class);
-    $services->alias(DiscountCapabilityInterface::class, DiscountCapability::class);
     $services->alias(OrderCapabilityInterface::class, OrderCapability::class);
     $services->alias(IdentityLinkingCapabilityInterface::class, IdentityLinkingCapability::class);
     $services->alias(TokenizationCapabilityInterface::class, PaymentTokenizationCapability::class);

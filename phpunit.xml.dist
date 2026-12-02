@@ -42,8 +42,6 @@
             <exclude>tests/Unit/Ucp/Command/UcpSetupCommandTest.php</exclude>
             <exclude>tests/Unit/Ucp/Command/UcpSigningKeyCommandTenantTest.php</exclude>
             <exclude>tests/Unit/Ucp/DependencyInjection/ReplaceSdkSigningKeyCommandsPassTest.php</exclude>
-            <exclude>tests/Unit/Ucp/Gateway/ShopwareCartGatewayTest.php</exclude>
-            <exclude>tests/Unit/Ucp/Gateway/ShopwareCatalogGatewayTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentCheckTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPreviewTest.php</exclude>

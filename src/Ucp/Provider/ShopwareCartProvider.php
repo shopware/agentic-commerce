@@ -1,0 +1,54 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Swag\AgenticCommerce\Ucp\Provider;
+
+use Shopware\Core\Framework\Log\Package;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartGateway;
+use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
+use Ucp\Sdk\Domain\Cart\Cart;
+use Ucp\Sdk\Domain\Cart\CartCreateCommand;
+use Ucp\Sdk\Domain\Cart\CartReference;
+use Ucp\Sdk\Domain\Cart\CartUpdateCommand;
+use Ucp\Sdk\Kernel\RequestContext;
+use Ucp\Sdk\Provider\CartProviderInterface;
+
+/**
+ * A cart is a Shopware cart under its own context token, which is also its UCP id.
+ *
+ * Discount codes are applied here, as promotion line items, because that is what makes Shopware
+ * recalculate the totals; see ShopwareDiscountProvider. Omitting `discounts` clears the codes:
+ * the SDK passes an omitted `discounts` and an empty `codes` as the same empty list.
+ *
+ * @internal
+ */
+#[Package('checkout')]
+final class ShopwareCartProvider implements CartProviderInterface
+{
+    public function __construct(
+        private readonly ShopwareCartGateway $gateway,
+        private readonly ContextTokenGenerator $contextTokenGenerator,
+    ) {
+    }
+
+    public function create(CartCreateCommand $command, RequestContext $context): Cart
+    {
+        return $this->gateway->createCart($this->contextTokenGenerator->generate(), $command->lineItems, $command->discountCodes, $context);
+    }
+
+    public function get(CartReference $reference, RequestContext $context): Cart
+    {
+        return $this->gateway->getCart($reference->id, $context);
+    }
+
+    public function update(string $id, CartUpdateCommand $command, RequestContext $context): Cart
+    {
+        return $this->gateway->updateCart($id, $command->lineItems, $command->discountCodes, $context);
+    }
+
+    public function cancel(CartReference $reference, RequestContext $context): Cart
+    {
+        return $this->gateway->cancelCart($reference->id, $context);
+    }
+}
