@@ -18,8 +18,8 @@ use Ucp\Sdk\Provider\CartProviderInterface;
  * A cart is a Shopware cart under its own context token, which is also its UCP id.
  *
  * Discount codes are applied here, as promotion line items, because that is what makes Shopware
- * recalculate the totals; see ShopwareDiscountProvider. Omitting `discounts` clears the codes:
- * the SDK passes an omitted `discounts` and an empty `codes` as the same empty list.
+ * recalculate the totals; see ShopwareDiscountProvider. An empty `discounts.codes` clears the
+ * codes; a request without it keeps them, and the SDK then passes null.
  *
  * @internal
  */

@@ -196,11 +196,10 @@ final class ShopwareCartGatewayTest extends TestCase
     }
 
     /**
-     * The SDK passes an omitted `discounts` and an empty `codes` alike, as an empty list, and the
-     * spec reads an empty list as "clear". So an update without codes removes the coded ones.
+     * The spec reads an empty `discounts.codes` as "clear", so the coded promotions are removed.
      */
     #[Test]
-    public function testAnUpdateWithoutCodesClearsTheCodedPromotions(): void
+    public function testAnUpdateWithAnEmptyCodeListClearsTheCodedPromotions(): void
     {
         $cart = new Cart('cart-token');
         $cart->add($this->productLineItem('product-line-item', 'product-id', 2));
@@ -215,6 +214,28 @@ final class ShopwareCartGatewayTest extends TestCase
         self::assertSame([$this->promotionLineItemId('SUMMER10')], $removeRoute->removedIds);
         self::assertSame([], $addRoute->addedPayloads);
         self::assertTrue($cart->getLineItems()->has('product-line-item'));
+    }
+
+    /**
+     * The SDK passes null when the request carried no `discounts.codes`. Nothing replaced the
+     * codes, so the promotions stay in the cart.
+     */
+    #[Test]
+    public function testAnUpdateWithoutCodesKeepsTheCodedPromotions(): void
+    {
+        $cart = new Cart('cart-token');
+        $cart->add($this->productLineItem('product-line-item', 'product-id', 2));
+        $cart->add($this->promotionLineItem('SUMMER10'));
+
+        $addRoute = new RecordingCartItemAddRoute();
+        $removeRoute = new RecordingCartItemRemoveRoute();
+        $gateway = $this->gateway($cart, $addRoute, $removeRoute);
+
+        $gateway->updateCart('cart-token', [$this->ucpLineItem('product-id', 2)], null, self::requestContext());
+
+        self::assertSame([], $removeRoute->removedIds);
+        self::assertSame([], $addRoute->addedPayloads);
+        self::assertTrue($cart->getLineItems()->has($this->promotionLineItemId('SUMMER10')));
     }
 
     #[Test]

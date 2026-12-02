@@ -55,11 +55,11 @@ final class ShopwareCartGateway
 
     /**
      * @param list<UcpLineItem> $lineItems
-     * @param list<string>      $discountCodes
+     * @param list<string>|null $discountCodes null when the request carried no `discounts.codes`
      *
      * @throws BusinessOutcomeException when a requested product did not end up in the cart
      */
-    public function createCart(string $token, array $lineItems, array $discountCodes, RequestContext $requestContext): Cart
+    public function createCart(string $token, array $lineItems, ?array $discountCodes, RequestContext $requestContext): Cart
     {
         $context = $this->contextResolver->resolve($token, $requestContext);
         $cart = $this->synchronize($context, $lineItems, $discountCodes);
@@ -81,12 +81,12 @@ final class ShopwareCartGateway
 
     /**
      * @param list<UcpLineItem> $lineItems
-     * @param list<string>      $discountCodes
+     * @param list<string>|null $discountCodes null keeps the codes the cart holds, [] clears them
      *
      * @throws ResourceNotFoundException when no UCP cart was ever created under this id
      * @throws BusinessOutcomeException  when a requested product did not end up in the cart
      */
-    public function updateCart(string $token, array $lineItems, array $discountCodes, RequestContext $requestContext): Cart
+    public function updateCart(string $token, array $lineItems, ?array $discountCodes, RequestContext $requestContext): Cart
     {
         $context = $this->contextResolver->resolve($token, $requestContext);
         $this->requireKnownCart($token, $context);
@@ -136,10 +136,13 @@ final class ShopwareCartGateway
     }
 
     /**
+     * `discounts.codes` replaces the codes submitted before, and an empty list clears them. A
+     * request without it leaves the promotions alone, so `$discountCodes` is then null.
+     *
      * @param list<UcpLineItem> $desiredLineItems
-     * @param list<string>      $discountCodes
+     * @param list<string>|null $discountCodes
      */
-    private function synchronize(SalesChannelContext $context, array $desiredLineItems, array $discountCodes): ShopwareCart
+    private function synchronize(SalesChannelContext $context, array $desiredLineItems, ?array $discountCodes): ShopwareCart
     {
         $cart = $this->loadCart($context);
         $productIds = [];
@@ -188,38 +191,40 @@ final class ShopwareCartGateway
             }
         }
 
-        $promotionCodes = array_values(array_unique(array_filter($discountCodes, static fn (string $code): bool => '' !== $code)));
-        foreach ($lineItemsByReferencedId as $lineItem) {
-            if (LineItem::PROMOTION_LINE_ITEM_TYPE !== $lineItem->getType()) {
-                continue;
+        if (null !== $discountCodes) {
+            $promotionCodes = array_values(array_unique(array_filter($discountCodes, static fn (string $code): bool => '' !== $code)));
+            foreach ($lineItemsByReferencedId as $lineItem) {
+                if (LineItem::PROMOTION_LINE_ITEM_TYPE !== $lineItem->getType()) {
+                    continue;
+                }
+
+                $code = $lineItem->getReferencedId() ?? '';
+                if ('' === $code || \in_array($code, $promotionCodes, true)) {
+                    continue;
+                }
+
+                $removeIds[] = $lineItem->getId();
             }
 
-            $code = $lineItem->getReferencedId() ?? '';
-            if ('' === $code || \in_array($code, $promotionCodes, true)) {
-                continue;
+            $presentPromotionCodes = [];
+            foreach ($lineItemsByReferencedId as $lineItem) {
+                if (LineItem::PROMOTION_LINE_ITEM_TYPE === $lineItem->getType() && null !== $lineItem->getReferencedId()) {
+                    $presentPromotionCodes[] = $lineItem->getReferencedId();
+                }
             }
 
-            $removeIds[] = $lineItem->getId();
-        }
+            foreach ($promotionCodes as $code) {
+                if (\in_array($code, $presentPromotionCodes, true)) {
+                    continue;
+                }
 
-        $presentPromotionCodes = [];
-        foreach ($lineItemsByReferencedId as $lineItem) {
-            if (LineItem::PROMOTION_LINE_ITEM_TYPE === $lineItem->getType() && null !== $lineItem->getReferencedId()) {
-                $presentPromotionCodes[] = $lineItem->getReferencedId();
+                $addItems[] = [
+                    'id' => $this->promotionLineItemId($code),
+                    'type' => LineItem::PROMOTION_LINE_ITEM_TYPE,
+                    'referencedId' => $code,
+                    'quantity' => 1,
+                ];
             }
-        }
-
-        foreach ($promotionCodes as $code) {
-            if (\in_array($code, $presentPromotionCodes, true)) {
-                continue;
-            }
-
-            $addItems[] = [
-                'id' => $this->promotionLineItemId($code),
-                'type' => LineItem::PROMOTION_LINE_ITEM_TYPE,
-                'referencedId' => $code,
-                'quantity' => 1,
-            ];
         }
 
         if ([] !== $removeIds) {
