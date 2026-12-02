@@ -7,7 +7,9 @@ namespace Swag\AgenticCommerce\Ucp\Mcp\Tool;
 use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 use Shopware\Core\Framework\Log\Package;
+use Shopware\Core\Framework\Mcp\Result\McpToolResult;
 use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
+use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -34,13 +36,20 @@ use Ucp\Sdk\Service\IdempotencyServiceInterface;
 #[Package('checkout')]
 final class UcpMcpToolContext
 {
+    private readonly bool $toolResults;
+
+    /**
+     * @param bool|null $toolResults null follows {@see UcpMcpToolset::toolsReturnToolResults()}
+     */
     public function __construct(
         private readonly SymfonyRequestContextFactory $requestContextFactory,
         private readonly IdempotencyServiceInterface $idempotencyService,
         private readonly RequestStack $requestStack,
         private readonly Connection $connection,
         private readonly LoggerInterface $logger,
+        ?bool $toolResults = null,
     ) {
+        $this->toolResults = $toolResults ?? UcpMcpToolset::toolsReturnToolResults();
     }
 
     public function requestContext(): RequestContext
@@ -71,11 +80,11 @@ final class UcpMcpToolContext
      * through here is what keeps the validation below from being skipped on the
      * exact path where skipping it matters most.
      *
-     * @param UcpMcpJsonObject                                $fingerprintInput
-     * @param callable(RequestContext): UcpMcpOperationResult $execute
-     * @param (callable(RequestContext): string)|null         $preview          renders a read-only preview for a tool whose effects a rollback does not undo
+     * @param UcpMcpJsonObject                                        $fingerprintInput
+     * @param callable(RequestContext): UcpMcpOperationResult         $execute
+     * @param (callable(RequestContext): (McpToolResult|string))|null $preview          renders a read-only preview for a tool whose effects a rollback does not undo
      */
-    public function executeMutating(string $operation, array $fingerprintInput, callable $execute, bool $dryRun = false, ?callable $preview = null): string
+    public function executeMutating(string $operation, array $fingerprintInput, callable $execute, bool $dryRun = false, ?callable $preview = null): McpToolResult|string
     {
         $context = $this->requestContext();
 
@@ -108,6 +117,8 @@ final class UcpMcpToolContext
             throw new IdempotencyConflictException('Idempotency key refers to a completed response that is no longer replayable.');
         }
 
+        // The record holds the operation data, never the rendered tool result, so a
+        // replay is rendered the same way as the first call, whichever version stored it.
         if ('completed' === $record->status && null !== $record->responseBody) {
             /** @var UcpMcpJsonObject $responseBody */
             $responseBody = $record->responseBody;
@@ -142,10 +153,9 @@ final class UcpMcpToolContext
      * @param UcpMcpOperationResult $data
      * @param list<string>          $blockers
      */
-    public function preview(string $operation, array|UcpOperationResponse $data, array $blockers = []): string
+    public function preview(string $operation, array|UcpOperationResponse $data, array $blockers = []): McpToolResult|string
     {
-        return json_encode([
-            'success' => true,
+        return $this->result($this->normalizeData($data), [
             'dryRun' => true,
             'preview' => [
                 'operation' => $operation,
@@ -153,8 +163,7 @@ final class UcpMcpToolContext
                 'wouldSucceed' => [] === $blockers,
                 'blockers' => $blockers,
             ],
-            'data' => $this->normalizeData($data),
-        ], \JSON_THROW_ON_ERROR);
+        ]);
     }
 
     /**
@@ -169,7 +178,7 @@ final class UcpMcpToolContext
      *
      * @param callable(RequestContext): UcpMcpOperationResult $execute
      */
-    private function previewMutation(callable $execute, RequestContext $context): string
+    private function previewMutation(callable $execute, RequestContext $context): McpToolResult|string
     {
         $this->connection->beginTransaction();
 
@@ -307,26 +316,29 @@ final class UcpMcpToolContext
      * could only reproduce by calling the same operation over REST, where the
      * listener does not swallow it. Logging server-side leaks nothing to the client.
      */
-    public function failure(\Throwable $exception): string
+    public function failure(\Throwable $exception): McpToolResult|string
     {
         $this->logger->error('UCP MCP tool call failed.', ['exception' => $exception]);
 
         $descriptor = $this->describe($exception);
+        $message = $descriptor->internal ? 'The tool call failed unexpectedly.' : $exception->getMessage();
 
-        $error = [
+        $details = [
             'type' => $descriptor->type,
-            'message' => $descriptor->internal ? 'The tool call failed unexpectedly.' : $exception->getMessage(),
-            'code' => $descriptor->code,
             'severity' => $descriptor->severity,
         ];
 
         if ($exception instanceof ValidationException && [] !== $exception->getViolations()) {
-            $error['violations'] = $exception->getViolations();
+            $details['violations'] = $exception->getViolations();
+        }
+
+        if ($this->toolResults) {
+            return McpToolResult::failure($message, $descriptor->code, $details);
         }
 
         return json_encode([
             'success' => false,
-            'error' => $error,
+            'error' => ['type' => $descriptor->type, 'message' => $message, 'code' => $descriptor->code] + $details,
         ], \JSON_THROW_ON_ERROR);
     }
 
@@ -361,17 +373,22 @@ final class UcpMcpToolContext
      * @param UcpMcpOperationResult $data
      * @param bool|null             $dryRun whether the caller mutated state; null for read-only tools, which never do
      */
-    public function success(array|UcpOperationResponse $data, ?bool $dryRun = null): string
+    public function success(array|UcpOperationResponse $data, ?bool $dryRun = null): McpToolResult|string
     {
-        $payload = ['success' => true];
+        return $this->result($this->normalizeData($data), null === $dryRun ? [] : ['dryRun' => $dryRun]);
+    }
 
-        if (null !== $dryRun) {
-            $payload['dryRun'] = $dryRun;
+    /**
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $meta
+     */
+    private function result(array $data, array $meta): McpToolResult|string
+    {
+        if ($this->toolResults) {
+            return McpToolResult::success($data, $meta);
         }
 
-        $payload['data'] = $this->normalizeData($data);
-
-        return json_encode($payload, \JSON_THROW_ON_ERROR);
+        return json_encode(['success' => true] + $meta + ['data' => $data], \JSON_THROW_ON_ERROR);
     }
 
     /**
