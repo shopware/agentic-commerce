@@ -1,0 +1,189 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Swag\AgenticCommerce\Tests\Unit\Ucp\Config;
+
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
+use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
+use Shopware\Core\Test\Stub\DataAbstractionLayer\StaticEntityRepository;
+use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
+use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
+use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Ucp\Sdk\Config\RuntimeConfig;
+use Ucp\Sdk\Config\SecurityConfig;
+use Ucp\Sdk\Domain\Http\HttpRequest;
+use Ucp\Sdk\Enum\PlatformPolicy;
+use Ucp\Sdk\Enum\SignaturePolicy;
+use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Enum\UcpProtocolVersion;
+use Ucp\Sdk\Error\ProtocolErrorCode;
+use Ucp\Sdk\Error\UcpProtocolException;
+
+/** @internal */
+#[CoversClass(ShopwareRuntimeConfigResolver::class)]
+final class ShopwareRuntimeConfigResolverTest extends TestCase
+{
+    private UcpConfig $channelConfig;
+
+    private string $shopwareVersion = '6.7.0.0';
+
+    protected function setUp(): void
+    {
+        $this->channelConfig = UcpConfig::fromArray(['active' => true]);
+    }
+
+    public function testItServesThePathPrefixedChannelTheRequestAddresses(): void
+    {
+        $config = $this->resolve('https://shop.example/de/ucp/v1/carts');
+
+        self::assertSame('sales-channel-de', $config->tenantId);
+        self::assertSame('https://shop.example/de', $config->protocol->baseUri);
+    }
+
+    public function testItServesBothProtocolVersionsWithTheNewestAsPrimary(): void
+    {
+        $protocol = $this->resolve('https://shop.example/ucp/v1/carts')->protocol;
+
+        self::assertSame(UcpProtocolVersion::V20260825, $protocol->primaryVersion);
+        self::assertSame([UcpProtocolVersion::V20260825, UcpProtocolVersion::V20260408], $protocol->enabledVersions);
+    }
+
+    public function testItServesOnlyTheCapabilitiesTheChannelEnables(): void
+    {
+        $this->channelConfig = UcpConfig::fromArray(['active' => true, 'enabledCapabilities' => ['catalog', 'order']]);
+
+        self::assertSame(
+            ['dev.ucp.shopping.catalog.search', 'dev.ucp.shopping.catalog.lookup', 'dev.ucp.shopping.order'],
+            $this->resolve('https://shop.example/ucp/v1/carts')->protocol->enabledCapabilities,
+        );
+    }
+
+    public function testItTakesTheSecurityPoliciesFromTheChannelAndTheLimitsFromTheBundle(): void
+    {
+        $this->channelConfig = UcpConfig::fromArray([
+            'active' => true,
+            'signaturePolicy' => 'log',
+            'platformPolicy' => 'listed',
+            'remoteProfileAllowlist' => ['platform.example'],
+            'agentAllowlist' => ['agent.example'],
+        ]);
+
+        $security = $this->resolve('https://shop.example/ucp/v1/carts')->security;
+
+        self::assertSame(SignaturePolicy::Log, $security->signaturePolicy);
+        self::assertSame(PlatformPolicy::Listed, $security->platformPolicy);
+        self::assertSame(['platform.example'], $security->allowedProfileHosts);
+        self::assertSame(['agent.example'], $security->allowedAgentDomains);
+        self::assertSame(120, $security->signatureMaxLifetimeSeconds);
+        self::assertTrue($security->responseSigningEnabled);
+    }
+
+    public function testItAdvertisesTheMcpEndpointOnlyWhereStoreApiMcpExists(): void
+    {
+        $this->channelConfig = UcpConfig::fromArray(['active' => true, 'enabledTransports' => ['rest', 'mcp']]);
+        $this->shopwareVersion = '6.6.10.0';
+
+        self::assertSame([Transport::Rest], $this->resolve('https://shop.example/ucp/v1/carts')->transport->enabled);
+    }
+
+    public function testItTakesEmbeddedOriginsAndIdempotencyFromTheChannel(): void
+    {
+        $this->channelConfig = UcpConfig::fromArray([
+            'active' => true,
+            'enabledTransports' => ['rest', 'embedded'],
+            'embeddedAllowedOrigins' => ['https://assistant.example'],
+            'idempotencyRequired' => false,
+        ]);
+
+        $config = $this->resolve('https://shop.example/ucp/v1/carts');
+
+        self::assertSame([Transport::Rest, Transport::Embedded], $config->transport->enabled);
+        self::assertSame(['https://assistant.example'], $config->transport->allowedEmbeddedOrigins);
+        self::assertFalse($config->idempotency->required);
+    }
+
+    public function testItRefusesAHostNoSalesChannelDomainMatches(): void
+    {
+        $this->expectRefusal();
+
+        $this->resolve('https://unknown.example/ucp/v1/carts');
+    }
+
+    public function testItRefusesAnInactiveChannel(): void
+    {
+        $this->channelConfig = UcpConfig::fromArray(['active' => false]);
+
+        $this->expectRefusal();
+
+        $this->resolve('https://shop.example/ucp/v1/carts');
+    }
+
+    public function testItRefusesAChannelWithEveryCapabilityUnticked(): void
+    {
+        // An empty list would make the SDK serve every capability it has a module for.
+        $this->channelConfig = UcpConfig::fromArray(['active' => true, 'enabledCapabilities' => []]);
+
+        $this->expectRefusal();
+
+        $this->resolve('https://shop.example/ucp/v1/carts');
+    }
+
+    public function testItRefusesAChannelWhoseOnlyTransportIsUnavailable(): void
+    {
+        $this->channelConfig = UcpConfig::fromArray(['active' => true, 'enabledTransports' => ['mcp']]);
+        $this->shopwareVersion = '6.6.10.0';
+
+        $this->expectRefusal();
+
+        $this->resolve('https://shop.example/ucp/v1/carts');
+    }
+
+    private function expectRefusal(): void
+    {
+        $this->expectExceptionObject(new UcpProtocolException(ProtocolErrorCode::EndpointNotFound));
+    }
+
+    private function resolve(string $absoluteUri): RuntimeConfig
+    {
+        $configRepository = $this->createMock(UcpConfigRepositoryInterface::class);
+        $configRepository->method('find')->willReturn($this->channelConfig);
+
+        /** @var StaticEntityRepository<SalesChannelDomainCollection> $domainRepository */
+        $domainRepository = new StaticEntityRepository([new SalesChannelDomainCollection([
+            $this->domain('domain-root', 'sales-channel-root', 'https://shop.example'),
+            $this->domain('domain-de', 'sales-channel-de', 'https://shop.example/de'),
+        ])]);
+
+        $configured = RuntimeConfig::builder('https://bundle.example')
+            ->withSecurity(new SecurityConfig(responseSigningEnabled: true, signatureMaxLifetimeSeconds: 120))
+            ->build();
+
+        $resolver = new ShopwareRuntimeConfigResolver(
+            $configured,
+            new SalesChannelDomainResolver($domainRepository),
+            new UcpConfigService($configRepository, $this->createMock(LegacyConfigStoreInterface::class)),
+            new ShopwareVersionDetector($this->shopwareVersion),
+        );
+
+        return $resolver->resolve(new HttpRequest('POST', $absoluteUri, [], [], ''));
+    }
+
+    private function domain(string $id, string $salesChannelId, string $url): SalesChannelDomainEntity
+    {
+        $domain = new SalesChannelDomainEntity();
+        $domain->setId($id);
+        $domain->setSalesChannelId($salesChannelId);
+        $domain->setLanguageId('language-id');
+        $domain->setCurrencyId('currency-id');
+        $domain->setUrl($url);
+
+        return $domain;
+    }
+}

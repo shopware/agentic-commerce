@@ -10,7 +10,6 @@ use Swag\AgenticCommerce\Ucp\UcpProtocol;
 use Ucp\Sdk\Enum\PlatformPolicy;
 use Ucp\Sdk\Enum\SignaturePolicy;
 use Ucp\Sdk\Enum\Transport;
-use Ucp\Sdk\Model\Config\RuntimeConfiguration;
 
 /** @internal */
 #[Package('framework')]
@@ -248,43 +247,48 @@ final class UcpConfig
     }
 
     /**
-     * @param bool $profileFetchingDevelopmentMode the SDK's development mode, from the plugin's
-     *                                             `SWAG_AGENTIC_COMMERCE_UCP_PROFILE_FETCHING_DEVELOPMENT_MODE`
-     *                                             environment variable. It used to reach only the
-     *                                             URL-safety validator, so the SDK's request-context
-     *                                             factory never saw it and its development-mode paths
-     *                                             (a shop acting as its own agent) stayed dark in Shopware.
+     * The hosts whose platform profiles may be fetched: the remote profile allowlist, else the
+     * platform allowlist, else the host the profile is served from. Under `all` the list gates
+     * nothing, so both lists name pre-approved platforms.
+     *
+     * @return list<string>
      */
-    public function toRuntimeConfiguration(string $fallbackBaseUri, ?string $tenantIdentifier = null, bool $storeApiMcpAvailable = false, bool $profileFetchingDevelopmentMode = false): RuntimeConfiguration
+    public function allowedProfileHosts(string $fallbackBaseUri): array
     {
-        $baseUri = $this->resolveBaseUri($fallbackBaseUri);
-        $host = parse_url($baseUri, \PHP_URL_HOST);
-        $fallbackHosts = [] !== $this->platformAllowlist ? $this->platformAllowlist : (false !== $host && null !== $host ? [(string) $host] : []);
-        $allowedProfileHosts = [] !== $this->remoteProfileAllowlist ? $this->remoteProfileAllowlist : $fallbackHosts;
-        $platformPolicy = PlatformPolicy::from($this->platformPolicy);
-        if (PlatformPolicy::All === $platformPolicy && [] !== $this->remoteProfileAllowlist) {
-            // The list gates nothing under `all`, so both lists name pre-approved platforms.
-            $allowedProfileHosts = array_values(array_unique([...$this->remoteProfileAllowlist, ...$this->platformAllowlist]));
+        if (PlatformPolicy::All === PlatformPolicy::from($this->platformPolicy) && [] !== $this->remoteProfileAllowlist) {
+            return array_values(array_unique([...$this->remoteProfileAllowlist, ...$this->platformAllowlist]));
         }
-        // The SDK checks the agent domain under either policy. Under `all` only an explicit
-        // agent allowlist may gate, or the fallback would refuse every unlisted platform again.
-        $allowedAgentDomains = [] !== $this->agentAllowlist || PlatformPolicy::All === $platformPolicy ? $this->agentAllowlist : $fallbackHosts;
 
-        return new RuntimeConfiguration(
-            self::ucpVersion(),
-            $baseUri,
-            SignaturePolicy::from($this->signaturePolicy),
-            $this->idempotencyRequired,
-            $allowedProfileHosts,
-            $allowedAgentDomains,
-            [],
-            $this->runtimeTransports($storeApiMcpAvailable),
-            $this->runtimeEnabledCapabilityDescriptors(),
-            $tenantIdentifier,
-            $this->transportEndpoints($fallbackBaseUri, $storeApiMcpAvailable),
-            $profileFetchingDevelopmentMode,
-            $platformPolicy,
-        );
+        return [] !== $this->remoteProfileAllowlist ? $this->remoteProfileAllowlist : $this->fallbackHosts($fallbackBaseUri);
+    }
+
+    /**
+     * The SDK checks the agent domain under either platform policy. Under `all` only an explicit
+     * agent allowlist may gate, or the fallback would refuse every unlisted platform again.
+     *
+     * @return list<string>
+     */
+    public function allowedAgentDomains(string $fallbackBaseUri): array
+    {
+        if ([] !== $this->agentAllowlist || PlatformPolicy::All === PlatformPolicy::from($this->platformPolicy)) {
+            return $this->agentAllowlist;
+        }
+
+        return $this->fallbackHosts($fallbackBaseUri);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function fallbackHosts(string $fallbackBaseUri): array
+    {
+        if ([] !== $this->platformAllowlist) {
+            return $this->platformAllowlist;
+        }
+
+        $host = parse_url($this->resolveBaseUri($fallbackBaseUri), \PHP_URL_HOST);
+
+        return \is_string($host) && '' !== $host ? [$host] : [];
     }
 
     private static function boolValue(mixed $value, bool $default, string $path): bool

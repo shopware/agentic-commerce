@@ -20,7 +20,6 @@ use Swag\AgenticCommerce\Tests\Unit\UpdateProtection\ClassLoadRecorder;
 use Swag\AgenticCommerce\Tests\Unit\UpdateProtection\TemporaryPluginRoot;
 use Swag\AgenticCommerce\Ucp\DependencyInjection\AdvertiseUcpToolsWithoutToolsetPinningPass;
 use Swag\AgenticCommerce\Ucp\DependencyInjection\ReplaceSdkSigningKeyCommandsPass;
-use Swag\AgenticCommerce\Ucp\DependencyInjection\ReplaceSdkUrlSafetyValidatorPass;
 use Swag\AgenticCommerce\UpdateProtection\ClassPreloader;
 use Swag\AgenticCommerce\UpdateProtection\PendingSdkSchema;
 use Swag\AgenticCommerce\UpdateProtection\UpdateProtectionSubscriber;
@@ -196,7 +195,6 @@ final class SwagAgenticCommerceTest extends TestCase
         $sdkPassClasses = [
             AgenticCommerceCoexistenceCompilerPass::class,
             ReplaceSdkSigningKeyCommandsPass::class,
-            ReplaceSdkUrlSafetyValidatorPass::class,
             AdvertiseUcpToolsWithoutToolsetPinningPass::class,
             TestAgentProfileFetcherCompilerPass::class,
         ];

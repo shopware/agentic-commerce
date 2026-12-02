@@ -98,8 +98,8 @@ final class SwagAgenticCommerce extends Plugin
             1000,
         );
 
-        // ReplaceSdkSigningKeyCommandsPass and ReplaceSdkUrlSafetyValidatorPass are not registered
-        // while they are pending the SDK v1 migration; see Resources/config/sdk_v1_pending.php.
+        // ReplaceSdkSigningKeyCommandsPass is not registered while it is pending the SDK v1 migration;
+        // see Resources/config/sdk_v1_pending.php.
 
         // Must run after core's McpToolDiscoveryCompilerPass (priority 0 on 6.7.14, 20 from 6.7.15), which resets the list.
         $container->addCompilerPass(new AdvertiseUcpToolsWithoutToolsetPinningPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);

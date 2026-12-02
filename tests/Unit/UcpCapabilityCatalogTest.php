@@ -7,7 +7,7 @@ namespace Swag\AgenticCommerce\Tests\Unit;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
-use Swag\AgenticCommerce\Ucp\UcpProtocol;
+use Ucp\Sdk\Enum\UcpCapability;
 
 /** @internal */
 final class UcpCapabilityCatalogTest extends TestCase
@@ -43,32 +43,16 @@ final class UcpCapabilityCatalogTest extends TestCase
     }
 
     #[Test]
-    public function testItBuildsCapabilityDescriptorsFromCentralMetadata(): void
+    public function testEveryIdButPaymentTokenizationIsACapabilityTheSdkServes(): void
     {
-        $descriptor = UcpCapabilityCatalog::descriptor(UcpCapabilityCatalog::CONFIG_CHECKOUT);
-        $discount = UcpCapabilityCatalog::descriptor(UcpCapabilityCatalog::CONFIG_DISCOUNT);
+        // SDK v1 filters operations and the profile by these ids, so a misspelled one serves
+        // nothing for its config key. Payment tokenization has no fixed id: the SDK's
+        // TokenizationModule takes the one its host passes.
+        $ids = UcpCapabilityCatalog::descriptorNamesForConfigKeys(array_values(array_diff(
+            UcpCapabilityCatalog::allConfigKeys(),
+            [UcpCapabilityCatalog::CONFIG_PAYMENT_TOKENIZATION],
+        )));
 
-        self::assertSame(UcpCapabilityCatalog::DESCRIPTOR_CHECKOUT, $descriptor->name);
-        self::assertSame(UcpProtocol::VERSION, $descriptor->version);
-        self::assertSame('https://ucp.dev/specification/checkout/', $descriptor->specUrl);
-        self::assertSame('https://ucp.dev/2026-08-25/schemas/shopping/checkout.json', $descriptor->schemaUrl);
-        self::assertSame([
-            UcpCapabilityCatalog::DESCRIPTOR_CART,
-            UcpCapabilityCatalog::DESCRIPTOR_CHECKOUT,
-        ], $discount->extends);
-    }
-
-    #[Test]
-    public function testItBuildsOptionalCapabilityDescriptorsFromCentralMetadata(): void
-    {
-        $identity = UcpCapabilityCatalog::descriptor(UcpCapabilityCatalog::CONFIG_IDENTITY_LINKING);
-        $tokenization = UcpCapabilityCatalog::descriptor(UcpCapabilityCatalog::CONFIG_PAYMENT_TOKENIZATION);
-
-        self::assertSame(UcpCapabilityCatalog::DESCRIPTOR_IDENTITY_LINKING, $identity->name);
-        self::assertSame('https://ucp.dev/specification/identity-linking/', $identity->specUrl);
-        self::assertSame('https://ucp.dev/2026-08-25/schemas/identity/oauth.json', $identity->schemaUrl);
-        self::assertSame(UcpCapabilityCatalog::DESCRIPTOR_PAYMENT_TOKENIZATION, $tokenization->name);
-        self::assertSame('https://ucp.dev/specification/payment-token-exchange/', $tokenization->specUrl);
-        self::assertSame('https://ucp.dev/2026-08-25/schemas/shopping/payment-tokenization.json', $tokenization->schemaUrl);
+        self::assertSame($ids, array_map(static fn (string $id): string => UcpCapability::from($id)->value, $ids));
     }
 }
