@@ -16,6 +16,7 @@ use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyListCommand;
 use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyRetireCommand;
 use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyShowPublicCommand;
 use Symfony\Component\Config\FileLocator;
+use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\DependencyInjection\AddConsoleCommandPass;
 use Symfony\Component\DependencyInjection\Compiler\DecoratorServicePass;
@@ -82,7 +83,7 @@ class SigningKeyCommandWiringTest extends TestCase
         $commandIds = $this->compiledCommandIds();
 
         foreach (self::PLUGIN_COMMAND_FOR_SDK_COMMAND as $sdkCommand => $pluginCommand) {
-            $name = (string) $sdkCommand::getDefaultName();
+            $name = (new \ReflectionClass($sdkCommand))->getAttributes(AsCommand::class)[0]->newInstance()->name;
             static::assertSame($pluginCommand, $commandIds[$name] ?? null, \sprintf('%s must run %s', $name, $pluginCommand));
         }
     }
