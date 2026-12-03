@@ -39,10 +39,12 @@ final class ShopwareIdentityLinkingProviderTest extends TestCase
             'authorization_endpoint' => 'https://shop.test/de/ucp/v1/oauth/authorize',
             'token_endpoint' => 'https://shop.test/de/ucp/v1/oauth/token',
             'response_types_supported' => ['code'],
-            'grant_types_supported' => ['authorization_code'],
+            'grant_types_supported' => ['authorization_code', 'refresh_token'],
             'token_endpoint_auth_methods_supported' => ['none'],
             'code_challenge_methods_supported' => ['S256'],
             'authorization_response_iss_parameter_supported' => true,
+            'revocation_endpoint' => 'https://shop.test/de/ucp/v1/oauth/revoke',
+            'revocation_endpoint_auth_methods_supported' => ['none'],
             'scopes_supported' => [
                 'dev.ucp.shopping.cart:manage',
                 'dev.ucp.shopping.order:read',

@@ -29,8 +29,13 @@ use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Capability\OAuthAuthorizationDecision;
 use Ucp\Sdk\Domain\Capability\OAuthAuthorizationRequest;
+use Ucp\Sdk\Domain\Capability\OAuthClientCredentials;
 use Ucp\Sdk\Domain\Capability\OAuthGrant;
+use Ucp\Sdk\Domain\Capability\OAuthRefreshRequest;
+use Ucp\Sdk\Domain\Capability\OAuthRevocationRequest;
 use Ucp\Sdk\Domain\Http\HttpRequest;
+use Ucp\Sdk\Enum\OAuthClientAuthMethod;
+use Ucp\Sdk\Enum\OAuthRevocationOutcome;
 use Ucp\Sdk\Enum\Transport;
 use Ucp\Sdk\Kernel\RequestContext;
 
@@ -48,9 +53,21 @@ final class ShopwareIdentityLinkingAuthorizationTest extends TestCase
     private string $customerSalesChannelId = self::SALES_CHANNEL_ID;
 
     /**
+     * The row the store reads for a presented refresh or access token; false for an unknown token.
+     *
+     * @var array<string, mixed>|false
+     */
+    private array|false $storedRow = false;
+
+    /**
      * @var list<array{table: string, row: array<string, mixed>}>
      */
     private array $inserts = [];
+
+    /**
+     * @var list<string>
+     */
+    private array $statements = [];
 
     private ShopwareIdentityLinkingAuthorization $authorization;
 
@@ -66,6 +83,13 @@ final class ShopwareIdentityLinkingAuthorizationTest extends TestCase
         $connection = $this->createMock(Connection::class);
         $connection->method('insert')->willReturnCallback(function (string $table, array $row): int {
             $this->inserts[] = ['table' => $table, 'row' => $row];
+
+            return 1;
+        });
+        $connection->method('transactional')->willReturnCallback(static fn (\Closure $callback): mixed => $callback());
+        $connection->method('fetchAssociative')->willReturnCallback(fn (): array|false => $this->storedRow);
+        $connection->method('executeStatement')->willReturnCallback(function (string $sql): int {
+            $this->statements[] = $sql;
 
             return 1;
         });
@@ -162,11 +186,33 @@ final class ShopwareIdentityLinkingAuthorizationTest extends TestCase
     }
 
     #[Test]
-    public function testTokensAreStoredForTheSalesChannelAndNoRefreshTokenIsHandedOut(): void
+    public function testAPublicClientAuthenticatesWithItsHttpsClientId(): void
+    {
+        static::assertSame(
+            self::CLIENT_ID,
+            $this->authorization->authenticateClient(new OAuthClientCredentials(OAuthClientAuthMethod::None, self::CLIENT_ID), $this->context()),
+        );
+    }
+
+    #[Test]
+    public function testAClientIdOverPlainHttpDoesNotAuthenticate(): void
+    {
+        static::assertNull($this->authorization->authenticateClient(new OAuthClientCredentials(OAuthClientAuthMethod::None, 'http://agent.example/profile.json'), $this->context()));
+    }
+
+    #[Test]
+    public function testAClientSecretDoesNotAuthenticateBecauseNoClientHasOne(): void
+    {
+        static::assertNull($this->authorization->authenticateClient(new OAuthClientCredentials(OAuthClientAuthMethod::ClientSecretPost, self::CLIENT_ID, 'secret'), $this->context()));
+    }
+
+    #[Test]
+    public function testTokensAreStoredForTheSalesChannelWithARefreshToken(): void
     {
         $response = $this->authorization->issueTokens(new OAuthGrant(self::CUSTOMER_ID, self::CLIENT_ID, 'dev.ucp.shopping.order:read'), $this->context());
 
-        static::assertNull($response->refreshToken);
+        static::assertNotNull($response->refreshToken);
+        static::assertSame(hash('sha256', $response->refreshToken, true), $this->inserts[0]['row']['token_hash']);
         static::assertSame(3600, $response->expiresIn);
         static::assertSame('dev.ucp.shopping.order:read', $response->scope);
 
@@ -176,6 +222,77 @@ final class ShopwareIdentityLinkingAuthorizationTest extends TestCase
         static::assertSame(self::CLIENT_ID, $accessToken[0]['row']['client_id']);
         static::assertSame(self::CUSTOMER_ID, $accessToken[0]['row']['subject']);
         static::assertSame(hash('sha256', $response->accessToken, true), $accessToken[0]['row']['token_hash']);
+    }
+
+    #[Test]
+    public function testARefreshTokenOfTheClientIsRotatedIntoANewTokenSet(): void
+    {
+        $this->storedRow = $this->refreshTokenRow('dev.ucp.shopping.cart:manage dev.ucp.shopping.order:read');
+
+        $response = $this->authorization->refreshTokens(new OAuthRefreshRequest('ucp_refresh_existing', self::CLIENT_ID, 'dev.ucp.shopping.order:read'), $this->context());
+
+        static::assertNotNull($response);
+        static::assertNotNull($response->refreshToken);
+        static::assertSame('dev.ucp.shopping.order:read', $response->scope);
+        static::assertSame(Uuid::fromHexToBytes(self::SALES_CHANNEL_ID), $this->inserts[0]['row']['sales_channel_id']);
+    }
+
+    #[Test]
+    public function testARefreshWithAnEmptyScopeKeepsTheGrantedScope(): void
+    {
+        $this->storedRow = $this->refreshTokenRow('dev.ucp.shopping.order:read');
+
+        $response = $this->authorization->refreshTokens(new OAuthRefreshRequest('ucp_refresh_existing', self::CLIENT_ID, ' '), $this->context());
+
+        static::assertSame('dev.ucp.shopping.order:read', $response?->scope);
+    }
+
+    #[Test]
+    public function testAnotherClientsRefreshTokenIsRefused(): void
+    {
+        $this->storedRow = $this->refreshTokenRow('dev.ucp.shopping.order:read');
+
+        static::assertNull($this->authorization->refreshTokens(new OAuthRefreshRequest('ucp_refresh_existing', 'https://other-agent.example/profile.json'), $this->context()));
+        static::assertSame([], $this->inserts);
+    }
+
+    #[Test]
+    public function testRevokingATokenOfTheClientIsReportedAsRevoked(): void
+    {
+        $this->storedRow = ['client_id' => self::CLIENT_ID, 'subject' => self::CUSTOMER_ID];
+
+        static::assertSame(
+            OAuthRevocationOutcome::Revoked,
+            $this->authorization->revokeToken(new OAuthRevocationRequest('ucp_refresh_existing', self::CLIENT_ID, 'refresh_token'), $this->context()),
+        );
+        static::assertNotSame([], $this->statements);
+    }
+
+    #[Test]
+    public function testRevokingAnotherClientsTokenIsReportedAndChangesNothing(): void
+    {
+        $this->storedRow = ['client_id' => 'https://other-agent.example/profile.json', 'subject' => self::CUSTOMER_ID];
+
+        static::assertSame(
+            OAuthRevocationOutcome::IssuedToAnotherClient,
+            $this->authorization->revokeToken(new OAuthRevocationRequest('ucp_refresh_existing', self::CLIENT_ID), $this->context()),
+        );
+        static::assertSame([], $this->statements);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function refreshTokenRow(string $scope): array
+    {
+        return [
+            'sales_channel_id' => self::SALES_CHANNEL_ID,
+            'client_id' => self::CLIENT_ID,
+            'subject' => self::CUSTOMER_ID,
+            'scope' => $scope,
+            'expires_at' => time() + 60,
+            'revoked_at' => null,
+        ];
     }
 
     private function authorizationRequest(string $scope): OAuthAuthorizationRequest

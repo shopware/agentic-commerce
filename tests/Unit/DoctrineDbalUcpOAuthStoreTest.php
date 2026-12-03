@@ -63,6 +63,154 @@ final class DoctrineDbalUcpOAuthStoreTest extends TestCase
         self::assertNull($store->refreshTokenSet('ucp_refresh_reused', 'https://agent.example/profile', '00000000000000000000000000000001'));
         self::assertSame([], $inserts);
         self::assertCount(1, $this->updatesContaining($statements, 'WHERE sales_channel_id = :salesChannelId AND client_id = :clientId AND subject = :subject'));
+        self::assertCount(1, $this->deletesContaining($statements, 'swag_agentic_commerce_ucp_oauth_access_token` WHERE sales_channel_id = :salesChannelId AND client_id = :clientId AND subject = :subject'));
+    }
+
+    #[Test]
+    public function testARefreshForLessScopeNarrowsOnlyTheAccessToken(): void
+    {
+        $statements = [];
+        $inserts = [];
+        $connection = $this->connection($statements, $inserts);
+        $connection->method('fetchAssociative')->willReturn([
+            'sales_channel_id' => '00000000000000000000000000000001',
+            'client_id' => 'https://agent.example/profile',
+            'subject' => 'customer-id',
+            'scope' => 'dev.ucp.shopping.cart:manage dev.ucp.shopping.order:read',
+            'expires_at' => time() + 60,
+            'revoked_at' => null,
+        ]);
+
+        $store = new DoctrineDbalUcpOAuthStore($connection);
+
+        $tokenSet = $store->refreshTokenSet('ucp_refresh_existing', 'https://agent.example/profile', '00000000000000000000000000000001', 'dev.ucp.shopping.order:read');
+
+        self::assertInstanceOf(OAuthTokenSet::class, $tokenSet);
+        self::assertSame('dev.ucp.shopping.order:read', $tokenSet->scope);
+        self::assertSame(
+            [
+                'swag_agentic_commerce_ucp_oauth_refresh_token' => 'dev.ucp.shopping.cart:manage dev.ucp.shopping.order:read',
+                'swag_agentic_commerce_ucp_oauth_access_token' => 'dev.ucp.shopping.order:read',
+            ],
+            array_column(array_map(static fn (array $insert): array => ['table' => $insert['table'], 'scope' => $insert['data']['scope']], $inserts), 'scope', 'table'),
+        );
+    }
+
+    #[Test]
+    public function testARefreshForAScopeOutsideTheGrantIsRefusedWithoutRotating(): void
+    {
+        $statements = [];
+        $inserts = [];
+        $connection = $this->connection($statements, $inserts);
+        $connection->method('fetchAssociative')->willReturn([
+            'sales_channel_id' => '00000000000000000000000000000001',
+            'client_id' => 'https://agent.example/profile',
+            'subject' => 'customer-id',
+            'scope' => 'dev.ucp.shopping.order:read',
+            'expires_at' => time() + 60,
+            'revoked_at' => null,
+        ]);
+
+        $store = new DoctrineDbalUcpOAuthStore($connection);
+
+        self::assertNull($store->refreshTokenSet('ucp_refresh_existing', 'https://agent.example/profile', '00000000000000000000000000000001', 'dev.ucp.shopping.order:read dev.ucp.shopping.order:manage'));
+        self::assertSame([], $statements);
+        self::assertSame([], $inserts);
+    }
+
+    #[Test]
+    public function testAnUnexpiredAccessTokenOfTheSalesChannelIsFound(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->expects(self::once())->method('fetchAssociative')
+            ->with(
+                self::stringContains('WHERE token_hash = :tokenHash AND sales_channel_id = :salesChannelId AND expires_at >= :now'),
+                self::callback(static fn (array $params): bool => hash('sha256', 'ucp_access_token', true) === $params['tokenHash']
+                    && "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1" === $params['salesChannelId']
+                    && \is_int($params['now'])),
+            )
+            ->willReturn(['client_id' => 'https://agent.example/profile', 'subject' => 'customer-id', 'scope' => 'dev.ucp.shopping.order:read']);
+
+        $store = new DoctrineDbalUcpOAuthStore($connection);
+
+        self::assertSame(
+            ['client_id' => 'https://agent.example/profile', 'subject' => 'customer-id', 'scope' => 'dev.ucp.shopping.order:read'],
+            $store->findAccessToken('ucp_access_token', '00000000000000000000000000000001'),
+        );
+    }
+
+    #[Test]
+    public function testRevokingARefreshTokenRevokesItsFamilyAndDeletesItsAccessTokens(): void
+    {
+        $statements = [];
+        $inserts = [];
+        $connection = $this->connection($statements, $inserts);
+        $connection->method('fetchAssociative')->willReturn(['client_id' => 'https://agent.example/profile', 'subject' => 'customer-id']);
+
+        $store = new DoctrineDbalUcpOAuthStore($connection);
+
+        self::assertTrue($store->revokeToken('ucp_refresh_existing', 'https://agent.example/profile', '00000000000000000000000000000001'));
+        self::assertCount(1, $this->updatesContaining($statements, 'swag_agentic_commerce_ucp_oauth_refresh_token` SET revoked_at = :revokedAt WHERE sales_channel_id = :salesChannelId AND client_id = :clientId AND subject = :subject'));
+        self::assertCount(1, $this->deletesContaining($statements, 'swag_agentic_commerce_ucp_oauth_access_token` WHERE sales_channel_id = :salesChannelId AND client_id = :clientId AND subject = :subject'));
+        self::assertSame('customer-id', $statements[1]['params']['subject']);
+    }
+
+    #[Test]
+    public function testRevokingAnAccessTokenDeletesOnlyThatToken(): void
+    {
+        $statements = [];
+        $inserts = [];
+        $connection = $this->connection($statements, $inserts);
+        $connection->method('fetchAssociative')->willReturnOnConsecutiveCalls(false, ['client_id' => 'https://agent.example/profile']);
+
+        $store = new DoctrineDbalUcpOAuthStore($connection);
+
+        self::assertTrue($store->revokeToken('ucp_access_existing', 'https://agent.example/profile', '00000000000000000000000000000001'));
+        self::assertCount(1, $statements);
+        self::assertCount(1, $this->deletesContaining($statements, 'swag_agentic_commerce_ucp_oauth_access_token` WHERE token_hash = :tokenHash AND sales_channel_id = :salesChannelId'));
+        self::assertSame(hash('sha256', 'ucp_access_existing', true), $statements[0]['params']['tokenHash']);
+    }
+
+    #[Test]
+    public function testRevokingAnotherClientsRefreshTokenChangesNothing(): void
+    {
+        $statements = [];
+        $inserts = [];
+        $connection = $this->connection($statements, $inserts);
+        $connection->method('fetchAssociative')->willReturn(['client_id' => 'https://other-agent.example/profile', 'subject' => 'customer-id']);
+
+        $store = new DoctrineDbalUcpOAuthStore($connection);
+
+        self::assertFalse($store->revokeToken('ucp_refresh_existing', 'https://agent.example/profile', '00000000000000000000000000000001'));
+        self::assertSame([], $statements);
+    }
+
+    #[Test]
+    public function testRevokingAnotherClientsAccessTokenChangesNothing(): void
+    {
+        $statements = [];
+        $inserts = [];
+        $connection = $this->connection($statements, $inserts);
+        $connection->method('fetchAssociative')->willReturnOnConsecutiveCalls(false, ['client_id' => 'https://other-agent.example/profile']);
+
+        $store = new DoctrineDbalUcpOAuthStore($connection);
+
+        self::assertFalse($store->revokeToken('ucp_access_existing', 'https://agent.example/profile', '00000000000000000000000000000001'));
+        self::assertSame([], $statements);
+    }
+
+    #[Test]
+    public function testRevokingAnUnknownTokenSucceedsWithoutChangingAnything(): void
+    {
+        $statements = [];
+        $inserts = [];
+        $connection = $this->connection($statements, $inserts);
+        $connection->method('fetchAssociative')->willReturn(false);
+
+        $store = new DoctrineDbalUcpOAuthStore($connection);
+
+        self::assertTrue($store->revokeToken('ucp_unknown', 'https://agent.example/profile', '00000000000000000000000000000001'));
+        self::assertSame([], $statements);
     }
 
     #[Test]

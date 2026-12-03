@@ -16,11 +16,13 @@ use Ucp\Sdk\Provider\IdentityLinkingProviderInterface;
  * endpoints under the channel's UCP base URI; {@see ShopwareIdentityLinkingAuthorization} answers them.
  *
  * Clients are public: the platform's client id is its profile URL and PKCE is what binds the code
- * to it, so the token endpoint takes no client authentication. Only `authorization_code` is
- * advertised, because the SDK's token endpoint refuses every other grant.
+ * to it, so the token endpoint takes no client authentication (`none`). Refresh tokens are issued
+ * and redeemed, and both token types can be revoked at the SDK's revocation endpoint.
  *
  * No scope is declared in the capability config. The spec reads a listed scope as "its operations
- * need user authentication", and no operation of this plugin checks a bearer token yet.
+ * need user authentication", and no operation of this plugin requires one yet. A bearer token sent
+ * with any request is still verified by {@see ShopwareIdentityLinkingTokenVerifier}, and an invalid
+ * one is refused.
  *
  * @internal
  */
@@ -41,8 +43,9 @@ final class ShopwareIdentityLinkingProvider implements IdentityLinkingProviderIn
             authorizationEndpoint: $issuer.'/ucp/v1/oauth/authorize',
             tokenEndpoint: $issuer.'/ucp/v1/oauth/token',
             scopesSupported: $this->scopeRegistry->supported(),
-            grantTypesSupported: ['authorization_code'],
+            grantTypesSupported: ['authorization_code', 'refresh_token'],
             tokenEndpointAuthMethodsSupported: ['none'],
+            revocationEndpoint: $issuer.'/ucp/v1/oauth/revoke',
         );
     }
 
