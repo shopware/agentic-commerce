@@ -19,6 +19,9 @@ use Ucp\Sdk\Provider\CatalogProviderInterface;
  * Whether search and lookup are served for a sales channel is the runtime config's
  * `enabledCapabilities`, which the SDK enforces before a call gets here.
  *
+ * A Shopware 4xx thrown on the way reaches the SDK as `ShopwareRequestRejectedException`, under
+ * the UCP code for its status.
+ *
  * @internal
  */
 #[Package('inventory')]
@@ -31,16 +34,16 @@ final class ShopwareCatalogProvider implements CatalogProviderInterface
 
     public function search(CatalogSearchQuery $query, RequestContext $context): CatalogSearchResult
     {
-        return new CatalogSearchResult($this->gateway->search($query->query ?? '', $query->pagination?->limit, $context));
+        return ShopwareRequestRejectedException::guard(fn (): CatalogSearchResult => new CatalogSearchResult($this->gateway->search($query->query ?? '', $query->pagination?->limit, $context)));
     }
 
     public function lookup(CatalogLookupQuery $query, RequestContext $context): CatalogLookupResult
     {
-        return new CatalogLookupResult($this->gateway->lookup($query->ids, $context));
+        return ShopwareRequestRejectedException::guard(fn (): CatalogLookupResult => new CatalogLookupResult($this->gateway->lookup($query->ids, $context)));
     }
 
     public function product(ProductQuery $query, RequestContext $context): ProductDetail
     {
-        return new ProductDetail($this->gateway->getProduct($query->id, $context));
+        return ShopwareRequestRejectedException::guard(fn (): ProductDetail => new ProductDetail($this->gateway->getProduct($query->id, $context)));
     }
 }

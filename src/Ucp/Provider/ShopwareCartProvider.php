@@ -22,6 +22,9 @@ use Ucp\Sdk\Provider\CartProviderInterface;
  * carries, so the plugin has no discount provider. An empty `discounts.codes` clears the codes; a
  * request without it keeps them, and the SDK then passes null.
  *
+ * A Shopware 4xx thrown on the way reaches the SDK as `ShopwareRequestRejectedException`, under
+ * the UCP code for its status.
+ *
  * @internal
  */
 #[Package('checkout')]
@@ -35,21 +38,21 @@ final class ShopwareCartProvider implements CartProviderInterface
 
     public function create(CartCreateCommand $command, RequestContext $context): Cart
     {
-        return $this->gateway->createCart($this->contextTokenGenerator->generate(), $command->lineItems, $command->discountCodes, $context);
+        return ShopwareRequestRejectedException::guard(fn (): Cart => $this->gateway->createCart($this->contextTokenGenerator->generate(), $command->lineItems, $command->discountCodes, $context));
     }
 
     public function get(CartReference $reference, RequestContext $context): Cart
     {
-        return $this->gateway->getCart($reference->id, $context);
+        return ShopwareRequestRejectedException::guard(fn (): Cart => $this->gateway->getCart($reference->id, $context));
     }
 
     public function update(string $id, CartUpdateCommand $command, RequestContext $context): Cart
     {
-        return $this->gateway->updateCart($id, $command->lineItems, $command->discountCodes, $context);
+        return ShopwareRequestRejectedException::guard(fn (): Cart => $this->gateway->updateCart($id, $command->lineItems, $command->discountCodes, $context));
     }
 
     public function cancel(CartReference $reference, RequestContext $context): Cart
     {
-        return $this->gateway->cancelCart($reference->id, $context);
+        return ShopwareRequestRejectedException::guard(fn (): Cart => $this->gateway->cancelCart($reference->id, $context));
     }
 }
