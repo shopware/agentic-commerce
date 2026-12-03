@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Swag\AgenticCommerce\Ucp\Gateway;
 
+use Shopware\Core\Checkout\Cart\Cart as ShopwareCart;
 use Shopware\Core\Checkout\Cart\LineItem\LineItem;
 use Shopware\Core\Checkout\Cart\SalesChannel\AbstractCartDeleteRoute;
 use Shopware\Core\Checkout\Cart\SalesChannel\AbstractCartItemAddRoute;
@@ -15,14 +16,19 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsAnyFilter;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Sorting\FieldSorting;
 use Shopware\Core\Framework\Log\Package;
+use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Cart\CartSessionStore;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Symfony\Component\HttpFoundation\Request;
-use Ucp\Sdk\Exception\ResourceNotFoundException;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Common\LineItem as UcpLineItem;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Domain\Cart\Cart;
+use Ucp\Sdk\Domain\Common\LineItem as UcpLineItem;
+use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Domain\Common\MessageType;
+use Ucp\Sdk\Error\BusinessOutcomeException;
+use Ucp\Sdk\Error\MessageSeverity;
+use Ucp\Sdk\Error\ResourceNotFoundException;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /** @internal */
 #[Package('checkout')]
@@ -42,7 +48,7 @@ final class ShopwareCartGateway
         private readonly AbstractCartItemUpdateRoute $cartItemUpdateRoute,
         private readonly AbstractCartItemRemoveRoute $cartItemRemoveRoute,
         private readonly AbstractCartDeleteRoute $cartDeleteRoute,
-        private readonly ShopwareDataMapper $mapper,
+        private readonly ShopwareCartMapper $mapper,
         private readonly ShopwareVersionDetector $versionDetector,
         private readonly CartSessionStore $cartSessions,
         private readonly AbstractProductListRoute $productListRoute,
@@ -51,60 +57,50 @@ final class ShopwareCartGateway
 
     /**
      * @param list<UcpLineItem> $lineItems
-     * @param list<string>      $discountCodes
+     * @param list<string>|null $discountCodes null when the request carried no `discounts.codes`
+     *
+     * @throws BusinessOutcomeException when a requested product did not end up in the cart
      */
-    public function createCart(string $token, array $lineItems, array $discountCodes, RequestContext $requestContext): \Ucp\Sdk\Model\Cart\Cart
+    public function createCart(string $token, array $lineItems, ?array $discountCodes, RequestContext $requestContext): Cart
     {
         $context = $this->contextResolver->resolve($token, $requestContext);
         $cart = $this->synchronize($context, $lineItems, $discountCodes);
         $this->cartSessions->register($context);
 
-        return $this->mapper->toCart($cart, $context);
+        return $this->mapper->toCart($cart, $context, $discountCodes);
     }
 
-    public function getCart(string $token, RequestContext $requestContext): \Ucp\Sdk\Model\Cart\Cart
+    /**
+     * @throws ResourceNotFoundException when no UCP cart was ever created under this id
+     */
+    public function getCart(string $token, RequestContext $requestContext): Cart
     {
         $context = $this->contextResolver->resolve($token, $requestContext);
         $this->requireKnownCart($token, $context);
-        $cart = $this->loadCart($context);
 
-        return $this->mapper->toCart($cart, $context);
+        return $this->mapper->toCart($this->loadCart($context), $context);
     }
 
     /**
      * @param list<UcpLineItem> $lineItems
-     * @param list<string>      $discountCodes
+     * @param list<string>|null $discountCodes null keeps the codes the cart holds, [] clears them
+     *
+     * @throws ResourceNotFoundException when no UCP cart was ever created under this id
+     * @throws BusinessOutcomeException  when a requested product did not end up in the cart
      */
-    public function updateCart(string $token, array $lineItems, array $discountCodes, RequestContext $requestContext): \Ucp\Sdk\Model\Cart\Cart
+    public function updateCart(string $token, array $lineItems, ?array $discountCodes, RequestContext $requestContext): Cart
     {
         $context = $this->contextResolver->resolve($token, $requestContext);
         $this->requireKnownCart($token, $context);
         $cart = $this->synchronize($context, $lineItems, $discountCodes);
 
-        return $this->mapper->toCart($cart, $context);
+        return $this->mapper->toCart($cart, $context, $discountCodes);
     }
 
-    public function applyDiscountCode(string $token, string $discountCode, RequestContext $requestContext): \Ucp\Sdk\Model\Cart\Cart
-    {
-        $context = $this->contextResolver->resolve($token, $requestContext);
-        $this->requireKnownCart($token, $context);
-        $cart = $this->loadCart($context);
-
-        if ('' === $discountCode || $this->hasPromotionCode($cart, $discountCode)) {
-            return $this->mapper->toCart($cart, $context);
-        }
-
-        $cart = $this->cartItemAddRoute->add(new Request([], ['items' => [[
-            'id' => $this->promotionLineItemId($discountCode),
-            'type' => LineItem::PROMOTION_LINE_ITEM_TYPE,
-            'referencedId' => $discountCode,
-            'quantity' => 1,
-        ]]]), $cart, $context, null)->getCart();
-
-        return $this->mapper->toCart($cart, $context);
-    }
-
-    public function cancelCart(string $token, RequestContext $requestContext): \Ucp\Sdk\Model\Cart\Cart
+    /**
+     * @throws ResourceNotFoundException when no UCP cart was ever created under this id
+     */
+    public function cancelCart(string $token, RequestContext $requestContext): Cart
     {
         $context = $this->contextResolver->resolve($token, $requestContext);
         $this->requireKnownCart($token, $context);
@@ -118,7 +114,7 @@ final class ShopwareCartGateway
     }
 
     /**
-     * @return array{0: \Shopware\Core\System\SalesChannel\SalesChannelContext, 1: \Shopware\Core\Checkout\Cart\Cart}
+     * @return array{0: SalesChannelContext, 1: ShopwareCart}
      */
     public function loadCheckoutCart(string $token, RequestContext $requestContext): array
     {
@@ -131,7 +127,7 @@ final class ShopwareCartGateway
      * @param list<UcpLineItem> $lineItems
      * @param list<string>      $discountCodes
      *
-     * @return array{0: \Shopware\Core\System\SalesChannel\SalesChannelContext, 1: \Shopware\Core\Checkout\Cart\Cart}
+     * @return array{0: SalesChannelContext, 1: ShopwareCart}
      */
     public function synchronizeCheckoutCart(string $token, array $lineItems, array $discountCodes, RequestContext $requestContext): array
     {
@@ -142,10 +138,13 @@ final class ShopwareCartGateway
     }
 
     /**
+     * `discounts.codes` replaces the codes submitted before, and an empty list clears them. A
+     * request without it leaves the promotions alone, so `$discountCodes` is then null.
+     *
      * @param list<UcpLineItem> $desiredLineItems
-     * @param list<string>      $discountCodes
+     * @param list<string>|null $discountCodes
      */
-    private function synchronize(\Shopware\Core\System\SalesChannel\SalesChannelContext $context, array $desiredLineItems, array $discountCodes): \Shopware\Core\Checkout\Cart\Cart
+    private function synchronize(SalesChannelContext $context, array $desiredLineItems, ?array $discountCodes): ShopwareCart
     {
         $cart = $this->loadCart($context);
         $productIds = [];
@@ -161,9 +160,10 @@ final class ShopwareCartGateway
         $addItems = [];
 
         foreach ($desiredLineItems as $item) {
-            $productIds[] = $item->id;
+            $productId = $item->item->id;
+            $productIds[] = $productId;
 
-            $existing = $lineItemsByReferencedId[$item->id] ?? null;
+            $existing = $lineItemsByReferencedId[$productId] ?? null;
             if ($existing instanceof LineItem) {
                 if ($existing->getQuantity() !== $item->quantity) {
                     $updatePayload[] = [
@@ -176,9 +176,9 @@ final class ShopwareCartGateway
             }
 
             $addItems[] = [
-                'id' => $item->id,
+                'id' => $productId,
                 'type' => LineItem::PRODUCT_LINE_ITEM_TYPE,
-                'referencedId' => $item->id,
+                'referencedId' => $productId,
                 'quantity' => $item->quantity,
             ];
         }
@@ -193,38 +193,40 @@ final class ShopwareCartGateway
             }
         }
 
-        $promotionCodes = array_values(array_unique(array_filter($discountCodes, static fn (string $code): bool => '' !== $code)));
-        foreach ($lineItemsByReferencedId as $lineItem) {
-            if (LineItem::PROMOTION_LINE_ITEM_TYPE !== $lineItem->getType()) {
-                continue;
+        if (null !== $discountCodes) {
+            $promotionCodes = array_values(array_unique(array_filter($discountCodes, static fn (string $code): bool => '' !== $code)));
+            foreach ($lineItemsByReferencedId as $lineItem) {
+                if (LineItem::PROMOTION_LINE_ITEM_TYPE !== $lineItem->getType()) {
+                    continue;
+                }
+
+                $code = $lineItem->getReferencedId() ?? '';
+                if ('' === $code || \in_array($code, $promotionCodes, true)) {
+                    continue;
+                }
+
+                $removeIds[] = $lineItem->getId();
             }
 
-            $code = $lineItem->getReferencedId() ?? '';
-            if ('' === $code || \in_array($code, $promotionCodes, true)) {
-                continue;
+            $presentPromotionCodes = [];
+            foreach ($lineItemsByReferencedId as $lineItem) {
+                if (LineItem::PROMOTION_LINE_ITEM_TYPE === $lineItem->getType() && null !== $lineItem->getReferencedId()) {
+                    $presentPromotionCodes[] = $lineItem->getReferencedId();
+                }
             }
 
-            $removeIds[] = $lineItem->getId();
-        }
+            foreach ($promotionCodes as $code) {
+                if (\in_array($code, $presentPromotionCodes, true)) {
+                    continue;
+                }
 
-        $presentPromotionCodes = [];
-        foreach ($lineItemsByReferencedId as $lineItem) {
-            if (LineItem::PROMOTION_LINE_ITEM_TYPE === $lineItem->getType() && null !== $lineItem->getReferencedId()) {
-                $presentPromotionCodes[] = $lineItem->getReferencedId();
+                $addItems[] = [
+                    'id' => $this->promotionLineItemId($code),
+                    'type' => LineItem::PROMOTION_LINE_ITEM_TYPE,
+                    'referencedId' => $code,
+                    'quantity' => 1,
+                ];
             }
-        }
-
-        foreach ($promotionCodes as $code) {
-            if (\in_array($code, $presentPromotionCodes, true)) {
-                continue;
-            }
-
-            $addItems[] = [
-                'id' => $this->promotionLineItemId($code),
-                'type' => LineItem::PROMOTION_LINE_ITEM_TYPE,
-                'referencedId' => $code,
-                'quantity' => 1,
-            ];
         }
 
         if ([] !== $removeIds) {
@@ -255,12 +257,12 @@ final class ShopwareCartGateway
      *
      * @param list<UcpLineItem> $desiredLineItems
      *
-     * @throws ValidationException when a requested product did not end up in the cart
+     * @throws BusinessOutcomeException when a requested product did not end up in the cart
      */
     private function assertRequestedProductsArePresent(
-        \Shopware\Core\Checkout\Cart\Cart $cart,
+        ShopwareCart $cart,
         array $desiredLineItems,
-        \Shopware\Core\System\SalesChannel\SalesChannelContext $context,
+        SalesChannelContext $context,
     ): void {
         $present = [];
         foreach ($cart->getLineItems() as $lineItem) {
@@ -270,32 +272,38 @@ final class ShopwareCartGateway
         }
 
         $missing = [];
-        foreach ($desiredLineItems as $item) {
-            if (!isset($present[$item->id])) {
-                $missing[] = $item->id;
+        foreach ($desiredLineItems as $index => $item) {
+            if (!isset($present[$item->item->id]) && !\in_array($item->item->id, $missing, true)) {
+                $missing[$index] = $item->item->id;
             }
         }
 
-        $missing = array_values(array_unique($missing));
         if ([] === $missing) {
             return;
         }
 
-        $alternatives = $this->purchasableVariantsOf($missing, $context);
+        $alternatives = $this->purchasableVariantsOf(array_values($missing), $context);
 
-        $errors = [];
+        // One message per refused line, each pointing at its own line item.
+        $messages = [];
         foreach ($missing as $index => $id) {
-            $errors[] = \sprintf(
-                '$.line_items[%d].item.id "%s" could not be added.%s',
-                $index,
-                $id,
-                isset($alternatives[$id])
-                    ? \sprintf(' It is the parent of a variant product; buy one of its variants instead: %s.', implode(', ', $alternatives[$id]))
-                    : ' The product is not purchasable in this sales channel.',
+            $messages[] = new Message(
+                MessageType::Error,
+                \sprintf(
+                    '"%s" could not be added.%s',
+                    $id,
+                    isset($alternatives[$id])
+                        ? \sprintf(' It is the parent of a variant product; buy one of its variants instead: %s.', implode(', ', $alternatives[$id]))
+                        : ' The product is not purchasable in this sales channel.',
+                ),
+                'item_unavailable',
+                \sprintf('$.line_items[%d].item.id', $index),
+                'plain',
+                MessageSeverity::Recoverable,
             );
         }
 
-        throw new ValidationException(\sprintf('%d requested line item(s) could not be added to the cart.', \count($missing)), $errors);
+        throw BusinessOutcomeException::withMessages($messages);
     }
 
     /**
@@ -310,7 +318,7 @@ final class ShopwareCartGateway
      *
      * @return array<string, list<string>> parent id => variant ids
      */
-    private function purchasableVariantsOf(array $ids, \Shopware\Core\System\SalesChannel\SalesChannelContext $context): array
+    private function purchasableVariantsOf(array $ids, SalesChannelContext $context): array
     {
         $criteria = $this->variantsCriteria($ids);
         $criteria->setLimit(\count($ids) * self::VARIANTS_LISTED_PER_PARENT);
@@ -355,29 +363,18 @@ final class ShopwareCartGateway
     /**
      * @throws ResourceNotFoundException when no UCP cart was ever created under this id
      */
-    private function requireKnownCart(string $token, \Shopware\Core\System\SalesChannel\SalesChannelContext $context): void
+    private function requireKnownCart(string $token, SalesChannelContext $context): void
     {
         if ($this->cartSessions->isKnown($context)) {
             return;
         }
 
-        throw new ResourceNotFoundException(\sprintf('Cart "%s" was not found.', $token));
+        throw ResourceNotFoundException::forResource('cart', $token);
     }
 
-    public function loadCart(\Shopware\Core\System\SalesChannel\SalesChannelContext $context): \Shopware\Core\Checkout\Cart\Cart
+    public function loadCart(SalesChannelContext $context): ShopwareCart
     {
         return $this->cartLoadRoute->load(new Request(['token' => $context->getToken()]), $context)->getCart();
-    }
-
-    private function hasPromotionCode(\Shopware\Core\Checkout\Cart\Cart $cart, string $code): bool
-    {
-        foreach ($cart->getLineItems() as $lineItem) {
-            if (LineItem::PROMOTION_LINE_ITEM_TYPE === $lineItem->getType() && $lineItem->getReferencedId() === $code) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function promotionLineItemId(string $code): string

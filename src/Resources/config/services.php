@@ -113,6 +113,8 @@ use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTaskHandler;
 use Swag\AgenticCommerce\Ucp\Mcp\Routing\StoreApiMcpRouteScopeWhitelist;
 use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
+use Swag\AgenticCommerce\Ucp\Provider\ShopwareCartProvider;
+use Swag\AgenticCommerce\Ucp\Provider\ShopwareCatalogProvider;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolverCacheInvalidator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
@@ -128,6 +130,9 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
 
+use Ucp\Sdk\Module\DiscountModule;
+use Ucp\Sdk\Provider\CartProviderInterface;
+use Ucp\Sdk\Provider\CatalogProviderInterface;
 use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
 use Ucp\Sdk\Symfony\Bridge\RequestUriExtractorInterface;
 
@@ -235,6 +240,13 @@ return static function (ContainerConfigurator $container): void {
     $services->set(VersionNegotiationCounter::class)
         ->tag('kernel.event_subscriber')
         ->tag('monolog.logger', ['channel' => 'ucp_negotiation']);
+    // Defining a provider is what makes the SDK register its capability module.
+    $services->alias(CatalogProviderInterface::class, ShopwareCatalogProvider::class);
+    $services->alias(CartProviderInterface::class, ShopwareCartProvider::class);
+
+    // Promotions change the cart totals, so ShopwareCartProvider applies the codes and there is
+    // no discount provider; the module alone advertises the discount capability.
+    $services->set(DiscountModule::class);
 
     $services->set(ShopwareRequestUriExtractor::class)
         ->decorate(RequestUriExtractorInterface::class)

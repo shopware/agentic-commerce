@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Swag\AgenticCommerce\Ucp\Gateway;
 
+use Shopware\Core\Content\Product\Exception\ProductNotFoundException;
 use Shopware\Core\Content\Product\SalesChannel\AbstractProductListRoute;
 use Shopware\Core\Content\Product\SalesChannel\Detail\AbstractProductDetailRoute;
 use Shopware\Core\Content\Product\SalesChannel\SalesChannelProductEntity;
@@ -15,11 +16,15 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\NotFilter;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Grouping\FieldGrouping;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Sorting\FieldSorting;
 use Shopware\Core\Framework\Log\Package;
+use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Symfony\Component\HttpFoundation\Request;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Domain\Catalog\InputCorrelation;
+use Ucp\Sdk\Domain\Catalog\Product;
+use Ucp\Sdk\Error\ResourceNotFoundException;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /** @internal */
 #[Package('inventory')]
@@ -31,6 +36,11 @@ final class ShopwareCatalogGateway
      */
     private const VARIANTS_SCANNED_PER_PARENT = 50;
 
+    /**
+     * The page size when the request names none; what SDK 0.0.x defaulted `limit` to.
+     */
+    private const DEFAULT_SEARCH_LIMIT = 20;
+
     public function __construct(
         private readonly SalesChannelContextResolver $contextResolver,
         private readonly ContextTokenGenerator $contextTokenGenerator,
@@ -38,17 +48,17 @@ final class ShopwareCatalogGateway
         private readonly AbstractProductSearchRoute $productSearchRoute,
         private readonly AbstractProductListRoute $productListRoute,
         private readonly AbstractProductDetailRoute $productDetailRoute,
-        private readonly ShopwareDataMapper $mapper,
+        private readonly ShopwareProductMapper $mapper,
     ) {
     }
 
     /**
-     * @return list<\Ucp\Sdk\Model\Catalog\Product>
+     * @return list<Product>
      */
-    public function search(string $query, int $limit, RequestContext $requestContext): array
+    public function search(string $query, ?int $limit, RequestContext $requestContext): array
     {
         $context = $this->contextResolver->resolve($this->contextTokenGenerator->generate(), $requestContext);
-        $limit = $this->requestLimit($limit, $context->getSalesChannelId());
+        $limit = $this->requestLimit($limit ?? self::DEFAULT_SEARCH_LIMIT, $context->getSalesChannelId());
         $criteria = new Criteria();
         $criteria->setLimit($limit);
         $this->withVariantOptions($criteria);
@@ -83,12 +93,13 @@ final class ShopwareCatalogGateway
     /**
      * @param list<string> $ids
      *
-     * @return list<\Ucp\Sdk\Model\Catalog\Product>
+     * @return list<Product>
      */
     public function lookup(array $ids, RequestContext $requestContext): array
     {
         $context = $this->contextResolver->resolve($this->contextTokenGenerator->generate(), $requestContext);
-        $ids = \array_slice($ids, 0, $this->configService->getConfig($context->getSalesChannelId())->catalogResultLimit);
+        // An id asked for twice is one question, and answers with one input.
+        $ids = \array_slice(array_values(array_unique($ids)), 0, $this->configService->getConfig($context->getSalesChannelId())->catalogResultLimit);
         if ([] === $ids) {
             return [];
         }
@@ -122,38 +133,46 @@ final class ShopwareCatalogGateway
             }
         }
 
-        $orderedProducts = [];
+        // The requested ids stay the lookup inputs, so the agent can still match the answer to its
+        // question even when what it gets back is the representative variant. Two ids that land on
+        // the same product -- a parent and its representative -- become one product with two inputs.
+        $inputsByProductId = [];
         foreach ($ids as $id) {
             $loadId = $representatives[$id] ?? $id;
             if (isset($products[$loadId])) {
-                // The requested id stays the lookup input, so the agent can still match the answer
-                // to its question even when what it gets back is the representative variant.
-                $orderedProducts[] = $this->mapper->toProduct($products[$loadId], $context, $id);
+                $inputsByProductId[$loadId][] = new InputCorrelation($id, 'exact');
             }
+        }
+
+        $orderedProducts = [];
+        foreach ($inputsByProductId as $productId => $inputs) {
+            $product = $this->mapper->toProduct($products[$productId], $context);
+            $orderedProducts[] = $product->withVariants([$product->variants[0]->withInputs($inputs)]);
         }
 
         return $orderedProducts;
     }
 
-    public function getProduct(string $id, RequestContext $requestContext): \Ucp\Sdk\Model\Catalog\Product
+    /**
+     * @throws ResourceNotFoundException when the sales channel has no such product
+     */
+    public function getProduct(string $id, RequestContext $requestContext): Product
     {
         $context = $this->contextResolver->resolve($this->contextTokenGenerator->generate(), $requestContext);
 
-        return $this->getProductForContext($id, $context);
-    }
-
-    private function getProductForContext(
-        string $id,
-        \Shopware\Core\System\SalesChannel\SalesChannelContext $context,
-    ): \Ucp\Sdk\Model\Catalog\Product {
         // ProductDetailRoute resolves a parent itself, through findBestVariant(), which orders by
         // availability and price with no tiebreaker -- so a product whose variants share a price
         // answered with a different variant on every call. Resolve it here instead, deterministically.
-        $id = $this->representativeVariants([$id], $context)[$id] ?? $id;
+        $loadId = $this->representativeVariants([$id], $context)[$id] ?? $id;
 
-        $criteria = new Criteria([$id]);
+        $criteria = new Criteria([$loadId]);
         $this->withVariantOptions($criteria);
-        $response = $this->productDetailRoute->load($id, new Request(), $context, $criteria);
+
+        try {
+            $response = $this->productDetailRoute->load($loadId, new Request(), $context, $criteria);
+        } catch (ProductNotFoundException) {
+            throw ResourceNotFoundException::forResource('product', $id);
+        }
 
         return $this->mapper->toProduct($response->getProduct(), $context);
     }
@@ -171,7 +190,7 @@ final class ShopwareCatalogGateway
      *
      * @return array<string, string> parent id => representative variant id
      */
-    private function representativeVariants(array $ids, \Shopware\Core\System\SalesChannel\SalesChannelContext $context): array
+    private function representativeVariants(array $ids, SalesChannelContext $context): array
     {
         if ([] === $ids) {
             return [];

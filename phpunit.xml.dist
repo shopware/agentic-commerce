@@ -40,8 +40,6 @@
             <exclude>tests/Unit/Ucp/Command/UcpSetupCommandTest.php</exclude>
             <exclude>tests/Unit/Ucp/Command/UcpSigningKeyCommandTenantTest.php</exclude>
             <exclude>tests/Unit/Ucp/DependencyInjection/ReplaceSdkSigningKeyCommandsPassTest.php</exclude>
-            <exclude>tests/Unit/Ucp/Gateway/ShopwareCartGatewayTest.php</exclude>
-            <exclude>tests/Unit/Ucp/Gateway/ShopwareCatalogGatewayTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentCheckTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPreviewTest.php</exclude>
@@ -85,17 +83,11 @@
             <!-- Pending the SDK v1 migration: its tests are excluded above, so these files would
                  count as uncovered. Keep in step with the 'src' list in
                  src/Resources/config/sdk_v1_pending.php. -->
-            <file>src/Ucp/Adapter/ShopwareCartAdapter.php</file>
-            <file>src/Ucp/Adapter/ShopwareCatalogAdapter.php</file>
             <file>src/Ucp/Adapter/ShopwareCheckoutAdapter.php</file>
-            <file>src/Ucp/Adapter/ShopwareDiscountAdapter.php</file>
             <file>src/Ucp/Adapter/ShopwareOrderAdapter.php</file>
             <file>src/Ucp/Admin/SigningKey/UcpSigningKeyService.php</file>
             <file>src/Ucp/Capability/CapabilityGuard.php</file>
-            <file>src/Ucp/Capability/CartCapability.php</file>
-            <file>src/Ucp/Capability/CatalogCapability.php</file>
             <file>src/Ucp/Capability/CheckoutCapability.php</file>
-            <file>src/Ucp/Capability/DiscountCapability.php</file>
             <file>src/Ucp/Capability/IdentityLinkingCapability.php</file>
             <file>src/Ucp/Capability/OrderCapability.php</file>
             <file>src/Ucp/Capability/PaymentTokenizationCapability.php</file>
@@ -132,8 +124,6 @@
             <file>src/Ucp/Embedded/ShopwareEmbeddedPageRenderer.php</file>
             <file>src/Ucp/Gateway/OrderGatewayInterface.php</file>
             <file>src/Ucp/Gateway/OrderPaymentGatewayInterface.php</file>
-            <file>src/Ucp/Gateway/ShopwareCartGateway.php</file>
-            <file>src/Ucp/Gateway/ShopwareCatalogGateway.php</file>
             <file>src/Ucp/Gateway/ShopwareDataMapper.php</file>
             <file>src/Ucp/Gateway/ShopwareDataMapperInterface.php</file>
             <file>src/Ucp/Gateway/ShopwareOrderGateway.php</file>
@@ -163,7 +153,6 @@
             <file>src/Ucp/Order/OrderStateSubscriber.php</file>
             <file>src/Ucp/Payment/ShopwareOfflinePaymentHandler.php</file>
             <file>src/Ucp/Profile/OfflinePaymentHandlerProfileContributor.php</file>
-            <file>src/Ucp/SalesChannel/SalesChannelContextResolver.php</file>
         </exclude>
     </source>
     <php>
