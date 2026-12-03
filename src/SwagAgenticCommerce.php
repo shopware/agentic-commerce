@@ -16,7 +16,6 @@ use Swag\AgenticCommerce\AgenticFiles\CoreSalesChannelFileBridge;
 use Swag\AgenticCommerce\AgenticFiles\CoreSalesChannelFileFeature;
 use Swag\AgenticCommerce\AgenticFiles\Fallback\AgenticFilesFallbackBundle;
 use Swag\AgenticCommerce\DependencyInjection\AgenticCommerceCoexistenceCompilerPass;
-use Swag\AgenticCommerce\DependencyInjection\TestAgentProfileFetcherCompilerPass;
 use Swag\AgenticCommerce\Exception\PluginFilesReplacedException;
 use Swag\AgenticCommerce\Exception\SdkNotAvailableException;
 use Swag\AgenticCommerce\Ucp\DependencyInjection\AdvertiseUcpToolsWithoutToolsetPinningPass;
@@ -104,13 +103,11 @@ final class SwagAgenticCommerce extends Plugin
         // Must run after core's McpToolDiscoveryCompilerPass (priority 0 on 6.7.14, 20 from 6.7.15), which resets the list.
         $container->addCompilerPass(new AdvertiseUcpToolsWithoutToolsetPinningPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -10);
 
-        // In the test environment, swap the SDK's HTTP agent-profile fetcher for a fixed,
-        // test-supplied one so the functional suite can negotiate the UCP handshake offline.
-        $container->addCompilerPass(
-            new TestAgentProfileFetcherCompilerPass(),
-            PassConfig::TYPE_BEFORE_OPTIMIZATION,
-            1000,
-        );
+        // TestAgentProfileFetcherCompilerPass is not registered while StaticAgentProfileFetcher is
+        // pending the SDK v1 migration: its class_exists() would load a class that does not compile
+        // against v1, an uncatchable fatal in every test-env boot. Register it again, at
+        // PassConfig::TYPE_BEFORE_OPTIMIZATION priority 1000, once the fetcher is ported; see
+        // Resources/config/sdk_v1_pending.php.
 
         if (\is_string($projectDir)) {
             $this->bootstrapPendingSdkSchema($projectDir);

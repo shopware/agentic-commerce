@@ -190,8 +190,8 @@ jobs:
       - run: bash bin/ci-link-shopware.sh ../shopware
         working-directory: agentic-commerce
       - name: Stage the SDK checkout as the pinned version
-        # On the SDK v1 integration branch the pin (1.0.0) is not on Packagist yet, so this job is the
-        # only one that can resolve it: it labels the v1 checkout with the pinned version.
+        # Labels the SDK checkout with the pinned version, so this job tests the plugin against the
+        # SDK's current source rather than the pinned release from Packagist.
         run: |
           V=$(jq -r '.require["ucp-php-sdk/core"]' composer.json)
           composer config repositories.ucp-sdk-core "{\"type\":\"path\",\"url\":\"../ucp-php-sdk/packages/core\",\"options\":{\"symlink\":false,\"versions\":{\"ucp-php-sdk/core\":\"$V\"}}}"
