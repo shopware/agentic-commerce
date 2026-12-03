@@ -13,7 +13,6 @@ use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Swag\AgenticCommerce\Ucp\Capability\IdentityLinkingCapability;
 use Swag\AgenticCommerce\Ucp\Capability\PaymentTokenizationCapability;
 use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
-use Swag\AgenticCommerce\Ucp\Capability\UcpExtensionAvailability;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
@@ -27,7 +26,6 @@ use Ucp\Sdk\Service\PaymentHandlerRegistryInterface;
 /** @internal */
 #[CoversClass(IdentityLinkingCapability::class)]
 #[CoversClass(PaymentTokenizationCapability::class)]
-#[CoversClass(UcpExtensionAvailability::class)]
 #[CoversClass(ShopwareOfflinePaymentHandler::class)]
 final class UcpExtensionCapabilityTest extends TestCase
 {
@@ -46,25 +44,6 @@ final class UcpExtensionCapabilityTest extends TestCase
     }
 
     #[Test]
-    public function testItKeepsExtensionAvailabilityFalseWithoutRealImplementations(): void
-    {
-        $availability = new UcpExtensionAvailability([], new PaymentHandlerRegistryStub([]));
-
-        self::assertFalse($availability->supportsIdentityLinking());
-        self::assertFalse($availability->supportsPaymentTokenization());
-    }
-
-    #[Test]
-    public function testItDetectsTokenizingPaymentHandlers(): void
-    {
-        $availability = new UcpExtensionAvailability([], new PaymentHandlerRegistryStub([
-            new PaymentHandlerStub(true),
-        ]));
-
-        self::assertTrue($availability->supportsPaymentTokenization());
-    }
-
-    #[Test]
     public function testItDoesNotTreatTheBundledOfflineHandlersAsTokenizingPspSupport(): void
     {
         $handler = new ShopwareOfflinePaymentHandler(
@@ -72,10 +51,8 @@ final class UcpExtensionCapabilityTest extends TestCase
             InvoicePayment::class,
             new SalesChannelPaymentMethods($this->createMock(EntityRepository::class), $this->createMock(AbstractPaymentMethodRoute::class)),
         );
-        $availability = new UcpExtensionAvailability([], new PaymentHandlerRegistryStub([$handler]));
 
         self::assertFalse($handler->supportsTokenization());
-        self::assertFalse($availability->supportsPaymentTokenization());
         self::assertNull($handler->tokenize(new PaymentInstrument('invoice', $handler->id()), $this->contextWithCapability(UcpCapabilityCatalog::CONFIG_PAYMENT_TOKENIZATION)));
     }
 

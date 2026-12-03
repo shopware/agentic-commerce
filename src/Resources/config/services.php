@@ -96,10 +96,16 @@ use Swag\AgenticCommerce\TestData\Seeder\PromotionSeeder;
 use Swag\AgenticCommerce\TestData\Seeder\TestDataTax;
 use Swag\AgenticCommerce\TestData\ShopLanguagesLoader;
 use Swag\AgenticCommerce\TestData\TestDataEnvironment;
+use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\DoctrineDbalCheckoutCompletionStore;
+use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyDeleteCommand;
+use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyGenerateCommand;
+use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyListCommand;
+use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyRetireCommand;
+use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyShowPublicCommand;
 use Swag\AgenticCommerce\Ucp\Config\DoctrineDbalUcpConfigRepository;
 use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
 use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
@@ -118,6 +124,7 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
+use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCartProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCatalogProvider;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
@@ -140,6 +147,11 @@ use Ucp\Sdk\Provider\CartProviderInterface;
 use Ucp\Sdk\Provider\CatalogProviderInterface;
 use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
 use Ucp\Sdk\Symfony\Bridge\RequestUriExtractorInterface;
+use Ucp\Sdk\Symfony\Command\SigningKeyDeleteCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyGenerateCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyListCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyRetireCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyShowPublicCommand;
 
 return static function (ContainerConfigurator $container): void {
     // Without a usable SDK this file cannot be loaded at all: the ucp_sdk extension below belongs
@@ -233,12 +245,31 @@ return static function (ContainerConfigurator $container): void {
     $services->set(SalesChannelTypeResolver::class)
         ->arg('$salesChannelRepository', service('sales_channel.repository'));
 
+    // Each takes over its SDK command's service and name, and runs it with the sales channel as tenant.
+    foreach ([
+        UcpSigningKeyGenerateCommand::class => SigningKeyGenerateCommand::class,
+        UcpSigningKeyListCommand::class => SigningKeyListCommand::class,
+        UcpSigningKeyShowPublicCommand::class => SigningKeyShowPublicCommand::class,
+        UcpSigningKeyRetireCommand::class => SigningKeyRetireCommand::class,
+        UcpSigningKeyDeleteCommand::class => SigningKeyDeleteCommand::class,
+    ] as $command => $sdkCommand) {
+        $services->set($command)
+            ->decorate($sdkCommand)
+            ->arg('$sdkCommand', service('.inner'));
+    }
+
     $services->set(SalesChannelDomainResolver::class)
         ->arg('$domainRepository', service('sales_channel_domain.repository'))
         ->arg('$cache', service('cache.object'));
 
     $services->alias(RuntimeConfigResolverInterface::class, ShopwareRuntimeConfigResolver::class);
 
+    // Its own monolog channel, so a shop can keep these counters with one handler entry
+    // while the default production setup goes on dropping everything below error.
+    // See docs/ucp-version-support.md.
+    $services->set(VersionNegotiationCounter::class)
+        ->tag('kernel.event_subscriber')
+        ->tag('monolog.logger', ['channel' => 'ucp_negotiation']);
     // Defining a provider is what makes the SDK register its capability module.
     $services->alias(CatalogProviderInterface::class, ShopwareCatalogProvider::class);
     $services->alias(CartProviderInterface::class, ShopwareCartProvider::class);
@@ -332,6 +363,10 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(UcpMcpProxyController::class)
         ->arg('$salesChannelRepository', service('sales_channel.repository'))
+        ->tag('controller.service_arguments');
+
+    $services->set(UcpAdminController::class)
+        ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
         ->tag('controller.service_arguments');
 
     // ── Test-only helpers (issue #53) ─────────────────────────────────────────

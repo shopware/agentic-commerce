@@ -13,12 +13,10 @@ use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\InvoicePayment;
 use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\PrePayment;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCheckoutAdapter;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareOrderAdapter;
-use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
 use Swag\AgenticCommerce\Ucp\Capability\CheckoutCapability;
 use Swag\AgenticCommerce\Ucp\Capability\IdentityLinkingCapability;
 use Swag\AgenticCommerce\Ucp\Capability\OrderCapability;
 use Swag\AgenticCommerce\Ucp\Capability\PaymentTokenizationCapability;
-use Swag\AgenticCommerce\Ucp\Capability\UcpExtensionAvailability;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManager;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManagerInterface;
@@ -46,7 +44,6 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\AdvertisedPaymentHandlerNegotiator;
-use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 
@@ -69,13 +66,6 @@ use Ucp\Sdk\Service\ProfileBuilderInterface;
 use Ucp\Sdk\Symfony\Bridge\EmbeddedPageRendererInterface;
 
 return static function (ServicesConfigurator $services, bool $allowHttpLocalWebhookOverride): void {
-    // Its own monolog channel, so a shop can keep these counters with one handler entry
-    // while the default production setup goes on dropping everything below error.
-    // See docs/ucp-version-support.md.
-    $services->set(VersionNegotiationCounter::class)
-        ->tag('kernel.event_subscriber')
-        ->tag('monolog.logger', ['channel' => 'ucp_negotiation']);
-
     $services->set(CheckoutLegalLinkBuilder::class)
         ->arg('$cmsPageRepository', service('cms_page.repository'));
 
@@ -125,9 +115,6 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
     $services->set(IdentityLinkingCapability::class)
         ->arg('$adapterIterable', tagged_iterator('ucp_sdk.adapter.identity_linking'));
 
-    $services->set(UcpExtensionAvailability::class)
-        ->arg('$identityLinkingAdapterIterable', tagged_iterator('ucp_sdk.adapter.identity_linking'));
-
     $services->set(UcpOAuthScopeRegistry::class)
         ->arg('$scopeProviders', tagged_iterator('swag_agentic_commerce.ucp.oauth_scope_provider'));
 
@@ -156,8 +143,4 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
     $services->set(UcpCheckoutCompleteTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCheckoutCancelTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpOrderGetTool::class)->tag('shopware.store_api_mcp.tool');
-
-    $services->set(UcpAdminController::class)
-        ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
-        ->tag('controller.service_arguments');
 };

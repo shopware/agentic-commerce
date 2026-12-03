@@ -22,9 +22,9 @@ final class VersionNegotiationCounterTest extends TestCase
         $logger = new CollectingLogger();
         $counter = new VersionNegotiationCounter($logger);
 
-        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-04-08', '2026-08-25', 'https://Agent.Example/.well-known/ucp', VersionNegotiationOutcome::Rejected));
-        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-04-08', '2026-08-25', 'https://agent.example/.well-known/ucp', VersionNegotiationOutcome::Rejected));
-        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-08-25', '2026-08-25', 'https://agent.example/.well-known/ucp', VersionNegotiationOutcome::Accepted));
+        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-04-08', '2026-08-25', VersionNegotiationOutcome::Rejected, 'request-id'));
+        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-04-08', '2026-08-25', VersionNegotiationOutcome::Rejected, 'request-id'));
+        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-08-25', '2026-08-25', VersionNegotiationOutcome::Accepted, 'request-id'));
 
         $counter->flush();
 
@@ -35,14 +35,12 @@ final class VersionNegotiationCounterTest extends TestCase
             'observed_version' => '2026-04-08',
             'served_version' => '2026-08-25',
             'outcome' => 'rejected',
-            'profile_host' => 'agent.example',
             'count' => 2,
         ], $logger->records[0]['context']);
         self::assertSame([
             'observed_version' => '2026-08-25',
             'served_version' => '2026-08-25',
             'outcome' => 'accepted',
-            'profile_host' => 'agent.example',
             'count' => 1,
         ], $logger->records[1]['context']);
 
@@ -62,25 +60,24 @@ final class VersionNegotiationCounterTest extends TestCase
         $logger = new CollectingLogger();
         $counter = new VersionNegotiationCounter($logger);
 
-        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-04-08', '2026-08-25', 'https://agent.example/.well-known/ucp', VersionNegotiationOutcome::Rejected));
+        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-04-08', '2026-08-25', VersionNegotiationOutcome::Rejected, 'request-id'));
 
         self::assertSame([], $logger->records);
     }
 
     #[Test]
-    public function testItRecordsOnlyTheHostOfTheAgentProfile(): void
+    public function testItCountsAcrossRequestsWithoutRecordingTheRequest(): void
     {
         $logger = new CollectingLogger();
         $counter = new VersionNegotiationCounter($logger);
 
-        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-08-25', '2026-08-25', 'https://agent.example/tenants/4711/.well-known/ucp?key=secret', VersionNegotiationOutcome::Accepted));
-        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-08-25', '2026-08-25', null, VersionNegotiationOutcome::Accepted));
+        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-08-25', '2026-08-25', VersionNegotiationOutcome::Accepted, 'request-4711'));
+        $counter->onVersionNegotiationObserved(new VersionNegotiationObservedEvent('2026-08-25', '2026-08-25', VersionNegotiationOutcome::Accepted, 'request-4712'));
         $counter->flush();
 
-        self::assertSame('agent.example', $logger->records[0]['context']['profile_host']);
-        self::assertStringNotContainsString('4711', json_encode($logger->records, \JSON_THROW_ON_ERROR));
-        self::assertStringNotContainsString('secret', json_encode($logger->records, \JSON_THROW_ON_ERROR));
-        self::assertSame('unknown', $logger->records[1]['context']['profile_host']);
+        self::assertCount(1, $logger->records);
+        self::assertSame(2, $logger->records[0]['context']['count']);
+        self::assertStringNotContainsString('request-', json_encode($logger->records, \JSON_THROW_ON_ERROR));
     }
 
     #[Test]

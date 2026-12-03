@@ -6,28 +6,22 @@ namespace Swag\AgenticCommerce\Ucp\Command;
 
 use Shopware\Core\Framework\Log\Package;
 use Symfony\Component\Console\Attribute\AsCommand;
-use Ucp\Sdk\Repository\ManagedSigningKeyRepositoryInterface;
-use Ucp\Sdk\Symfony\Command\RetireSigningKeyCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyRetireCommand;
 
 /**
- * Sales-channel-aware variant of the SDK's signing-key retire command.
+ * Sales-channel-aware run of the SDK's {@see SigningKeyRetireCommand}.
  *
  * @internal
  */
 #[AsCommand(
     name: 'ucp:signing-keys:retire',
-    description: 'Retire a UCP signing key for a sales channel (kept for verification, no longer used to sign).',
+    description: 'Retire a UCP signing key for a sales channel, published for a grace window and no longer used to sign.',
 )]
 #[Package('framework')]
-final class UcpSigningKeyRetireCommand extends RetireSigningKeyCommand
+final class UcpSigningKeyRetireCommand extends AbstractSalesChannelSigningKeyCommand
 {
-    use InteractsWithSalesChannelTenant;
-
-    public function __construct(
-        SalesChannelResolver $salesChannelResolver,
-        ManagedSigningKeyRepositoryInterface $repository,
-    ) {
-        parent::__construct($repository);
-        $this->salesChannelResolver = $salesChannelResolver;
+    public function __construct(SalesChannelResolver $salesChannelResolver, SigningKeyRetireCommand $sdkCommand)
+    {
+        parent::__construct($salesChannelResolver, $sdkCommand);
     }
 }
