@@ -83,17 +83,17 @@ export function specShoppingCapabilities(version: string): CapabilityMap {
 const OFFLINE_PAYMENT_HANDLER_IDS = ['com.shopware.invoice', 'com.shopware.prepayment', 'com.shopware.cash_on_delivery'];
 
 /**
- * The handlers the plugin advertises for its offline payment methods, in the entry shape the SDK
- * reads from an agent profile. The SDK negotiates on the entry id, so it carries the handler id.
+ * The handlers the plugin advertises for its offline payment methods, in the platform entry shape
+ * of `payment_handler.json#/$defs/platform_schema`, which requires `spec` and `schema`. SDK v1
+ * validates an agent profile against it and negotiates on the registry name and version; the
+ * entry id still carries the handler name for the Setup guard that compares ids.
  */
 export function offlinePaymentHandlers(version: string): PaymentHandlerMap {
     return Object.fromEntries(OFFLINE_PAYMENT_HANDLER_IDS.map(handlerId => [handlerId, [{
         id: handlerId,
-        name: handlerId,
         version,
         spec: `https://developer.shopware.com/ucp/payment-handlers/${handlerId}`,
-        config_schema: 'https://ucp.dev/schemas/payments/delegate-payment.json',
-        instrument_schemas: ['https://ucp.dev/schemas/shopping/types/payment_instrument.json'],
+        schema: `https://developer.shopware.com/ucp/schemas/payment-handlers/${handlerId}.json`,
     }]]));
 }
 
