@@ -103,7 +103,6 @@ return [
         'src/Ucp/Profile/OfflinePaymentHandlerProfileContributor.php',
         'src/Ucp/Profile/ProfilePreviewBuilder.php',
         'src/Ucp/SalesChannel/SalesChannelContextResolver.php',
-        'src/Ucp/Test/StaticAgentProfileFetcher.php',
     ],
     'tests' => [
         'tests/Functional/Ucp',

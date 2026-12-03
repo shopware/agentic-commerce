@@ -170,7 +170,6 @@
             <file>src/Ucp/Profile/OfflinePaymentHandlerProfileContributor.php</file>
             <file>src/Ucp/Profile/ProfilePreviewBuilder.php</file>
             <file>src/Ucp/SalesChannel/SalesChannelContextResolver.php</file>
-            <file>src/Ucp/Test/StaticAgentProfileFetcher.php</file>
         </exclude>
     </source>
     <php>
