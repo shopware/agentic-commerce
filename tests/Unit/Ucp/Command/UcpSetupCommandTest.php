@@ -19,8 +19,7 @@ use Shopware\Core\System\SalesChannel\SalesChannelCollection;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Swag\AgenticCommerce\System\SalesChannel\SalesChannelTypeClassification;
 use Swag\AgenticCommerce\Tests\Unit\System\SalesChannel\Fixtures\StaticSalesChannelTypeResolver;
-use Swag\AgenticCommerce\Tests\Unit\UcpSigningKeyServiceTestSigningKeyManager;
-use Swag\AgenticCommerce\Tests\Unit\UcpSigningKeyServiceTestTenantRepository;
+use Swag\AgenticCommerce\Tests\Unit\Ucp\Admin\SigningKey\InMemorySigningKeyRepository;
 use Swag\AgenticCommerce\Ucp\Admin\SigningKey\UcpSigningKeyService;
 use Swag\AgenticCommerce\Ucp\Command\SalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\Command\UcpSetupCommand;
@@ -33,6 +32,7 @@ use Swag\AgenticCommerce\Ucp\Profile\UcpProfileLocator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Ucp\Sdk\Security\DefaultSigningKeyManager;
 
 /**
  * @internal
@@ -51,7 +51,7 @@ class UcpSetupCommandTest extends TestCase
             ->willReturnCallback(static function (string $salesChannelId, UcpConfig $config) use (&$saved): void {
                 $saved = $config;
             });
-        $keys = new UcpSigningKeyServiceTestTenantRepository();
+        $keys = new InMemorySigningKeyRepository();
 
         $tester = new CommandTester($this->command($configRepository, $keys));
         $status = $tester->execute(['--sales-channel' => 'Storefront', '--dev' => true], ['interactive' => false]);
@@ -66,7 +66,7 @@ class UcpSetupCommandTest extends TestCase
         static::assertSame(['localhost', 'shop.localhost'], $saved->platformAllowlist);
         static::assertSame(['localhost', 'shop.localhost'], $saved->agentAllowlist);
         static::assertSame(['localhost', 'shop.localhost'], $saved->remoteProfileAllowlist);
-        static::assertCount(1, $keys->allManagedForTenant(self::CHANNEL_ID), 'A signing key is generated when the channel has none.');
+        static::assertCount(1, $keys->all(self::CHANNEL_ID), 'A signing key is generated when the channel has none.');
         static::assertStringContainsString('Signing key generated', $display);
         static::assertStringContainsString('http://shop.localhost:8088/.well-known/ucp', $display);
         static::assertStringContainsString('SWAG_AGENTIC_COMMERCE_UCP_PROFILE_FETCHING_DEVELOPMENT_MODE=1', $display);
@@ -83,7 +83,7 @@ class UcpSetupCommandTest extends TestCase
                 $saved = $config;
             });
 
-        $tester = new CommandTester($this->command($configRepository, new UcpSigningKeyServiceTestTenantRepository()));
+        $tester = new CommandTester($this->command($configRepository, new InMemorySigningKeyRepository()));
         $tester->execute([
             '--sales-channel' => 'Storefront',
             '--agent-host' => ['Agent.Example.com'],
@@ -109,7 +109,7 @@ class UcpSetupCommandTest extends TestCase
                 $saved = $config;
             });
 
-        $tester = new CommandTester($this->command($configRepository, new UcpSigningKeyServiceTestTenantRepository()));
+        $tester = new CommandTester($this->command($configRepository, new InMemorySigningKeyRepository()));
         $tester->execute(['--sales-channel' => 'Storefront'], ['interactive' => false]);
 
         static::assertInstanceOf(UcpConfig::class, $saved);
@@ -127,7 +127,7 @@ class UcpSetupCommandTest extends TestCase
                 $saved = $config;
             });
 
-        $tester = new CommandTester($this->command($configRepository, new UcpSigningKeyServiceTestTenantRepository()));
+        $tester = new CommandTester($this->command($configRepository, new InMemorySigningKeyRepository()));
         $tester->execute(['--sales-channel' => 'Storefront', '--agent-host' => ['agent.example.com']], ['interactive' => false]);
 
         static::assertInstanceOf(UcpConfig::class, $saved);
@@ -155,7 +155,7 @@ class UcpSetupCommandTest extends TestCase
                 $saved = $config;
             });
 
-        $tester = new CommandTester($this->command($configRepository, new UcpSigningKeyServiceTestTenantRepository()));
+        $tester = new CommandTester($this->command($configRepository, new InMemorySigningKeyRepository()));
         $tester->execute(['--sales-channel' => 'Storefront'], ['interactive' => false]);
 
         static::assertInstanceOf(UcpConfig::class, $saved);
@@ -172,13 +172,13 @@ class UcpSetupCommandTest extends TestCase
         $configRepository = $this->createMock(UcpConfigRepositoryInterface::class);
         $configRepository->method('find')->willReturn(null);
         $configRepository->expects(static::never())->method('save');
-        $keys = new UcpSigningKeyServiceTestTenantRepository();
+        $keys = new InMemorySigningKeyRepository();
 
         $tester = new CommandTester($this->command($configRepository, $keys));
         $status = $tester->execute(['--sales-channel' => 'Storefront', '--dev' => true, '--dry-run' => true], ['interactive' => false]);
 
         static::assertSame(Command::SUCCESS, $status);
-        static::assertSame([], $keys->allManagedForTenant(self::CHANNEL_ID));
+        static::assertSame([], $keys->all(self::CHANNEL_ID));
         static::assertStringContainsString('"signaturePolicy": "log"', $tester->getDisplay());
         static::assertStringContainsString('Dry run', $tester->getDisplay());
     }
@@ -188,14 +188,14 @@ class UcpSetupCommandTest extends TestCase
         $configRepository = $this->createMock(UcpConfigRepositoryInterface::class);
         $configRepository->expects(static::never())->method('save');
 
-        $tester = new CommandTester($this->command($configRepository, new UcpSigningKeyServiceTestTenantRepository()));
+        $tester = new CommandTester($this->command($configRepository, new InMemorySigningKeyRepository()));
         $status = $tester->execute(['--sales-channel' => 'Storefront', '--capabilities' => 'catalog,teleport'], ['interactive' => false]);
 
         static::assertSame(Command::INVALID, $status);
         static::assertStringContainsString('Unknown capability key(s) teleport', $tester->getDisplay());
     }
 
-    private function command(UcpConfigRepositoryInterface $configRepository, UcpSigningKeyServiceTestTenantRepository $keys): UcpSetupCommand
+    private function command(UcpConfigRepositoryInterface $configRepository, InMemorySigningKeyRepository $keys): UcpSetupCommand
     {
         $configService = new UcpConfigService($configRepository, $this->createMock(LegacyConfigStoreInterface::class));
         $viewProvider = new SalesChannelViewProvider(
@@ -207,7 +207,7 @@ class UcpSetupCommandTest extends TestCase
             new SalesChannelResolver($viewProvider),
             $viewProvider,
             $configService,
-            new UcpSigningKeyService($keys, new UcpSigningKeyServiceTestSigningKeyManager()),
+            new UcpSigningKeyService($keys, new DefaultSigningKeyManager()),
             new UcpConfigValidator(),
             new UcpProfileLocator(),
         );
