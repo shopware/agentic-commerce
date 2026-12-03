@@ -44,7 +44,6 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCompleteTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpDiscountApplyTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\AdvertisedPaymentHandlerNegotiator;
 use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
@@ -151,7 +150,6 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
 
     // Store API MCP tools.
 
-    $services->set(UcpDiscountApplyTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCheckoutCreateTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCheckoutGetTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCheckoutUpdateTool::class)->tag('shopware.store_api_mcp.tool');

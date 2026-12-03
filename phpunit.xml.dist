@@ -141,7 +141,6 @@
             <file>src/Ucp/Mcp/Tool/UcpCheckoutCreateTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutGetTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutUpdateTool.php</file>
-            <file>src/Ucp/Mcp/Tool/UcpDiscountApplyTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpOrderGetTool.php</file>
             <file>src/Ucp/Negotiation/AdvertisedPaymentHandlerNegotiator.php</file>
             <file>src/Ucp/Negotiation/VersionNegotiationCounter.php</file>

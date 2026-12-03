@@ -42,7 +42,6 @@ final class UcpMcpToolDryRunContractTest extends TestCase
             'UcpCheckoutUpdateTool',
             'UcpCheckoutCompleteTool',
             'UcpCheckoutCancelTool',
-            'UcpDiscountApplyTool',
         ] as $tool) {
             yield $tool => [$tool];
         }

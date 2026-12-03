@@ -16,7 +16,6 @@ anything else that mutates is never called and gets graded on tool name alone.
 | `create_checkout`   | transaction, rolled back         |
 | `update_checkout`   | transaction, rolled back         |
 | `cancel_checkout`   | transaction, rolled back         |
-| `apply_discount`    | transaction, rolled back         |
 | `complete_checkout` | **read-only preview**, see below |
 
 Read-only already, so no `dryRun`: `cart-get`, `catalog-lookup`, `catalog-search`, `checkout-get`,

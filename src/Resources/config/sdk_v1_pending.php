@@ -78,7 +78,6 @@ return [
         'src/Ucp/Mcp/Tool/UcpCheckoutCreateTool.php',
         'src/Ucp/Mcp/Tool/UcpCheckoutGetTool.php',
         'src/Ucp/Mcp/Tool/UcpCheckoutUpdateTool.php',
-        'src/Ucp/Mcp/Tool/UcpDiscountApplyTool.php',
         'src/Ucp/Mcp/Tool/UcpOrderGetTool.php',
         'src/Ucp/Negotiation/AdvertisedPaymentHandlerNegotiator.php',
         'src/Ucp/Negotiation/VersionNegotiationCounter.php',
