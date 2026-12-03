@@ -167,6 +167,7 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpDiscountApplyTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\AdvertisedPaymentHandlerNegotiator;
 use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
+use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
@@ -300,6 +301,9 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(SalesChannelBaseUrlResolver::class)
         ->arg('$domainRepository', service('sales_channel_domain.repository'));
+
+    $services->set(WebhookOrderLoader::class)
+        ->arg('$orderRepository', service('order.repository'));
 
     $services->set(FallbackAgenticFileRenderer::class)
         ->arg('$salesChannelRepository', service('sales_channel.repository'));

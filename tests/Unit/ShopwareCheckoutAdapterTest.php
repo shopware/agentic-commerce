@@ -105,12 +105,12 @@ use Ucp\Sdk\Model\Common\LineItem as UcpLineItem;
 use Ucp\Sdk\Model\Common\Link;
 use Ucp\Sdk\Model\Config\RuntimeConfiguration;
 use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
 
 /** @internal */
 #[CoversClass(ShopwareCheckoutAdapter::class)]
 final class ShopwareCheckoutAdapterTest extends TestCase
 {
+    use BuildsOrderWebhookEmitter;
     use BuildsPlacedOrderPaymentMethodGate;
 
     private const SALES_CHANNEL_ID = '22222222222222222222222222222222';
@@ -441,7 +441,7 @@ final class ShopwareCheckoutAdapterTest extends TestCase
                 new LockFactory(new InMemoryStore()),
                 $continueUrlBuilder,
                 $this->uninitialized(CheckoutWebhookUrlGuard::class),
-                $this->createMock(OrderWebhookPublisherInterface::class),
+                $this->orderWebhookEmitter($this->ucpConfigService()),
                 new OrderPermalinkBuilder(),
                 new CompletionPaymentProcessor($this->passThroughApplier(), $this->createMock(OrderPaymentGatewayInterface::class), new RecordingCartLoadRoute($this->cart()), $this->createMock(AbstractContextSwitchRoute::class), $this->placedOrderGate()),
                 $this->legalLinkBuilder(),
@@ -1448,6 +1448,20 @@ final class ShopwareCheckoutAdapterTest extends TestCase
         }
     }
 
+    #[Test]
+    public function testUpdatingAnOrderTheBuyerIsStillPayingIsRefusedWithThatReason(): void
+    {
+        $adapter = $this->placedOrderAdapter(
+            ['status' => 'complete_in_progress', CompletionPaymentResult::SESSION_BUYER_PAYS_KEY => true],
+            $this->orderWithTransaction(OrderTransactionStates::STATE_OPEN),
+            $this->createMock(OrderPaymentGatewayInterface::class),
+        );
+
+        $this->expectExceptionObject(new ValidationException('The buyer is still paying the order. The checkout can be updated once that payment fails.'));
+
+        $adapter->updateCheckout($this->placedOrderUpdate(), $this->completionRequestContext());
+    }
+
     /**
      * @return iterable<string, array{string|null}>
      */
@@ -1565,7 +1579,7 @@ final class ShopwareCheckoutAdapterTest extends TestCase
             new LockFactory(new InMemoryStore()),
             $continueUrlBuilder,
             $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
+            $this->orderWebhookEmitter($this->ucpConfigService()),
             new OrderPermalinkBuilder(),
             new CompletionPaymentProcessor($this->passThroughApplier(), $paymentGateway, new RecordingCartLoadRoute($this->cart()), $this->createMock(AbstractContextSwitchRoute::class), $this->placedOrderGate()),
             $this->legalLinkBuilder(),
@@ -1649,7 +1663,7 @@ final class ShopwareCheckoutAdapterTest extends TestCase
             new LockFactory(new InMemoryStore()),
             $this->continueUrlBuilder(self::CONTINUE_URL_TEMPLATE),
             $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
+            $this->orderWebhookEmitter($this->ucpConfigService()),
             new OrderPermalinkBuilder(),
             new CompletionPaymentProcessor($applier, $this->createMock(OrderPaymentGatewayInterface::class), new RecordingCartLoadRoute($this->cart()), $this->createMock(AbstractContextSwitchRoute::class), $this->placedOrderGate()),
             $this->legalLinkBuilder(),

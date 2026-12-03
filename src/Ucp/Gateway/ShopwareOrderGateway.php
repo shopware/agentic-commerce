@@ -136,15 +136,7 @@ final class ShopwareOrderGateway implements OrderGatewayInterface
 
     private function orderCriteria(string $orderId): Criteria
     {
-        $criteria = new Criteria([$orderId]);
-        $criteria->addAssociation('orderCustomer');
-        $criteria->addAssociation('currency');
-        $criteria->addAssociation('billingAddress');
-        $criteria->addAssociation('lineItems.cover');
-        $criteria->addAssociation('stateMachineState');
-        $criteria->addAssociation('transactions.stateMachineState');
-
-        return $criteria;
+        return (new Criteria([$orderId]))->addAssociations(ShopwareDataMapper::ORDER_ASSOCIATIONS);
     }
 
     /**

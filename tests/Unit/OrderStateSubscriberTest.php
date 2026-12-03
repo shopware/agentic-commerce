@@ -7,11 +7,19 @@ namespace Swag\AgenticCommerce\Tests\Unit;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Checkout\Order\Event\OrderStateMachineStateChangeEvent;
+use Shopware\Core\Checkout\Order\OrderCollection;
 use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Checkout\Order\OrderStates;
 use Shopware\Core\Framework\Context;
+use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
+use Shopware\Core\System\SalesChannel\SalesChannelCollection;
+use Swag\AgenticCommerce\Tests\Unit\System\SalesChannel\Fixtures\StaticSalesChannelTypeResolver;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
+use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
 use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
@@ -19,6 +27,9 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
 use Swag\AgenticCommerce\Ucp\Order\OrderStateSubscriber;
+use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
+use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Ucp\Sdk\Model\Order\OrderView;
 use Ucp\Sdk\Model\RequestContext;
 use Ucp\Sdk\Model\Webhook\OrderWebhookPayload;
@@ -29,20 +40,83 @@ use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
 #[CoversClass(OrderStateSubscriber::class)]
 final class OrderStateSubscriberTest extends TestCase
 {
+    use BuildsOrderWebhookEmitter;
+
     private const ORDER_ID = '99999999999999999999999999999999';
     private const SALES_CHANNEL_ID = '22222222222222222222222222222222';
     private const CHECKOUT_ID = 'checkout-id';
     private const DEEP_LINK_CODE = 'sQ3-deep-link-code_9';
 
     #[Test]
-    public function testSubscribesToAllOrderStates(): void
+    public function testSubscribesToEveryOrderAndPaymentState(): void
     {
         self::assertSame([
             'state_enter.order.state.open' => 'onOrderStateChanged',
             'state_enter.order.state.in_progress' => 'onOrderStateChanged',
             'state_enter.order.state.completed' => 'onOrderStateChanged',
             'state_enter.order.state.cancelled' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.open' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.in_progress' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.unconfirmed' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.reminded' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.authorized' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.paid' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.paid_partially' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.refunded' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.refunded_partially' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.cancelled' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.chargeback' => 'onOrderStateChanged',
+            'state_enter.order_transaction.state.failed' => 'onOrderStateChanged',
         ], OrderStateSubscriber::getSubscribedEvents());
+    }
+
+    #[Test]
+    public function testPaymentStateChangePublishesUpdatedUcpOrder(): void
+    {
+        $order = new OrderEntity();
+        $order->setId(self::ORDER_ID);
+        $order->setSalesChannelId(self::SALES_CHANNEL_ID);
+        $order->setDeepLinkCode(self::DEEP_LINK_CODE);
+
+        $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
+        $completionStore->method('completedCheckoutId')->willReturn(self::CHECKOUT_ID);
+
+        $mapper = $this->createMock(ShopwareDataMapperInterface::class);
+        $mapper->method('toOrderView')->willReturn(new OrderView(self::ORDER_ID, 'EUR', [], []));
+
+        $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
+        $publisher->expects(static::once())
+            ->method('publish')
+            ->with(
+                'https://agent.example/webhook',
+                static::callback(static fn (OrderWebhookPayload $payload): bool => 'order.updated' === $payload->event),
+                static::anything(),
+            )
+            ->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
+
+        $configService = $this->configService(new UcpConfig(
+            profileDomain: 'https://shop.example',
+            webhookUrlOverride: 'https://agent.example/webhook',
+            agentAllowlist: ['agent.example'],
+        ));
+        $subscriber = new OrderStateSubscriber(
+            $completionStore,
+            new OrderWebhookEmitter(
+                $configService,
+                $this->guard(),
+                $this->salesChannelViewProvider(),
+                $this->orderLoader(),
+                new OrderPermalinkBuilder(),
+                $mapper,
+                $this->messageBusSendingAtOnce($configService, $publisher),
+            ),
+        );
+
+        $subscriber->onOrderStateChanged(new OrderStateMachineStateChangeEvent(
+            'state_enter.'.OrderTransactionStates::STATE_MACHINE.'.'.OrderTransactionStates::STATE_PAID,
+            $order,
+            Context::createDefaultContext(),
+        ));
     }
 
     #[Test]
@@ -83,15 +157,22 @@ final class OrderStateSubscriberTest extends TestCase
             )
             ->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
 
+        $configService = $this->configService(new UcpConfig(
+            profileDomain: 'https://shop.example',
+            webhookUrlOverride: 'https://agent.example/webhook',
+            agentAllowlist: ['agent.example'],
+        ));
         $subscriber = new OrderStateSubscriber(
             $completionStore,
-            $permalinkBuilder,
-            $this->configService(new UcpConfig(
-                profileDomain: 'https://shop.example',
-                webhookUrlOverride: 'https://agent.example/webhook',
-            )),
-            $mapper,
-            $publisher,
+            new OrderWebhookEmitter(
+                $configService,
+                $this->guard(),
+                $this->salesChannelViewProvider(),
+                $this->orderLoader(),
+                $permalinkBuilder,
+                $mapper,
+                $this->messageBusSendingAtOnce($configService, $publisher),
+            ),
         );
 
         $subscriber->onOrderStateChanged(new OrderStateMachineStateChangeEvent(
@@ -112,18 +193,64 @@ final class OrderStateSubscriberTest extends TestCase
         $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
         $publisher->expects(static::never())->method('publish');
 
+        $configService = $this->configService(new UcpConfig());
         $subscriber = new OrderStateSubscriber(
             $completionStore,
-            new OrderPermalinkBuilder(),
-            $this->configService(new UcpConfig()),
-            $this->createMock(ShopwareDataMapperInterface::class),
-            $publisher,
+            new OrderWebhookEmitter(
+                $configService,
+                $this->guard(),
+                $this->salesChannelViewProvider(),
+                $this->orderLoader(),
+                new OrderPermalinkBuilder(),
+                $this->createMock(ShopwareDataMapperInterface::class),
+                $this->messageBusSendingAtOnce($configService, $publisher),
+            ),
         );
 
         $subscriber->onOrderStateChanged(new OrderStateMachineStateChangeEvent(
             'state_enter.'.OrderStates::STATE_MACHINE.'.'.OrderStates::STATE_CANCELLED,
             $order,
             Context::createDefaultContext(),
+        ));
+    }
+
+    /** A sales channel with no domain: the webhook then uses the profile domain from the config. */
+    private function salesChannelViewProvider(): SalesChannelViewProvider
+    {
+        $repository = $this->createMock(EntityRepository::class);
+        $repository->method('search')->willReturn(new EntitySearchResult(
+            'sales_channel',
+            0,
+            new SalesChannelCollection(),
+            null,
+            new Criteria(),
+            Context::createDefaultContext(),
+        ));
+
+        return new SalesChannelViewProvider($repository, new StaticSalesChannelTypeResolver());
+    }
+
+    /** An order that cannot be read back: the webhook then maps the order the event carried. */
+    private function orderLoader(): WebhookOrderLoader
+    {
+        $repository = $this->createMock(EntityRepository::class);
+        $repository->method('search')->willReturn(new EntitySearchResult(
+            'order',
+            0,
+            new OrderCollection(),
+            null,
+            new Criteria(),
+            Context::createDefaultContext(),
+        ));
+
+        return new WebhookOrderLoader($repository);
+    }
+
+    private function guard(): CheckoutWebhookUrlGuard
+    {
+        return new CheckoutWebhookUrlGuard(new SalesChannelViewProvider(
+            $this->createMock(EntityRepository::class),
+            new StaticSalesChannelTypeResolver(),
         ));
     }
 
