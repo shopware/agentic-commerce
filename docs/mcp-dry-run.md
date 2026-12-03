@@ -16,7 +16,6 @@ anything else that mutates is never called and gets graded on tool name alone.
 | `create_checkout`   | transaction, rolled back         |
 | `update_checkout`   | transaction, rolled back         |
 | `cancel_checkout`   | transaction, rolled back         |
-| `apply_discount`    | transaction, rolled back         |
 | `complete_checkout` | **read-only preview**, see below |
 
 Read-only already, so no `dryRun`: `cart-get`, `catalog-lookup`, `catalog-search`, `checkout-get`,
@@ -138,20 +137,21 @@ cover
 
 ## Idempotency
 
-A dry run deliberately runs **before** `IdempotencyService::claim()`. Claiming on a preview would
-mean the following real call replayed the rolled-back preview response instead of committing.
-Validation that a commit would perform still applies — a dry run with `idempotencyRequired` and no
-`Idempotency-Key` header fails exactly as a commit would.
+The catalog and cart tools hand their `tools/call` to the SDK v1 kernel, and a dry run is the same
+kernel call inside the rolled-back transaction. The SDK keeps its idempotency records on a
+connection of its own, so the rollback does not undo them: a dry run spends its
+`meta["idempotency-key"]` like any other call. `dryRun` is one of the call's arguments and the SDK
+fingerprints the arguments, so a commit sent with the dry run's key is a different call and is
+refused with `idempotency_conflict`. Give the commit its own key. Retrying a dry run with its key
+replays the stored preview.
 
-That holds for `checkout-complete` too, which is why its read-only preview is handed to
-`executeMutating()` instead of being run ahead of it. Both dry-run shapes sit behind the same check
-in the same method, so a tool cannot skip it by previewing differently — a bypass this tool did have
-once, on the one tool that can take money. Anything added later with its own preview shape belongs
-in that `$preview` callback for the same reason.
+Validation a commit performs still applies, the idempotency key included: the kernel runs the same
+stages for both.
 
-The idempotency record stores the operation result, never the rendered tool result. A replay is
-wrapped as `McpToolResult::success($stored, ['dryRun' => false])` like the first call, so records
-written before the switch to `McpToolResult` replay unchanged.
+The checkout and order tools still run on SDK 0.0.x until they are ported (see
+`src/Resources/config/sdk_v1_pending.php`). There a dry run runs **before**
+`IdempotencyService::claim()`, and `checkout-complete` hands its read-only preview to
+`executeMutating()` so the same check applies to it.
 
 ## Not in this repository
 

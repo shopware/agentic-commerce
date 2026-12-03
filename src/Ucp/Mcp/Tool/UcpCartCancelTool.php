@@ -5,42 +5,36 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Mcp\Tool;
 
 use Mcp\Capability\Attribute\McpTool;
+use Mcp\Capability\Attribute\Schema;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Mcp\Attribute\McpToolGroup;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Symfony\Operation\ShoppingOperationExecutor;
-use Ucp\Sdk\Symfony\Operation\ShoppingOperationRequest;
 
-/** @internal */
-#[McpTool(name: 'cancel_cart', title: 'UCP Cart Cancel', description: 'Cancel a cart through the shared UCP cart capability. Always use dryRun=true (the default) to validate the request without persisting it, then set dryRun=false to commit.')]
+/**
+ * The parameters advertise the UCP MCP binding's arguments; the SDK kernel reads the call from the
+ * signed request (see UcpMcpToolContext).
+ *
+ * @internal
+ */
+#[McpTool(name: self::NAME, title: 'UCP Cart Cancel', description: 'Cancel a cart through the shared UCP cart capability. Always use dryRun=true (the default) to validate the request without persisting it, then set dryRun=false to commit; the commit is a different call, so give it its own idempotency key.')]
 #[McpToolGroup(UcpMcpToolset::NAME)]
 #[Package('checkout')]
 final class UcpCartCancelTool
 {
+    public const NAME = 'cancel_cart';
+
     public function __construct(
-        private readonly ShoppingOperationExecutor $operationExecutor,
         private readonly UcpMcpToolContext $toolContext,
     ) {
     }
 
-    public function __invoke(string $id, bool $dryRun = true): McpToolResult|string
+    /**
+     * @param array<string, mixed> $meta
+     */
+    #[Schema(properties: ['meta' => UcpMcpToolset::META_SCHEMA])]
+    public function __invoke(array $meta, string $id, bool $dryRun = true): McpToolResult|string
     {
-        try {
-            return $this->toolContext->executeMutating(
-                'cart.cancel',
-                ['id' => $id],
-                fn (RequestContext $context) => $this->operationExecutor->execute(new ShoppingOperationRequest(
-                    'cart.cancel',
-                    [],
-                    $context,
-                    $id,
-                )),
-                $dryRun,
-            );
-        } catch (\Throwable $exception) {
-            return $this->toolContext->failure($exception);
-        }
+        return $this->toolContext->call(self::NAME, $dryRun);
     }
 }

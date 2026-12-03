@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Swag\AgenticCommerce\Tests\Unit;
 
+use Composer\InstalledVersions;
+use Mcp\Capability\Attribute\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
-use Ucp\Sdk\Service\ProtocolValidatorInterface;
+use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
+use Swag\AgenticCommerce\Ucp\UcpProtocol;
 
 /**
  * Pins which UCP MCP tools declare `dryRun`.
@@ -39,7 +42,6 @@ final class UcpMcpToolDryRunContractTest extends TestCase
             'UcpCheckoutUpdateTool',
             'UcpCheckoutCompleteTool',
             'UcpCheckoutCancelTool',
-            'UcpDiscountApplyTool',
         ] as $tool) {
             yield $tool => [$tool];
         }
@@ -86,44 +88,58 @@ final class UcpMcpToolDryRunContractTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{string}>
+     * Tools on the SDK v1 kernel. Their arguments are the UCP MCP binding's, which is what the kernel
+     * reads from the request; the checkout and order tools still take the 0.0.x `payload` argument.
+     *
+     * @return iterable<string, array{string, string}>
      */
-    public static function payloadCarryingToolProvider(): iterable
+    public static function bindingToolProvider(): iterable
     {
-        foreach ([
-            'UcpCartCreateTool',
-            'UcpCartUpdateTool',
-            'UcpCheckoutCreateTool',
-            'UcpCheckoutUpdateTool',
-            // checkout.complete requires a `payment` object per UCP, so this tool
-            // needs somewhere to put it. Without a payload parameter every commit
-            // failed with `$.payment is required` and no order could be placed.
-            'UcpCheckoutCompleteTool',
-        ] as $tool) {
-            yield $tool => [$tool];
-        }
+        yield 'search_catalog' => ['UcpCatalogSearchTool', 'search_catalog'];
+        yield 'lookup_catalog' => ['UcpCatalogLookupTool', 'lookup_catalog'];
+        yield 'create_cart' => ['UcpCartCreateTool', 'create_cart'];
+        yield 'get_cart' => ['UcpCartGetTool', 'get_cart'];
+        yield 'update_cart' => ['UcpCartUpdateTool', 'update_cart'];
+        yield 'cancel_cart' => ['UcpCartCancelTool', 'cancel_cart'];
     }
 
-    #[DataProvider('payloadCarryingToolProvider')]
+    /**
+     * The pinned `mcp.openrpc.json` is the specification's own parameter list, so the signature is
+     * compared with that file rather than with a copy kept here. `dryRun` is the plugin's addition.
+     */
+    #[DataProvider('bindingToolProvider')]
     #[Test]
-    public function testToolsWithARequestBodyAcceptAnObjectPayload(string $tool): void
+    public function testToolsTakeTheArgumentsTheUcpMcpBindingNames(string $tool, string $method): void
     {
-        $parameter = $this->parameters($tool)['payload'] ?? null;
+        $names = array_values(array_diff(array_keys($this->parameters($tool)), ['dryRun']));
 
-        self::assertNotNull($parameter, \sprintf('%s sends a UCP request body and must expose it as a payload parameter.', $tool));
+        self::assertSame($this->bindingParameters($method), $names);
+    }
 
-        $type = $parameter->getType();
-        self::assertInstanceOf(\ReflectionNamedType::class, $type);
-        self::assertSame('array', $type->getName());
-        self::assertTrue($parameter->isDefaultValueAvailable(), 'payload must be optional.');
-        self::assertSame([], $parameter->getDefaultValue());
-
+    /**
+     * An `array` parameter is a JSON array to the schema generator unless the `Schema` attribute
+     * says otherwise; the binding's `meta` and resource bodies are objects.
+     */
+    #[DataProvider('bindingToolProvider')]
+    #[Test]
+    public function testObjectArgumentsAreAdvertisedAsObjects(string $tool): void
+    {
         $method = new \ReflectionMethod(self::TOOL_NAMESPACE.$tool, '__invoke');
-        $attributes = $method->getAttributes(\Mcp\Capability\Attribute\Schema::class);
+        $attributes = $method->getAttributes(Schema::class);
         self::assertCount(1, $attributes);
-        $schema = $attributes[0]->getArguments()['properties']['payload'];
-        self::assertSame('object', $schema['type']);
-        self::assertInstanceOf(\stdClass::class, $schema['default']);
+        $properties = $attributes[0]->getArguments()['properties'];
+
+        foreach ($method->getParameters() as $parameter) {
+            $type = $parameter->getType();
+            self::assertInstanceOf(\ReflectionNamedType::class, $type);
+
+            if ('array' === $type->getName()) {
+                self::assertFalse($parameter->isOptional(), \sprintf('%s: the binding requires "%s".', $tool, $parameter->getName()));
+                self::assertSame('object', $properties[$parameter->getName()]['type'] ?? null, \sprintf('%s: "%s" must be advertised as an object.', $tool, $parameter->getName()));
+            }
+        }
+
+        self::assertSame(UcpMcpToolset::META_SCHEMA, $properties['meta']);
     }
 
     #[DataProvider('readOnlyToolProvider')]
@@ -176,34 +192,6 @@ final class UcpMcpToolDryRunContractTest extends TestCase
     }
 
     /**
-     * Every other mutating tool previews by running the operation in a rolled-back transaction,
-     * so its payload meets the same validation a commit would. `complete_checkout` cannot --
-     * completion POSTs an `order.created` webhook and a rollback does not recall an HTTP request
-     * -- so it previews through the read-only `checkout.get` path, which never looks at the
-     * payload. It therefore has to validate the request itself, or an invalid payment object
-     * previews clean and fails on commit, which is what dryRun exists to prevent.
-     *
-     * This pins the dependency, not the call: `ShoppingOperationExecutor` is final, so the tool
-     * cannot be built with a mock and `preview()` cannot be reached from a unit test.
-     */
-    #[Test]
-    public function testTheCompletionToolValidatesItsOwnRequestBecauseItsPreviewCannot(): void
-    {
-        $constructor = (new \ReflectionClass(self::TOOL_NAMESPACE.'UcpCheckoutCompleteTool'))->getConstructor();
-        self::assertNotNull($constructor);
-
-        $types = [];
-        foreach ($constructor->getParameters() as $parameter) {
-            $type = $parameter->getType();
-            if ($type instanceof \ReflectionNamedType) {
-                $types[] = $type->getName();
-            }
-        }
-
-        self::assertContains(ProtocolValidatorInterface::class, $types);
-    }
-
-    /**
      * @return array<string, \ReflectionParameter>
      */
     private function parameters(string $tool): array
@@ -214,5 +202,25 @@ final class UcpMcpToolDryRunContractTest extends TestCase
         }
 
         return $parameters;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function bindingParameters(string $method): array
+    {
+        $core = InstalledVersions::getInstallPath('ucp-php-sdk/core');
+        self::assertIsString($core);
+        $document = json_decode((string) file_get_contents($core.'/resources/schema/pinned/'.UcpProtocol::VERSION.'/services/shopping/mcp.openrpc.json'), true, 512, \JSON_THROW_ON_ERROR);
+        self::assertIsArray($document);
+        self::assertIsArray($document['methods'] ?? null);
+
+        foreach ($document['methods'] as $definition) {
+            if (\is_array($definition) && $method === ($definition['name'] ?? null) && \is_array($definition['params'] ?? null)) {
+                return array_values(array_map(static fn (array $parameter): string => $parameter['name'], $definition['params']));
+            }
+        }
+
+        self::fail(\sprintf('The %s OpenRPC document defines no "%s".', UcpProtocol::VERSION, $method));
     }
 }

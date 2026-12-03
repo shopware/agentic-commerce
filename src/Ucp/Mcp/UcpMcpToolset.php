@@ -20,6 +20,23 @@ final class UcpMcpToolset
     /** A literal, because core's `McpToolsetRegistry::QUERY_PARAMETER` is missing before 6.7.16.0. */
     public const QUERY_PARAMETER = 'toolsets';
 
+    /**
+     * The `meta` argument every UCP tool takes, as the UCP MCP binding (`mcp.openrpc.json`) defines it.
+     */
+    public const META_SCHEMA = [
+        'type' => 'object',
+        'description' => 'UCP request metadata. "ucp-agent.profile" is the URL of the platform profile; "idempotency-key" makes a write safe to retry.',
+        'required' => ['ucp-agent'],
+        'properties' => [
+            'ucp-agent' => [
+                'type' => 'object',
+                'required' => ['profile'],
+                'properties' => ['profile' => ['type' => 'string', 'format' => 'uri']],
+            ],
+            'idempotency-key' => ['type' => 'string', 'format' => 'uuid'],
+        ],
+    ];
+
     private const ALL_TOOLSETS_CONSTANT = 'Shopware\\Core\\Framework\\Mcp\\McpToolsetRegistry::ALL_TOOLSETS';
 
     /** Literals, so this file still loads on lines without the classes. */

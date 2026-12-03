@@ -28,18 +28,6 @@ use Swag\AgenticCommerce\Ucp\UcpProtocol;
 #[CoversNothing]
 final class UcpMcpToolNamesTest extends TestCase
 {
-    /**
-     * Tools this plugin offers beyond the specification's method list, with the reason. An
-     * entry here is a claim that the release under test defines no method for it.
-     *
-     * @var array<string, string>
-     */
-    private const NOT_IN_SPEC = [
-        // The OpenRPC document folds discount codes into update_cart's `discounts`; this tool
-        // exists so an agent can apply a code without resending every line item.
-        'apply_discount' => 'discount application is a cart.update concern in the OpenRPC document',
-    ];
-
     private const DISCOVERY_GROUP_ATTRIBUTE = 'Shopware\Core\Framework\Mcp\Attribute\McpToolGroup';
 
     public function testEveryToolIsNamedAsTheSpecificationNamesIt(): void
@@ -49,12 +37,6 @@ final class UcpMcpToolNamesTest extends TestCase
 
         foreach ($this->toolClasses() as $class) {
             $name = $this->toolName($class);
-
-            if (isset(self::NOT_IN_SPEC[$name])) {
-                self::assertNotContains($name, $specMethods, \sprintf('%s is excused as not in the spec, but the spec defines it -- drop the excuse.', $name));
-
-                continue;
-            }
 
             self::assertContains($name, $specMethods, \sprintf('%s is named "%s", which the %s OpenRPC document does not define.', $class, $name, UcpProtocol::VERSION));
         }

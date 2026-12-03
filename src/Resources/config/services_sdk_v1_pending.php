@@ -37,19 +37,11 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderPaymentGateway;
 use Swag\AgenticCommerce\Ucp\Identity\ShopwareIdentityLinkingAdapter;
 use Swag\AgenticCommerce\Ucp\Identity\UcpOAuthScopeRegistry;
-use Swag\AgenticCommerce\Ucp\Mcp\Api\UcpMcpProxyController;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCancelTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCreateTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartGetTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartUpdateTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCancelTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCompleteTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpDiscountApplyTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\AdvertisedPaymentHandlerNegotiator;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
@@ -145,21 +137,10 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
 
     // Store API MCP tools.
 
-    $services->set(UcpCatalogSearchTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCatalogLookupTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCartCreateTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCartGetTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCartUpdateTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCartCancelTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpDiscountApplyTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCheckoutCreateTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCheckoutGetTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCheckoutUpdateTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCheckoutCompleteTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCheckoutCancelTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpOrderGetTool::class)->tag('shopware.store_api_mcp.tool');
-
-    $services->set(UcpMcpProxyController::class)
-        ->arg('$salesChannelRepository', service('sales_channel.repository'))
-        ->tag('controller.service_arguments');
 };

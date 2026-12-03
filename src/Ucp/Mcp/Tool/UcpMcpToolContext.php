@@ -8,28 +8,28 @@ use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
-use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
-use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
-use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
-use Ucp\Sdk\Exception\IdempotencyConflictException;
-use Ucp\Sdk\Exception\UcpException;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Common\UcpErrorDescriptor;
-use Ucp\Sdk\Model\IdempotencyRecord;
-use Ucp\Sdk\Model\Protocol\UcpOperationResponse;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\IdempotencyServiceInterface;
+use Ucp\Sdk\Domain\Http\HttpResponse;
+use Ucp\Sdk\Domain\Http\TransportRequest;
+use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Error\ProtocolErrorCatalog;
+use Ucp\Sdk\Error\ProtocolErrorCode;
+use Ucp\Sdk\Error\UcpProtocolException;
+use Ucp\Sdk\Kernel\Operation\McpTransportBinding;
+use Ucp\Sdk\Kernel\UcpKernel;
+use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 
 /**
- * @phpstan-type UcpMcpJsonScalar bool|float|int|string|null
- * @phpstan-type UcpMcpJsonLevel3 UcpMcpJsonScalar|array<array-key, UcpMcpJsonScalar>
- * @phpstan-type UcpMcpJsonLevel2 UcpMcpJsonScalar|array<array-key, UcpMcpJsonLevel3>
- * @phpstan-type UcpMcpJsonValue UcpMcpJsonScalar|array<array-key, UcpMcpJsonLevel2>
- * @phpstan-type UcpMcpNestedJsonObject array<string, UcpMcpJsonLevel2>
- * @phpstan-type UcpMcpJsonObject array<string, UcpMcpJsonValue>
- * @phpstan-type UcpMcpOperationResult UcpMcpJsonObject|UcpOperationResponse
+ * Runs the `tools/call` a UCP tool was invoked for through the SDK kernel, and renders the answer
+ * as a core MCP tool result.
+ *
+ * Core's MCP server owns the session -- `initialize`, `tools/list`, which tool a `tools/call`
+ * reaches -- and the SDK owns the operation. The kernel gets the HTTP request the client sent, not
+ * the tool's arguments: the request signature covers that body, so only the bytes the agent signed
+ * can be verified, and the kernel reads `meta`, `id` and the resource object from them exactly as
+ * the UCP MCP binding names them. The call therefore gets the same signature verification, agent
+ * profile, negotiation, idempotency, schema validation and error rendering as REST.
  *
  * @internal
  */
@@ -42,8 +42,8 @@ final class UcpMcpToolContext
      * @param bool|null $toolResults whether to return `McpToolResult`; null detects whether core has it
      */
     public function __construct(
-        private readonly SymfonyRequestContextFactory $requestContextFactory,
-        private readonly IdempotencyServiceInterface $idempotencyService,
+        private readonly UcpKernel $kernel,
+        private readonly SymfonyHttpBridge $httpBridge,
         private readonly RequestStack $requestStack,
         private readonly Connection $connection,
         private readonly LoggerInterface $logger,
@@ -52,339 +52,142 @@ final class UcpMcpToolContext
         $this->toolResults = $toolResults ?? UcpMcpToolset::coreSupportsToolResults();
     }
 
-    public function requestContext(): RequestContext
+    /**
+     * Runs the call that invoked `$tool`.
+     *
+     * A dry run runs the operation for real inside a database transaction that is always rolled
+     * back -- the mechanism of core's own admin write tools (`McpToolResponse::executeWithDryRun`)
+     * -- so the agent gets genuine validation and a genuine result shape. It only covers Shopware's
+     * database: see docs/mcp-dry-run.md. The SDK's storage is a connection of its own, so the
+     * idempotency key of a dry run is spent like any other; `dryRun` is part of the call, and a
+     * commit with the same key is a different call (`idempotency_conflict`).
+     *
+     * @param bool|null $dryRun whether to roll the call back; null for a read-only tool, which never mutates
+     */
+    public function call(string $tool, ?bool $dryRun = null): McpToolResult|string
     {
-        $mainRequest = $this->requestStack->getMainRequest();
-        if ($mainRequest instanceof Request) {
-            $context = $this->requestContextFactory->get($mainRequest);
-            if ($context instanceof RequestContext) {
-                return $context;
+        try {
+            $request = $this->requestStack->getMainRequest()
+                ?? throw new \LogicException(\sprintf('The UCP tool "%s" was invoked outside an HTTP request.', $tool));
+            $body = $request->getContent();
+            self::assertCallsTool($body, $tool);
+
+            $transportRequest = new TransportRequest(Transport::Mcp, $this->httpBridge->toSdkRequest($request));
+
+            if (true !== $dryRun) {
+                return $this->render($this->kernel->handle($transportRequest)->response, $dryRun);
             }
 
-            return $this->requestContextFactory->create($mainRequest);
-        }
+            $this->connection->beginTransaction();
 
-        $currentRequest = $this->requestStack->getCurrentRequest();
-        if ($currentRequest instanceof Request) {
-            return $this->requestContextFactory->create($currentRequest);
-        }
-
-        return $this->requestContextFactory->createFallback();
-    }
-
-    /**
-     * Single entry point for every mutating tool, dry run or not.
-     *
-     * A tool that cannot preview by rolling a transaction back passes $preview
-     * instead of branching before this method — see UcpCheckoutCompleteTool. Going
-     * through here is what keeps the validation below from being skipped on the
-     * exact path where skipping it matters most.
-     *
-     * @param UcpMcpJsonObject                                        $fingerprintInput
-     * @param callable(RequestContext): UcpMcpOperationResult         $execute
-     * @param (callable(RequestContext): (McpToolResult|string))|null $preview          renders a read-only preview for a tool whose effects a rollback does not undo
-     */
-    public function executeMutating(string $operation, array $fingerprintInput, callable $execute, bool $dryRun = false, ?callable $preview = null): McpToolResult|string
-    {
-        $context = $this->requestContext();
-
-        // Validation applies to a dry run as well — the point of a preview is to
-        // fail on the same input a commit would fail on.
-        if (true === $context->runtimeConfiguration?->idempotencyRequired && null === $context->idempotencyKey) {
-            throw new ValidationException('Idempotency key is required for mutating UCP requests.', ['$.headers.idempotency-key is required']);
-        }
-
-        if ($dryRun) {
-            // Deliberately before claim(): a preview must not consume the
-            // idempotency key, or the following real call would replay the
-            // rolled-back preview instead of committing.
-            return null !== $preview
-                ? $preview($context)
-                : $this->previewMutation($execute, $context);
-        }
-
-        if (null === $context->idempotencyKey) {
-            return $this->success($execute($context), false);
-        }
-
-        // Keep native hash while 6.5 is supported: Shopware\Core\Framework\Util\Hasher
-        // exists only in 6.6+/trunk. Switch to Hasher::hash() after dropping 6.5.
-        // @phpstan-ignore-next-line shopware.hasher
-        $fingerprint = hash('sha256', $operation.'|'.json_encode($fingerprintInput, \JSON_THROW_ON_ERROR));
-        $record = $this->idempotencyService->claim($context->idempotencyKey, $fingerprint);
-
-        if ('completed' === $record->status && !$record->replayable) {
-            throw new IdempotencyConflictException('Idempotency key refers to a completed response that is no longer replayable.');
-        }
-
-        // The record holds the operation data, never the rendered tool result, so a
-        // replay is rendered the same way as the first call, whichever version stored it.
-        if ('completed' === $record->status && null !== $record->responseBody) {
-            /** @var UcpMcpJsonObject $responseBody */
-            $responseBody = $record->responseBody;
-
-            return $this->success($responseBody, false);
-        }
-
-        try {
-            $data = $execute($context);
+            try {
+                $response = $this->kernel->handle($transportRequest)->response;
+            } finally {
+                $rollbackError = $this->rollBack();
+            }
         } catch (\Throwable $exception) {
-            $this->abortIdempotency($record);
-
-            throw $exception;
+            return $this->failure($exception);
         }
 
-        $data = $this->normalizeData($data);
-        $this->idempotencyService->complete($record, $data, 200);
-
-        return $this->success($data, false);
-    }
-
-    /**
-     * Renders a read-only preview of a mutating operation the tool declined to run.
-     *
-     * Used where rolling a commit back is not enough to undo it — `checkout.complete`
-     * synchronously POSTs an `order.created` webhook to the merchant, and no database
-     * rollback recalls that. The tool reads current state instead and reports what a
-     * commit would do, so nothing outside the database is touched. It is reached
-     * through executeMutating()'s $preview callback, not around it, so the same
-     * validation applies.
-     *
-     * @param UcpMcpOperationResult $data
-     * @param list<string>          $blockers
-     */
-    public function preview(string $operation, array|UcpOperationResponse $data, array $blockers = []): McpToolResult|string
-    {
-        return $this->result($this->normalizeData($data), [
-            'dryRun' => true,
-            'preview' => [
-                'operation' => $operation,
-                'committed' => false,
-                'wouldSucceed' => [] === $blockers,
-                'blockers' => $blockers,
-            ],
-        ]);
-    }
-
-    /**
-     * Runs a mutating operation inside a transaction that is always rolled back.
-     *
-     * Same mechanism as the core admin write tools (Shopware's
-     * McpToolResponse::executeWithDryRun): the operation runs for real so the agent
-     * gets genuine validation and a genuine result shape, then the transaction is
-     * discarded. This only covers database state — see docs/mcp-dry-run.md for the
-     * side effects it cannot undo, which is why `checkout.complete` supplies a
-     * preview() callback and takes this branch's other arm instead.
-     *
-     * @param callable(RequestContext): UcpMcpOperationResult $execute
-     */
-    private function previewMutation(callable $execute, RequestContext $context): McpToolResult|string
-    {
-        $this->connection->beginTransaction();
-
-        try {
-            $data = $execute($context);
-        } catch (\Throwable $exception) {
-            $this->rollBackPreview();
-
-            throw $exception;
-        }
-
-        $rollbackError = $this->rollBackPreview();
         if (null !== $rollbackError) {
-            throw new UcpException(\sprintf('Dry-run rollback failed, so the operation may have been committed: %s', $rollbackError));
+            $this->logger->error('UCP MCP dry-run rollback failed.', ['exception' => $rollbackError]);
+
+            return $this->renderFailure('Dry-run rollback failed, so the operation may have been committed.', ProtocolErrorCode::InternalError->value, []);
         }
 
-        return $this->success($data, true);
+        return $this->render($response, true);
     }
 
     /**
-     * @return string|null the failure reason, or null when the rollback succeeded
-     */
-    private function rollBackPreview(): ?string
-    {
-        try {
-            if ($this->connection->isTransactionActive()) {
-                $this->connection->rollBack();
-            }
-
-            return null;
-        } catch (\Throwable $exception) {
-            return $exception->getMessage();
-        }
-    }
-
-    /**
-     * @return UcpMcpNestedJsonObject
-     */
-    public function decodeObject(string $payload): array
-    {
-        $payload = trim($payload);
-
-        if ('' === $payload) {
-            return [];
-        }
-
-        try {
-            $decoded = json_decode($payload, true, 512, \JSON_THROW_ON_ERROR);
-        } catch (\JsonException $exception) {
-            throw new ValidationException('The payload parameter must be a JSON object string, for example {"key":"value"}.', ['$.payload is not valid JSON: '.$exception->getMessage()]);
-        }
-
-        // `str_starts_with`, not `array_is_list`: json_decode(..., true) turns both
-        // `{}` and `[]` into the same empty array, and array_is_list([]) is true,
-        // so a list check would reject `{}`, the default of every tool's `$payload`.
-        // The raw string is the only thing that still tells an object from an array.
-        if (!\is_array($decoded) || !str_starts_with($payload, '{')) {
-            throw new ValidationException('The payload parameter must be a JSON object string, for example {"key":"value"}.', ['$.payload must be a JSON object, '.get_debug_type($decoded).' given']);
-        }
-
-        /* @var UcpMcpNestedJsonObject $decoded */
-        return $decoded;
-    }
-
-    /**
-     * Decodes the id list of a read tool.
+     * Renders a failure the kernel never saw, such as a tool invoked without a request.
      *
-     * Accepts what an agent realistically sends for a string parameter that
-     * carries a list: a JSON array string, a JSON object wrapping the list, a
-     * bare id, or a comma-separated list of ids. Anything else fails loudly
-     * instead of silently degrading to an empty list.
-     *
-     * @return list<string>
-     */
-    public function decodeStringList(string $payload): array
-    {
-        $payload = trim($payload);
-
-        if ('' === $payload) {
-            return [];
-        }
-
-        if (!str_starts_with($payload, '[') && !str_starts_with($payload, '{')) {
-            return $this->splitList($payload);
-        }
-
-        try {
-            $decoded = json_decode($payload, true, 512, \JSON_THROW_ON_ERROR);
-        } catch (\JsonException $exception) {
-            throw new ValidationException('The ids parameter must be a JSON array string of ids, for example ["id-a","id-b"].', ['$.ids is not valid JSON: '.$exception->getMessage()]);
-        }
-
-        if (\is_array($decoded) && !array_is_list($decoded)) {
-            $decoded = $decoded['ids'] ?? null;
-        }
-
-        if (!\is_array($decoded)) {
-            throw new ValidationException('The ids parameter must be a JSON array string of ids, for example ["id-a","id-b"].', ['$.ids must be a JSON array of ids, '.get_debug_type($decoded).' given']);
-        }
-
-        $ids = [];
-        foreach ($decoded as $id) {
-            if (!\is_string($id) && !\is_int($id)) {
-                throw new ValidationException('The ids parameter must be a JSON array string of ids, for example ["id-a","id-b"].', ['$.ids[] must contain ids as strings, '.get_debug_type($id).' given']);
-            }
-
-            $id = trim((string) $id);
-            if ('' !== $id) {
-                $ids[] = $id;
-            }
-        }
-
-        return $ids;
-    }
-
-    /**
-     * Renders a tool failure as an in-band result so the calling agent can act on it.
-     *
-     * The MCP server turns a thrown exception into a generic JSON-RPC tool error
-     * ("Error while executing tool"), which strips the message the agent needs to
-     * correct its call. Returning the failure as tool content keeps the message —
-     * and any validation violations — visible, which is also what the MCP spec
-     * recommends for tool-execution errors. Only UCP domain errors are surfaced
-     * verbatim; anything else is reported generically so internals do not leak to
-     * an unauthenticated MCP client.
-     *
-     * `code` and `severity` come from the same UcpErrorDescriptor the SDK's HTTP
-     * ExceptionListener uses, so the two transports cannot disagree about the same
-     * exception. Without them an agent could only read prose: an unreachable platform
-     * profile and a rejected signature were both `internal` here while REST answered
-     * 424 `agent_profile_unreachable` `recoverable` and 401 for the other.
-     *
-     * The descriptor's `code` is the error code; `type`, `severity` and any
-     * `violations` are the error details. That is how core's McpToolResultParser reads
-     * the `{"success": false, "error": {…}}` string returned where core has no
-     * McpToolResult, so both reach a client as the same structured error.
-     *
-     * Every throwable is logged before it is flattened. The generic response is
-     * deliberate, but the exception used to vanish with it — a failure an operator
-     * could only reproduce by calling the same operation over REST, where the
-     * listener does not swallow it. Logging server-side leaks nothing to the client.
+     * Every throwable is logged first. Anything that does not name a UCP code is reported with the
+     * SDK's generic wording, so no internals reach an unauthenticated MCP client.
      */
     public function failure(\Throwable $exception): McpToolResult|string
     {
         $this->logger->error('UCP MCP tool call failed.', ['exception' => $exception]);
 
-        $descriptor = $this->describe($exception);
-        $message = $descriptor->internal ? 'The tool call failed unexpectedly.' : $exception->getMessage();
+        $error = ProtocolErrorCatalog::resolve($exception);
 
-        $details = [
-            'type' => $descriptor->type,
-            'severity' => $descriptor->severity,
-        ];
-
-        if ($exception instanceof ValidationException && [] !== $exception->getViolations()) {
-            $details['violations'] = $exception->getViolations();
-        }
-
-        if ($this->toolResults) {
-            return McpToolResult::failure($message, $descriptor->code, $details);
-        }
-
-        return json_encode([
-            'success' => false,
-            'error' => ['type' => $descriptor->type, 'message' => $message, 'code' => $descriptor->code] + $details,
-        ], \JSON_THROW_ON_ERROR);
+        return $this->renderFailure($error->content, $error->descriptor->ucpCode, ['severity' => $error->descriptor->severity->value]);
     }
 
     /**
-     * Describes a throwable, including the Shopware ones that carry their own status.
-     *
-     * A Shopware domain exception is an `HttpExceptionInterface` rather than a
-     * `UcpException`, so `fromThrowable()` alone calls it internal and hides its
-     * message — which is how "Customer is not logged in." reached an agent as
-     * `internal: The tool call failed unexpectedly.` while the same operation over
-     * REST answered 403 with the sentence. A 4xx message is written for the caller
-     * and the SDK's HTTP listener already passes it through; this makes the MCP
-     * transport agree.
-     *
-     * 5xx is deliberately excluded: a server fault's message is written for an
-     * operator, and this client is unauthenticated.
+     * The kernel only knows the call from the request body, so the body has to be the call that
+     * reached this tool; anything else would run an operation the agent did not ask this tool for.
      */
-    private function describe(\Throwable $exception): UcpErrorDescriptor
+    private static function assertCallsTool(string $body, string $tool): void
     {
-        if (
-            !$exception instanceof UcpException
-            && $exception instanceof HttpExceptionInterface
-            && $exception->getStatusCode() < 500
-        ) {
-            return UcpErrorDescriptor::forHttpStatus($exception->getStatusCode());
+        try {
+            $message = json_decode($body, true, 512, \JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            $message = null;
         }
 
-        return UcpErrorDescriptor::fromThrowable($exception);
+        $params = \is_array($message) && McpTransportBinding::METHOD === ($message['method'] ?? null) ? ($message['params'] ?? null) : null;
+
+        if (!\is_array($params) || $tool !== ($params['name'] ?? null)) {
+            throw new UcpProtocolException(ProtocolErrorCode::InvalidRequest, \sprintf('The tool "%s" runs only for a single tools/call request that names it.', $tool));
+        }
     }
 
     /**
-     * @param UcpMcpOperationResult $data
-     * @param bool|null             $dryRun whether the caller mutated state; null for read-only tools, which never do
+     * Turns the kernel's JSON-RPC answer into a tool result.
+     *
+     * A `result` carries the UCP response in `structuredContent`; with `isError` it is a business
+     * outcome (an unknown cart, a refused line item), whose first message names the error. An
+     * `error` is a transport failure (a bad signature, an invalid request), with the UCP code in
+     * `error.data`.
      */
-    public function success(array|UcpOperationResponse $data, ?bool $dryRun = null): McpToolResult|string
+    private function render(HttpResponse $response, ?bool $dryRun): McpToolResult|string
     {
-        return $this->result($this->normalizeData($data), null === $dryRun ? [] : ['dryRun' => $dryRun]);
+        try {
+            $message = json_decode($response->body, true, 512, \JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            $message = null;
+        }
+
+        $result = \is_array($message) ? ($message['result'] ?? null) : null;
+        $envelope = \is_array($result) ? ($result['structuredContent'] ?? null) : null;
+
+        if (\is_array($envelope)) {
+            if (true === ($result['isError'] ?? false)) {
+                return $this->businessOutcome($envelope);
+            }
+
+            return $this->result($envelope, null === $dryRun ? [] : ['dryRun' => $dryRun]);
+        }
+
+        $error = \is_array($message) ? ($message['error'] ?? null) : null;
+        if (!\is_array($error)) {
+            return $this->failure(new \UnexpectedValueException(\sprintf('The UCP kernel answered a tools/call with neither a result nor an error (HTTP %d).', $response->statusCode)));
+        }
+
+        $data = \is_array($error['data'] ?? null) ? $error['data'] : [];
+        $code = \is_string($data['code'] ?? null) ? $data['code'] : ProtocolErrorCode::InternalError->value;
+        unset($data['code'], $data['content']);
+
+        return $this->renderFailure(\is_string($error['message'] ?? null) ? $error['message'] : '', $code, $data);
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param array<mixed> $envelope
+     */
+    private function businessOutcome(array $envelope): McpToolResult|string
+    {
+        $messages = \is_array($envelope['messages'] ?? null) ? $envelope['messages'] : [];
+        $first = \is_array($messages[0] ?? null) ? $messages[0] : [];
+
+        return $this->renderFailure(
+            \is_string($first['content'] ?? null) ? $first['content'] : 'The operation could not be completed.',
+            \is_string($first['code'] ?? null) ? $first['code'] : 'business_outcome',
+            ['response' => $envelope],
+        );
+    }
+
+    /**
+     * @param array<mixed>         $data
      * @param array<string, mixed> $meta
      *
      * @see UcpMcpToolset::coreSupportsToolResults()
@@ -399,33 +202,35 @@ final class UcpMcpToolContext
     }
 
     /**
-     * @return list<string>
+     * `code` is the UCP error code and the details are what else the SDK reported. That is how
+     * core's McpToolResultParser reads the `{"success": false, "error": {…}}` string returned where
+     * core has no McpToolResult, so both reach a client as the same structured error.
+     *
+     * @param array<mixed> $details
      */
-    private function splitList(string $payload): array
+    private function renderFailure(string $message, string $code, array $details): McpToolResult|string
     {
-        $ids = [];
-        foreach (explode(',', $payload) as $id) {
-            $id = trim($id, " \t\n\r\0\x0B\"'");
-            if ('' !== $id) {
-                $ids[] = $id;
-            }
+        if ($this->toolResults) {
+            /* @var array<string, mixed> $details */
+            return McpToolResult::failure($message, $code, $details);
         }
 
-        return $ids;
+        return json_encode([
+            'success' => false,
+            'error' => ['message' => $message, 'code' => $code] + $details,
+        ], \JSON_THROW_ON_ERROR);
     }
 
-    /**
-     * @param UcpMcpOperationResult $data
-     *
-     * @return array<string, mixed>
-     */
-    private function normalizeData(array|UcpOperationResponse $data): array
+    private function rollBack(): ?\Throwable
     {
-        return $data instanceof UcpOperationResponse ? $data->jsonSerialize() : $data;
-    }
+        try {
+            if ($this->connection->isTransactionActive()) {
+                $this->connection->rollBack();
+            }
 
-    private function abortIdempotency(IdempotencyRecord $record): void
-    {
-        $this->idempotencyService->abort($record);
+            return null;
+        } catch (\Throwable $exception) {
+            return $exception;
+        }
     }
 }

@@ -6,853 +6,306 @@ namespace Swag\AgenticCommerce\Tests\Unit;
 
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
-use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpMcpToolContext;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
-use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
-use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
-use Ucp\Sdk\Exception\AgentProfileException;
-use Ucp\Sdk\Exception\ConfigurationException;
-use Ucp\Sdk\Exception\IdempotencyConflictException;
-use Ucp\Sdk\Exception\ResourceNotFoundException;
-use Ucp\Sdk\Exception\SignatureException;
-use Ucp\Sdk\Exception\UcpException;
-use Ucp\Sdk\Exception\UnsupportedCapabilityException;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Config\RuntimeConfiguration;
-use Ucp\Sdk\Model\Http\HttpRequest;
-use Ucp\Sdk\Model\IdempotencyRecord;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\HttpRequestContextFactoryInterface;
-use Ucp\Sdk\Service\IdempotencyServiceInterface;
+use Ucp\Sdk\Config\RuntimeConfig;
+use Ucp\Sdk\Domain\Http\HttpRequest;
+use Ucp\Sdk\Domain\Http\HttpResponse;
+use Ucp\Sdk\Domain\Http\TransportResponse;
+use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Error\JsonRpcErrorRenderer;
+use Ucp\Sdk\Error\ProtocolErrorCode;
+use Ucp\Sdk\Error\ResourceNotFoundException;
+use Ucp\Sdk\Error\RestErrorRenderer;
+use Ucp\Sdk\Error\UcpProtocolException;
+use Ucp\Sdk\Kernel\Pipeline\PipelineStageInterface;
+use Ucp\Sdk\Kernel\RequestContext;
+use Ucp\Sdk\Kernel\ResponseEnvelopeAssembler;
+use Ucp\Sdk\Kernel\UcpKernel;
+use Ucp\Sdk\Service\DiagnosticLoggerInterface;
+use Ucp\Sdk\Service\PublicRequestUriResolverInterface;
+use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
+use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 
-/** @internal */
+/**
+ * Runs the tool context against a real SDK kernel whose only pipeline stage stands in for the
+ * operation stages: it records what the kernel received and answers with $operationResult, or
+ * throws $operationFailure for the kernel to render.
+ *
+ * @internal
+ */
 #[CoversClass(UcpMcpToolContext::class)]
 final class UcpMcpToolContextTest extends TestCase
 {
-    #[Test]
-    public function testRequestContextPrefersMainRequestAttribute(): void
+    private const CALL = '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_cart","arguments":{"meta":{"ucp-agent":{"profile":"https://agent.example/profile"}},"id":"cart-1"}}}';
+
+    /** @var array<string, mixed> */
+    private array $operationResult = ['ucp' => ['version' => '2026-08-25', 'status' => 'success'], 'id' => 'cart-1'];
+
+    private ?\Throwable $operationFailure = null;
+
+    private ?RequestContext $kernelContext = null;
+
+    /** @var list<string> */
+    private array $events = [];
+
+    private RequestStack $requestStack;
+
+    private Connection&MockObject $connection;
+
+    private LoggerInterface&MockObject $logger;
+
+    private UcpKernel $kernel;
+
+    protected function setUp(): void
     {
-        $expectedContext = $this->requestContext();
-        $request = Request::create('https://shop.example/ucp/mcp');
-        $request->attributes->set(SymfonyRequestContextFactory::REQUEST_CONTEXT_ATTRIBUTE, $expectedContext);
+        $stage = $this->createMock(PipelineStageInterface::class);
+        $stage->method('order')->willReturn(0);
+        $stage->method('process')->willReturnCallback(function (RequestContext $context): TransportResponse {
+            $this->kernelContext = $context;
+            $this->events[] = 'kernel';
 
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->expects(self::never())->method('create');
+            if (null !== $this->operationFailure) {
+                throw $this->operationFailure;
+            }
 
-        $context = new UcpMcpToolContext(
-            new SymfonyRequestContextFactory($requestContextFactory),
-            $this->createMock(IdempotencyServiceInterface::class),
-            $this->requestStack($request),
-            $this->createMock(Connection::class),
-            new NullLogger(),
-        );
-
-        self::assertSame($expectedContext, $context->requestContext());
-    }
-
-    #[Test]
-    public function testRequestContextFallsBackToFactoryWithOriginalRequestData(): void
-    {
-        $expectedContext = $this->requestContext();
-
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->expects(self::once())
-            ->method('create')
-            ->with(self::callback(static function (HttpRequest $request): bool {
-                self::assertSame(Request::METHOD_PATCH, $request->method);
-                self::assertSame('https://shop.example/ucp/mcp?a=1&b=2', $request->absoluteUri);
-                self::assertSame(['a' => '1', 'b' => '2'], $request->query);
-                self::assertSame('one', $request->headers['x-test']);
-                self::assertSame('body', $request->body);
-
-                return true;
-            }))
-            ->willReturn($expectedContext);
-
-        $context = new UcpMcpToolContext(
-            new SymfonyRequestContextFactory($requestContextFactory),
-            $this->createMock(IdempotencyServiceInterface::class),
-            $this->requestStack(Request::create(
-                'https://shop.example/ucp/mcp?b=2&a=1',
-                Request::METHOD_PATCH,
-                server: ['HTTP_X_TEST' => 'one'],
-                content: 'body',
-            )),
-            $this->createMock(Connection::class),
-            new NullLogger(),
-        );
-
-        self::assertSame($expectedContext, $context->requestContext());
-    }
-
-    #[Test]
-    public function testExecuteMutatingRequiresIdempotencyKeyWhenConfigured(): void
-    {
-        $idempotencyService = $this->createMock(IdempotencyServiceInterface::class);
-        $idempotencyService->expects(self::never())->method('claim');
-
-        $context = $this->toolContext($this->requestContext(idempotencyRequired: true), idempotencyService: $idempotencyService);
-        $executed = false;
-
-        try {
-            $context->executeMutating('cart.create', [], static function () use (&$executed): array {
-                $executed = true;
-
-                return [];
-            });
-            self::fail('Expected a validation exception.');
-        } catch (ValidationException $exception) {
-            self::assertSame('Idempotency key is required for mutating UCP requests.', $exception->getMessage());
-            self::assertSame(['$.headers.idempotency-key is required'], $exception->getViolations());
-            self::assertFalse($executed);
-        }
-    }
-
-    #[Test]
-    public function testExecuteMutatingRunsDirectlyWhenNoKeyIsPresentAndIdempotencyIsOptional(): void
-    {
-        $idempotencyService = $this->createMock(IdempotencyServiceInterface::class);
-        $idempotencyService->expects(self::never())->method('claim');
-
-        $requestContext = $this->requestContext(idempotencyRequired: false);
-        $context = $this->toolContext($requestContext, idempotencyService: $idempotencyService);
-
-        $result = $context->executeMutating(
-            'cart.create',
-            [],
-            static function (RequestContext $context) use ($requestContext): array {
-                self::assertSame($requestContext, $context);
-
-                return ['ok' => true];
-            },
-        );
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertFalse($result->isError());
-        self::assertSame(['ok' => true], $result->data);
-        self::assertSame(['dryRun' => false], $result->meta);
-    }
-
-    #[Test]
-    public function testExecuteMutatingClaimsAndCompletesIdempotencyRecord(): void
-    {
-        $fingerprintInput = ['id' => 'cart-id'];
-        $fingerprint = hash('sha256', 'cart.cancel|'.json_encode($fingerprintInput, \JSON_THROW_ON_ERROR));
-        $record = new IdempotencyRecord('idem-key', $fingerprint);
-
-        $idempotencyService = $this->createMock(IdempotencyServiceInterface::class);
-        $idempotencyService->expects(self::once())
-            ->method('claim')
-            ->with('idem-key', $fingerprint)
-            ->willReturn($record);
-        $idempotencyService->expects(self::once())
-            ->method('complete')
-            ->with($record, ['cancelled' => true], 200);
-        $idempotencyService->expects(self::never())->method('abort');
-
-        $context = $this->toolContext(
-            $this->requestContext(idempotencyRequired: true, idempotencyKey: 'idem-key'),
-            idempotencyService: $idempotencyService,
-        );
-
-        $result = $context->executeMutating(
-            'cart.cancel',
-            $fingerprintInput,
-            static fn (): array => ['cancelled' => true],
-        );
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertFalse($result->isError());
-        self::assertSame(['cancelled' => true], $result->data);
-        self::assertSame(['dryRun' => false], $result->meta);
-    }
-
-    #[Test]
-    public function testExecuteMutatingReplaysCompletedResponseWithoutExecuting(): void
-    {
-        $record = new IdempotencyRecord(
-            'idem-key',
-            'fingerprint',
-            'completed',
-            ['stored' => true],
-            200,
-        );
-
-        $idempotencyService = $this->createMock(IdempotencyServiceInterface::class);
-        $idempotencyService->expects(self::once())
-            ->method('claim')
-            ->willReturn($record);
-        $idempotencyService->expects(self::never())->method('complete');
-        $idempotencyService->expects(self::never())->method('abort');
-
-        $context = $this->toolContext(
-            $this->requestContext(idempotencyRequired: true, idempotencyKey: 'idem-key'),
-            idempotencyService: $idempotencyService,
-        );
-
-        $executed = false;
-        $result = $context->executeMutating(
-            'cart.cancel',
-            ['id' => 'cart-id'],
-            static function () use (&$executed): array {
-                $executed = true;
-
-                return [];
-            },
-        );
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertFalse($executed);
-        self::assertFalse($result->isError());
-        self::assertSame(['stored' => true], $result->data);
-        self::assertSame(['dryRun' => false], $result->meta);
-    }
-
-    #[Test]
-    public function testExecuteMutatingRejectsCompletedNonReplayableRecord(): void
-    {
-        $record = new IdempotencyRecord(
-            'idem-key',
-            'fingerprint',
-            'completed',
-            ['stored' => true],
-            200,
-            false,
-        );
-
-        $idempotencyService = $this->createMock(IdempotencyServiceInterface::class);
-        $idempotencyService->expects(self::once())
-            ->method('claim')
-            ->willReturn($record);
-        $idempotencyService->expects(self::never())->method('complete');
-        $idempotencyService->expects(self::never())->method('abort');
-
-        $context = $this->toolContext(
-            $this->requestContext(idempotencyRequired: true, idempotencyKey: 'idem-key'),
-            idempotencyService: $idempotencyService,
-        );
-
-        $this->expectExceptionObject(new IdempotencyConflictException('Idempotency key refers to a completed response that is no longer replayable.'));
-
-        $context->executeMutating('cart.cancel', ['id' => 'cart-id'], static function (): array {
-            self::fail('Completed non-replayable idempotency records must not execute the operation.');
+            return new TransportResponse(Transport::Mcp, new HttpResponse(200, ['Content-Type' => 'application/json'], json_encode([
+                'jsonrpc' => '2.0',
+                'id' => 7,
+                'result' => ['structuredContent' => $this->operationResult, 'content' => [['type' => 'text', 'text' => '…']]],
+            ], \JSON_THROW_ON_ERROR)));
         });
-    }
 
-    #[Test]
-    public function testExecuteMutatingAbortsIdempotencyRecordWhenExecutionFails(): void
-    {
-        $record = new IdempotencyRecord('idem-key', 'fingerprint');
-        $failure = new \RuntimeException('execution failed');
+        $uris = $this->createMock(PublicRequestUriResolverInterface::class);
+        $uris->method('resolve')->willReturnCallback(static fn (HttpRequest $request): string => $request->absoluteUri);
 
-        $idempotencyService = $this->createMock(IdempotencyServiceInterface::class);
-        $idempotencyService->expects(self::once())
-            ->method('claim')
-            ->willReturn($record);
-        $idempotencyService->expects(self::never())->method('complete');
-        $idempotencyService->expects(self::once())
-            ->method('abort')
-            ->with($record);
+        $configs = $this->createMock(RuntimeConfigResolverInterface::class);
+        $configs->method('resolve')->willReturn(RuntimeConfig::builder('https://shop.example')->build());
 
-        $context = $this->toolContext(
-            $this->requestContext(idempotencyRequired: true, idempotencyKey: 'idem-key'),
-            idempotencyService: $idempotencyService,
+        $this->kernel = new UcpKernel(
+            [$stage],
+            $uris,
+            $configs,
+            new ResponseEnvelopeAssembler(),
+            new RestErrorRenderer(),
+            new JsonRpcErrorRenderer(),
+            $this->createMock(DiagnosticLoggerInterface::class),
         );
 
-        try {
-            $context->executeMutating('cart.cancel', ['id' => 'cart-id'], static function () use ($failure): array {
-                throw $failure;
-            });
-            self::fail('Expected the original execution failure.');
-        } catch (\RuntimeException $exception) {
-            self::assertSame($failure, $exception);
-        }
-    }
+        $this->requestStack = new RequestStack();
+        $this->requestStack->push(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST, content: self::CALL));
 
-    /**
-     * @return iterable<string, array{string, list<string>}>
-     */
-    public static function stringListProvider(): iterable
-    {
-        yield 'json array' => ['["id-a","id-b"]', ['id-a', 'id-b']];
-        yield 'json array with whitespace' => ['  [ "id-a" , "id-b" ]  ', ['id-a', 'id-b']];
-        yield 'json object wrapping the list' => ['{"ids":["id-a","id-b"]}', ['id-a', 'id-b']];
-        yield 'json array of numbers' => ['[1,2]', ['1', '2']];
-        yield 'bare id' => ['id-a', ['id-a']];
-        yield 'quoted bare id' => ['"id-a"', ['id-a']];
-        yield 'comma separated ids' => ['id-a, id-b', ['id-a', 'id-b']];
-        yield 'empty string' => ['', []];
-        yield 'blank string' => ['   ', []];
-        yield 'empty json array' => ['[]', []];
-        yield 'json array with blank entries' => ['["id-a","","  "]', ['id-a']];
-    }
+        $this->connection = $this->createMock(Connection::class);
+        $this->connection->method('beginTransaction')->willReturnCallback(function (): void {
+            $this->events[] = 'begin';
+        });
+        $this->connection->method('isTransactionActive')->willReturnCallback(fn (): bool => \in_array('begin', $this->events, true));
+        $this->connection->method('rollBack')->willReturnCallback(function (): void {
+            $this->events[] = 'rollback';
+        });
 
-    /**
-     * @param list<string> $expected
-     */
-    #[DataProvider('stringListProvider')]
-    #[Test]
-    public function testDecodeStringListAcceptsTheShapesAgentsSend(string $payload, array $expected): void
-    {
-        self::assertSame($expected, $this->toolContext($this->requestContext())->decodeStringList($payload));
-    }
-
-    /**
-     * @return iterable<string, array{string, non-empty-string}>
-     */
-    public static function invalidStringListProvider(): iterable
-    {
-        yield 'truncated json array' => ['["id-a",', '$.ids is not valid JSON: '];
-        yield 'json object without ids' => ['{"productIds":["id-a"]}', '$.ids must be a JSON array of ids, null given'];
-        yield 'nested list' => ['[["id-a"]]', '$.ids[] must contain ids as strings, array given'];
-    }
-
-    /**
-     * @param non-empty-string $expectedViolationPrefix
-     */
-    #[DataProvider('invalidStringListProvider')]
-    #[Test]
-    public function testDecodeStringListRejectsUnusableInputWithAnActionableMessage(string $payload, string $expectedViolationPrefix): void
-    {
-        $context = $this->toolContext($this->requestContext());
-
-        try {
-            $context->decodeStringList($payload);
-            self::fail('Expected a validation exception.');
-        } catch (ValidationException $exception) {
-            self::assertSame('The ids parameter must be a JSON array string of ids, for example ["id-a","id-b"].', $exception->getMessage());
-            self::assertCount(1, $exception->getViolations());
-            self::assertStringStartsWith($expectedViolationPrefix, $exception->getViolations()[0]);
-        }
+        $this->logger = $this->createMock(LoggerInterface::class);
     }
 
     #[Test]
-    public function testDecodeObjectReturnsTheDecodedObject(): void
+    public function testItHandsTheSignedRequestToTheKernelOnTheMcpTransport(): void
     {
-        $context = $this->toolContext($this->requestContext());
-
-        self::assertSame(['items' => [['id' => 'a']]], $context->decodeObject('{"items":[{"id":"a"}]}'));
-        self::assertSame([], $context->decodeObject(''));
-        self::assertSame([], $context->decodeObject('  '));
-    }
-
-    #[Test]
-    public function testDecodeObjectAcceptsTheEmptyObjectEveryToolDefaultsTo(): void
-    {
-        // Every UCP tool declares `string $payload = '{}'`, so this is the value
-        // that arrives whenever an agent omits the payload.
-        //
-        // It used to throw `$.payload must be a JSON object, array given`, because
-        // json_decode('{}', true) yields [] and array_is_list([]) is true. The
-        // default failed its own validation, so checkout-complete could not be
-        // called without a payload at all.
-        $context = $this->toolContext($this->requestContext());
-
-        self::assertSame([], $context->decodeObject('{}'));
-        self::assertSame([], $context->decodeObject('  {}  '));
-    }
-
-    /**
-     * @return iterable<string, array{string, non-empty-string}>
-     */
-    public static function invalidObjectProvider(): iterable
-    {
-        yield 'json array' => ['["a"]', '$.payload must be a JSON object, array given'];
-        yield 'json scalar' => ['"a"', '$.payload must be a JSON object, string given'];
-        yield 'truncated json object' => ['{"a":', '$.payload is not valid JSON: '];
-    }
-
-    /**
-     * @param non-empty-string $expectedViolationPrefix
-     */
-    #[DataProvider('invalidObjectProvider')]
-    #[Test]
-    public function testDecodeObjectRejectsNonObjectPayloadsInsteadOfSilentlyReturningAnEmptyArray(string $payload, string $expectedViolationPrefix): void
-    {
-        $context = $this->toolContext($this->requestContext());
-
-        try {
-            $context->decodeObject($payload);
-            self::fail('Expected a validation exception.');
-        } catch (ValidationException $exception) {
-            self::assertSame('The payload parameter must be a JSON object string, for example {"key":"value"}.', $exception->getMessage());
-            self::assertCount(1, $exception->getViolations());
-            self::assertStringStartsWith($expectedViolationPrefix, $exception->getViolations()[0]);
-        }
-    }
-
-    #[Test]
-    public function testFailureExposesValidationMessageAndViolations(): void
-    {
-        $context = $this->toolContext($this->requestContext());
-
-        $result = $context->failure(new ValidationException('UCP-Agent header with a profile URI is required for UCP runtime requests.', ['$.headers.ucp-agent is required']));
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertFailure(
-            $result,
-            'UCP-Agent header with a profile URI is required for UCP runtime requests.',
-            'invalid_request',
-            ['type' => 'validation', 'severity' => 'recoverable', 'violations' => ['$.headers.ucp-agent is required']],
+        $request = Request::create(
+            'https://shop.example/ucp/mcp?toolsets=ucp',
+            Request::METHOD_POST,
+            server: ['HTTP_SIGNATURE' => 'sig1=:abc:', 'HTTP_SIGNATURE_INPUT' => 'sig1=("@method")'],
+            content: self::CALL,
         );
+        $this->requestStack = new RequestStack();
+        $this->requestStack->push($request);
+
+        $this->toolContext()->call('get_cart');
+
+        self::assertNotNull($this->kernelContext);
+        self::assertSame(Transport::Mcp, $this->kernelContext->transport);
+        self::assertSame('POST', $this->kernelContext->request->method);
+        self::assertSame('https://shop.example/ucp/mcp?toolsets=ucp', $this->kernelContext->request->absoluteUri);
+        self::assertSame('sig1=:abc:', $this->kernelContext->header('Signature'));
+        self::assertSame(self::CALL, $this->kernelContext->request->body);
     }
 
-    /**
-     * @return iterable<string, array{\Throwable, string, string, string}>
-     */
-    public static function failureTypeProvider(): iterable
-    {
-        yield 'validation' => [new ValidationException('nope'), 'validation', 'invalid_request', 'recoverable'];
-        yield 'signature' => [new SignatureException('nope'), 'signature', 'signature_invalid', 'unrecoverable'];
-        yield 'not found' => [new ResourceNotFoundException('nope'), 'not_found', 'not_found', 'unrecoverable'];
-        yield 'idempotency conflict' => [new IdempotencyConflictException('nope'), 'idempotency_conflict', 'idempotency_conflict', 'unrecoverable'];
-        yield 'unsupported capability' => [new UnsupportedCapabilityException('nope'), 'unsupported_capability', 'capability_unsupported', 'unrecoverable'];
-        yield 'configuration' => [new ConfigurationException('nope'), 'configuration', 'server_misconfigured', 'unrecoverable'];
-        yield 'generic ucp' => [new UcpException('nope'), 'ucp', 'request_failed', 'unrecoverable'];
-    }
-
-    #[DataProvider('failureTypeProvider')]
     #[Test]
-    public function testFailureMapsUcpExceptionsToATypeAndKeepsTheMessage(\Throwable $exception, string $expectedType, string $expectedCode, string $expectedSeverity): void
+    public function testItReturnsTheUcpResponseOfAReadOnlyCallWithoutADryRunFlag(): void
     {
-        $result = $this->toolContext($this->requestContext())->failure($exception);
+        $result = $this->toolContext()->call('get_cart');
+
         self::assertInstanceOf(McpToolResult::class, $result);
-
-        // `code` and `severity` come from the same descriptor the SDK's HTTP listener
-        // reads, so an agent gets the machine-readable part of the failure over MCP too
-        // rather than only prose it has to parse.
-        self::assertFailure($result, 'nope', $expectedCode, ['type' => $expectedType, 'severity' => $expectedSeverity]);
-    }
-
-    #[Test]
-    public function testFailureReportsAnUnreachableAgentProfileAsTheRecoverableFailureItIs(): void
-    {
-        $exception = AgentProfileException::unreachable('http://shop.localhost:8088/.well-known/ucp', new \RuntimeException('Connection refused.'));
-
-        $result = $this->toolContext($this->requestContext())->failure($exception);
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        // This is the failure the store suite spent a session on: over REST it answered
-        // 424 `agent_profile_unreachable` `recoverable`, over MCP it was `internal` with
-        // no code at all, so the two transports described the same exception differently.
-        self::assertTrue($result->isError());
-        self::assertNotNull($result->error);
-        self::assertSame('agent_profile_unreachable', $result->error->code);
-        self::assertSame('recoverable', $result->error->details['severity'] ?? null);
-        self::assertStringContainsString('could not be fetched', $result->error->message);
-    }
-
-    #[Test]
-    public function testFailurePassesThroughTheMessageOfAShopwareClientError(): void
-    {
-        // Shopware's own exceptions are HttpExceptionInterface, not UcpException, so
-        // they used to answer `internal` with the message hidden — which is how
-        // "Customer is not logged in." reached an agent as "The tool call failed
-        // unexpectedly." while the same operation over REST answered 403 and said so.
-        $result = $this->toolContext($this->requestContext())->failure(
-            new AccessDeniedHttpException('Customer is not logged in.'),
-        );
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertFailure($result, 'Customer is not logged in.', 'invalid_request', ['type' => 'request', 'severity' => 'recoverable']);
-    }
-
-    #[Test]
-    public function testFailureStillHidesTheMessageOfAServerSideHttpException(): void
-    {
-        // A 4xx message is written for the caller; a 5xx one is written for an
-        // operator, and this client is unauthenticated.
-        $result = $this->toolContext($this->requestContext())->failure(
-            new ServiceUnavailableHttpException(null, 'Database "shop_prod" on db-01:3306 is not reachable.'),
-        );
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertTrue($result->isError());
-        self::assertNotNull($result->error);
-        self::assertSame('internal', $result->error->details['type'] ?? null);
-        self::assertSame('The tool call failed unexpectedly.', $result->error->message);
-    }
-
-    #[Test]
-    public function testFailureDoesNotLeakNonUcpExceptionMessages(): void
-    {
-        $result = $this->toolContext($this->requestContext())->failure(new \RuntimeException('SQLSTATE[42S02]: table "secret" does not exist'));
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertFailure($result, 'The tool call failed unexpectedly.', 'internal_error', ['type' => 'internal', 'severity' => 'unrecoverable']);
-    }
-
-    #[Test]
-    public function testFailureLogsTheThrowableItRefusesToShowTheClient(): void
-    {
-        $exception = new \RuntimeException('SQLSTATE[42S02]: table "secret" does not exist');
-        $logger = new CollectingLogger();
-
-        $result = $this->toolContext($this->requestContext(), logger: $logger)->failure($exception);
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        // The generic response is deliberate; the exception vanishing with it was not.
-        // Without this the only way to see the cause was to call the same operation over
-        // REST, where the SDK's listener does not swallow it.
-        self::assertTrue($result->isError());
-        self::assertNotNull($result->error);
-        self::assertSame('The tool call failed unexpectedly.', $result->error->message);
-        self::assertCount(1, $logger->records);
-        self::assertSame('error', $logger->records[0]['level']);
-        self::assertSame('UCP MCP tool call failed.', $logger->records[0]['message']);
-        self::assertSame($exception, $logger->records[0]['context']['exception'] ?? null);
-    }
-
-    #[Test]
-    public function testFailureLogsDomainErrorsToo(): void
-    {
-        $logger = new CollectingLogger();
-
-        $this->toolContext($this->requestContext(), logger: $logger)->failure(new ValidationException('nope', ['$.id is required']));
-
-        // A domain error is the agent's to fix, but an operator watching a lane that
-        // "does nothing" still needs to see that a call arrived and why it was refused.
-        self::assertCount(1, $logger->records);
-    }
-
-    #[Test]
-    public function testDryRunRunsTheOperationInsideARolledBackTransaction(): void
-    {
-        $connection = $this->createMock(Connection::class);
-        $connection->expects(self::once())->method('beginTransaction');
-        $connection->method('isTransactionActive')->willReturn(true);
-        $connection->expects(self::once())->method('rollBack');
-        $connection->expects(self::never())->method('commit');
-
-        $requestContext = $this->requestContext(idempotencyRequired: false);
-        $executed = false;
-
-        $result = $this->toolContext($requestContext, connection: $connection)->executeMutating(
-            'cart.create',
-            [],
-            static function (RequestContext $context) use ($requestContext, &$executed): array {
-                self::assertSame($requestContext, $context);
-                $executed = true;
-
-                return ['id' => 'cart-id'];
-            },
-            true,
-        );
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertTrue($executed, 'A dry run must still run the operation, otherwise it validates nothing.');
         self::assertFalse($result->isError());
-        self::assertSame(['id' => 'cart-id'], $result->data);
-        self::assertSame(['dryRun' => true], $result->meta);
-    }
-
-    #[Test]
-    public function testDryRunNeverClaimsTheIdempotencyKey(): void
-    {
-        // Claiming on a preview would make the following real call replay the
-        // rolled-back preview response instead of committing.
-        $idempotencyService = $this->createMock(IdempotencyServiceInterface::class);
-        $idempotencyService->expects(self::never())->method('claim');
-        $idempotencyService->expects(self::never())->method('complete');
-        $idempotencyService->expects(self::never())->method('abort');
-
-        $result = $this->toolContext(
-            $this->requestContext(idempotencyRequired: true, idempotencyKey: 'idem-key'),
-            idempotencyService: $idempotencyService,
-        )->executeMutating('cart.cancel', ['id' => 'cart-id'], static fn (): array => ['cancelled' => true], true);
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertFalse($result->isError());
-        self::assertSame(['cancelled' => true], $result->data);
-        self::assertSame(['dryRun' => true], $result->meta);
-    }
-
-    #[Test]
-    public function testDryRunStillRequiresAnIdempotencyKeyWhenConfigured(): void
-    {
-        $connection = $this->createMock(Connection::class);
-        $connection->expects(self::never())->method('beginTransaction');
-
-        $context = $this->toolContext($this->requestContext(idempotencyRequired: true), connection: $connection);
-
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Idempotency key is required for mutating UCP requests.');
-
-        $context->executeMutating('cart.create', [], static function (): array {
-            self::fail('A dry run must fail the same validation a commit would.');
-        }, true);
-    }
-
-    #[Test]
-    public function testDryRunWithAPreviewStillRequiresAnIdempotencyKeyWhenConfigured(): void
-    {
-        // A tool that previews instead of rolling back — checkout.complete — must not
-        // buy itself an exemption from the check by taking its own dry-run branch.
-        $context = $this->toolContext($this->requestContext(idempotencyRequired: true));
-
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Idempotency key is required for mutating UCP requests.');
-
-        $context->executeMutating(
-            'checkout.complete',
-            ['id' => 'checkout-id'],
-            static function (): array {
-                self::fail('A dry run must not execute the operation.');
-            },
-            true,
-            static function (): McpToolResult {
-                self::fail('A preview must fail the same validation a commit would.');
-            },
-        );
-    }
-
-    #[Test]
-    public function testDryRunUsesTheSuppliedPreviewInsteadOfARolledBackTransaction(): void
-    {
-        $connection = $this->createMock(Connection::class);
-        $connection->expects(self::never())->method('beginTransaction');
-
-        $requestContext = $this->requestContext(idempotencyRequired: false);
-
-        $preview = McpToolResult::success(['id' => 'checkout-id'], ['dryRun' => true, 'preview' => []]);
-
-        $result = $this->toolContext($requestContext, connection: $connection)->executeMutating(
-            'checkout.complete',
-            ['id' => 'checkout-id'],
-            static function (): array {
-                self::fail('A previewed operation must never run: its webhook cannot be rolled back.');
-            },
-            true,
-            static function (RequestContext $context) use ($requestContext, $preview): McpToolResult {
-                self::assertSame($requestContext, $context, 'The preview must receive the checked context.');
-
-                return $preview;
-            },
-        );
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertSame($preview, $result);
-    }
-
-    #[Test]
-    public function testDryRunWithAPreviewNeverClaimsTheIdempotencyKey(): void
-    {
-        $idempotencyService = $this->createMock(IdempotencyServiceInterface::class);
-        $idempotencyService->expects(self::never())->method('claim');
-        $idempotencyService->expects(self::never())->method('complete');
-        $idempotencyService->expects(self::never())->method('abort');
-
-        $preview = McpToolResult::success(['previewed' => true], ['dryRun' => true]);
-
-        $result = $this->toolContext(
-            $this->requestContext(idempotencyRequired: true, idempotencyKey: 'idem-key'),
-            idempotencyService: $idempotencyService,
-        )->executeMutating(
-            'checkout.complete',
-            ['id' => 'checkout-id'],
-            static fn (): array => ['completed' => true],
-            true,
-            static fn (): McpToolResult => $preview,
-        );
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertSame($preview, $result);
-    }
-
-    #[Test]
-    public function testDryRunRollsBackAndRethrowsWhenTheOperationFails(): void
-    {
-        $connection = $this->createMock(Connection::class);
-        $connection->expects(self::once())->method('beginTransaction');
-        $connection->method('isTransactionActive')->willReturn(true);
-        $connection->expects(self::once())->method('rollBack');
-
-        $failure = new ValidationException('line item is unknown');
-
-        try {
-            $this->toolContext($this->requestContext(idempotencyRequired: false), connection: $connection)
-                ->executeMutating('cart.update', [], static fn (): array => throw $failure, true);
-            self::fail('Expected the original failure.');
-        } catch (ValidationException $exception) {
-            self::assertSame($failure, $exception);
-        }
-    }
-
-    #[Test]
-    public function testDryRunReportsAFailedRollbackInsteadOfClaimingNothingWasCommitted(): void
-    {
-        $connection = $this->createMock(Connection::class);
-        $connection->expects(self::once())->method('beginTransaction');
-        $connection->method('isTransactionActive')->willReturn(true);
-        $connection->method('rollBack')->willThrowException(new \RuntimeException('deadlock'));
-
-        $context = $this->toolContext($this->requestContext(idempotencyRequired: false), connection: $connection);
-
-        try {
-            $context->executeMutating('cart.create', [], static fn (): array => ['id' => 'cart-id'], true);
-            self::fail('Expected a failed rollback to be reported.');
-        } catch (UcpException $exception) {
-            self::assertSame('Dry-run rollback failed, so the operation may have been committed: deadlock', $exception->getMessage());
-        }
-    }
-
-    #[Test]
-    public function testSuccessOmitsTheDryRunFlagForReadOnlyTools(): void
-    {
-        $result = $this->toolContext($this->requestContext())->success(['products' => []]);
-        self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertFalse($result->isError());
-        self::assertSame(['products' => []], $result->data);
+        self::assertSame($this->operationResult, $result->data);
         self::assertSame([], $result->meta);
+        self::assertSame(['kernel'], $this->events);
     }
 
     #[Test]
-    public function testPreviewReportsWhatACommitWouldDoWithoutCommitting(): void
+    public function testADryRunRunsTheCallInsideATransactionThatIsRolledBack(): void
     {
-        $connection = $this->createMock(Connection::class);
-        $connection->expects(self::never())->method('beginTransaction');
+        $result = $this->toolContext()->call('get_cart', true);
 
-        $result = $this->toolContext($this->requestContext(), connection: $connection)->preview(
-            'checkout.complete',
-            ['id' => 'checkout-id', 'status' => 'incomplete'],
-            ['Checkout is incomplete.'],
-        );
+        self::assertSame(['begin', 'kernel', 'rollback'], $this->events);
         self::assertInstanceOf(McpToolResult::class, $result);
-
-        self::assertFalse($result->isError());
-        self::assertSame(['id' => 'checkout-id', 'status' => 'incomplete'], $result->data);
-        self::assertSame([
-            'dryRun' => true,
-            'preview' => [
-                'operation' => 'checkout.complete',
-                'committed' => false,
-                'wouldSucceed' => false,
-                'blockers' => ['Checkout is incomplete.'],
-            ],
-        ], $result->meta);
+        self::assertSame($this->operationResult, $result->data);
+        self::assertSame(['dryRun' => true], $result->meta);
     }
 
     #[Test]
-    public function testPreviewWithoutBlockersReportsThatACommitWouldSucceed(): void
+    public function testACommitRunsTheCallWithoutATransaction(): void
     {
-        $result = $this->toolContext($this->requestContext())->preview(
-            'checkout.complete',
-            ['id' => 'checkout-id', 'status' => 'ready_for_complete'],
-        );
-        self::assertInstanceOf(McpToolResult::class, $result);
+        $result = $this->toolContext()->call('get_cart', false);
 
-        self::assertFalse($result->isError());
-        self::assertTrue($result->meta['dryRun']);
-        self::assertSame(
-            ['operation' => 'checkout.complete', 'committed' => false, 'wouldSucceed' => true, 'blockers' => []],
-            $result->meta['preview'],
+        self::assertSame(['kernel'], $this->events);
+        self::assertInstanceOf(McpToolResult::class, $result);
+        self::assertSame(['dryRun' => false], $result->meta);
+    }
+
+    #[Test]
+    public function testADryRunThatFailsIsRolledBackAndReportedAsTheFailure(): void
+    {
+        $this->operationFailure = new UcpProtocolException(ProtocolErrorCode::InvalidRequest, 'The request does not match the operation schema.');
+
+        $result = $this->toolContext()->call('get_cart', true);
+
+        self::assertSame(['begin', 'kernel', 'rollback'], $this->events);
+        self::assertInstanceOf(McpToolResult::class, $result);
+        self::assertSame('The request does not match the operation schema.', $result->error?->message);
+    }
+
+    #[Test]
+    public function testAFailedRollbackIsReportedInsteadOfClaimingNothingWasCommitted(): void
+    {
+        $failure = new \RuntimeException('Connection lost.');
+        $this->connection = $this->createMock(Connection::class);
+        $this->connection->method('isTransactionActive')->willReturn(true);
+        $this->connection->method('rollBack')->willThrowException($failure);
+        $this->logger->expects(self::once())->method('error')->with('UCP MCP dry-run rollback failed.', ['exception' => $failure]);
+
+        $result = $this->toolContext()->call('get_cart', true);
+
+        self::assertInstanceOf(McpToolResult::class, $result);
+        self::assertSame('Dry-run rollback failed, so the operation may have been committed.', $result->error?->message);
+        self::assertSame('internal_error', $result->error->code);
+    }
+
+    #[Test]
+    public function testABusinessOutcomeIsAToolErrorThatCarriesTheUcpResponse(): void
+    {
+        $this->operationFailure = ResourceNotFoundException::forResource('cart', 'cart-1');
+
+        $result = $this->toolContext()->call('get_cart');
+
+        self::assertInstanceOf(McpToolResult::class, $result);
+        self::assertTrue($result->isError());
+        self::assertSame('Cart "cart-1" was not found.', $result->error->message);
+        self::assertSame('not_found', $result->error->code);
+        $response = $result->error->details['response'] ?? null;
+        self::assertIsArray($response);
+        self::assertSame('error', $response['ucp']['status'] ?? null);
+    }
+
+    #[Test]
+    public function testATransportErrorIsAToolErrorWithTheUcpCodeAndMessages(): void
+    {
+        $this->operationFailure = new UcpProtocolException(
+            ProtocolErrorCode::InvalidRequest,
+            'The request does not match the operation schema.',
+            details: [['path' => '$.line_items', 'content' => 'The property line_items is required']],
         );
+
+        $result = $this->toolContext()->call('get_cart');
+
+        self::assertInstanceOf(McpToolResult::class, $result);
+        self::assertSame('The request does not match the operation schema.', $result->error?->message);
+        self::assertSame('invalid_request', $result->error->code);
+        $messages = $result->error->details['messages'] ?? null;
+        self::assertIsArray($messages);
+        self::assertCount(1, $messages);
+    }
+
+    #[Test]
+    public function testAnInternalErrorKeepsItsDetailsFromTheAgent(): void
+    {
+        $this->operationFailure = new \RuntimeException('SQLSTATE[HY000]: secret table name');
+
+        $result = $this->toolContext()->call('get_cart');
+
+        self::assertInstanceOf(McpToolResult::class, $result);
+        self::assertSame('internal_error', $result->error?->code);
+        self::assertStringNotContainsString('secret', $result->error->message);
+    }
+
+    #[Test]
+    public function testItRefusesARequestThatCallsAnotherTool(): void
+    {
+        $result = $this->toolContext()->call('cancel_cart', false);
+
+        self::assertSame([], $this->events, 'The kernel must not run the operation the body names for another tool.');
+        self::assertInstanceOf(McpToolResult::class, $result);
+        self::assertSame('invalid_request', $result->error?->code);
+        self::assertSame('The tool "cancel_cart" runs only for a single tools/call request that names it.', $result->error->message);
+    }
+
+    #[Test]
+    public function testItRefusesARequestThatIsNotAToolsCall(): void
+    {
+        $this->requestStack = new RequestStack();
+        $this->requestStack->push(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST, content: '[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_cart"}}]'));
+
+        $result = $this->toolContext()->call('get_cart');
+
+        self::assertSame([], $this->events);
+        self::assertInstanceOf(McpToolResult::class, $result);
+        self::assertSame('invalid_request', $result->error?->code);
+    }
+
+    #[Test]
+    public function testAToolInvokedOutsideARequestFailsGenericallyAndIsLogged(): void
+    {
+        $this->requestStack = new RequestStack();
+        $this->logger->expects(self::once())->method('error')->with('UCP MCP tool call failed.', self::callback(
+            static fn (array $context): bool => $context['exception'] instanceof \LogicException,
+        ));
+
+        $result = $this->toolContext()->call('get_cart');
+
+        self::assertInstanceOf(McpToolResult::class, $result);
+        self::assertSame('internal_error', $result->error?->code);
+        self::assertSame(['severity' => 'unrecoverable'], $result->error->details);
+        self::assertStringNotContainsString('HTTP request', $result->error->message);
     }
 
     #[Test]
     public function testSuccessReturnsTheLegacyEnvelopeWhereCoreHasNoToolResult(): void
     {
-        $result = $this->toolContext($this->requestContext(), toolResults: false)->success(['id' => 'cart-id'], false);
+        $this->operationResult = ['id' => 'cart-1'];
 
-        self::assertSame('{"success":true,"dryRun":false,"data":{"id":"cart-id"}}', $result);
-    }
+        $result = $this->toolContext(toolResults: false)->call('get_cart', false);
 
-    #[Test]
-    public function testPreviewReturnsTheLegacyEnvelopeWhereCoreHasNoToolResult(): void
-    {
-        $result = $this->toolContext($this->requestContext(), toolResults: false)->preview(
-            'checkout.complete',
-            ['id' => 'checkout-id'],
-            ['Checkout is incomplete.'],
-        );
-
-        self::assertSame(
-            '{"success":true,"dryRun":true,"preview":{"operation":"checkout.complete","committed":false,"wouldSucceed":false,"blockers":["Checkout is incomplete."]},"data":{"id":"checkout-id"}}',
-            $result,
-        );
+        self::assertSame('{"success":true,"dryRun":false,"data":{"id":"cart-1"}}', $result);
     }
 
     #[Test]
     public function testFailureReturnsTheLegacyEnvelopeWhereCoreHasNoToolResult(): void
     {
-        $result = $this->toolContext($this->requestContext(), toolResults: false)->failure(new ValidationException('Invalid cart.', ['$.id is required']));
+        $result = $this->toolContext(toolResults: false)->call('cancel_cart');
 
         self::assertSame(
-            '{"success":false,"error":{"type":"validation","message":"Invalid cart.","code":"invalid_request","severity":"recoverable","violations":["$.id is required"]}}',
+            '{"success":false,"error":{"message":"The tool \"cancel_cart\" runs only for a single tools\/call request that names it.","code":"invalid_request","severity":"unrecoverable"}}',
             $result,
         );
     }
 
-    /**
-     * @param array<string, mixed> $details
-     */
-    private static function assertFailure(McpToolResult $result, string $message, string $code, array $details): void
+    private function toolContext(bool $toolResults = true): UcpMcpToolContext
     {
-        self::assertTrue($result->isError());
-        self::assertNull($result->data);
-        self::assertSame([], $result->meta);
-        self::assertNotNull($result->error);
-        self::assertSame($message, $result->error->message);
-        self::assertSame($code, $result->error->code);
-        self::assertSame($details, $result->error->details);
-    }
-
-    private function toolContext(
-        RequestContext $requestContext,
-        ?HttpRequestContextFactoryInterface $requestContextFactory = null,
-        ?IdempotencyServiceInterface $idempotencyService = null,
-        ?Connection $connection = null,
-        ?LoggerInterface $logger = null,
-        bool $toolResults = true,
-    ): UcpMcpToolContext {
-        $request = Request::create('https://shop.example/ucp/mcp');
-        $request->attributes->set(SymfonyRequestContextFactory::REQUEST_CONTEXT_ATTRIBUTE, $requestContext);
-
-        return new UcpMcpToolContext(
-            new SymfonyRequestContextFactory($requestContextFactory ?? $this->requestContextFactory($requestContext)),
-            $idempotencyService ?? $this->createMock(IdempotencyServiceInterface::class),
-            $this->requestStack($request),
-            $connection ?? $this->createMock(Connection::class),
-            $logger ?? new NullLogger(),
-            $toolResults,
-        );
-    }
-
-    private function requestContextFactory(RequestContext $requestContext): HttpRequestContextFactoryInterface
-    {
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->method('create')->willReturn($requestContext);
-
-        return $requestContextFactory;
-    }
-
-    private function requestStack(Request $request): RequestStack
-    {
-        $requestStack = new RequestStack();
-        $requestStack->push($request);
-
-        return $requestStack;
-    }
-
-    private function requestContext(bool $idempotencyRequired = true, ?string $idempotencyKey = null): RequestContext
-    {
-        return new RequestContext(
-            'shop.example',
-            idempotencyKey: $idempotencyKey,
-            runtimeConfiguration: new RuntimeConfiguration(
-                '2026-08-25',
-                'https://shop.example',
-                idempotencyRequired: $idempotencyRequired,
-            ),
-        );
+        return new UcpMcpToolContext($this->kernel, new SymfonyHttpBridge(), $this->requestStack, $this->connection, $this->logger, $toolResults);
     }
 }

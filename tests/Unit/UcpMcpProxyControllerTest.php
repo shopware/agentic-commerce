@@ -20,29 +20,14 @@ use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
-use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
 use Swag\AgenticCommerce\Ucp\Mcp\Api\UcpMcpProxyController;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
-use Ucp\Sdk\Enum\SignaturePolicy;
-use Ucp\Sdk\Exception\SignatureException;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Internal\Service\DefaultHttpRequestContextFactory;
-use Ucp\Sdk\Model\Config\RuntimeConfiguration;
-use Ucp\Sdk\Model\Http\HttpRequest;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Repository\NegotiationSessionRepositoryInterface;
-use Ucp\Sdk\Service\AgentProfileFetcherInterface;
-use Ucp\Sdk\Service\CapabilityNegotiatorInterface;
-use Ucp\Sdk\Service\EventDispatcherInterface;
-use Ucp\Sdk\Service\HttpRequestContextFactoryInterface;
-use Ucp\Sdk\Service\ProfileBuilderInterface;
-use Ucp\Sdk\Service\RequestSignatureServiceInterface;
-use Ucp\Sdk\Service\RuntimeConfigurationResolverInterface;
-use Ucp\Sdk\Symfony\UcpSdkConfiguration;
+use Ucp\Sdk\Config\RuntimeConfig;
+use Ucp\Sdk\Config\SecurityConfig;
 
 /** @internal */
 final class UcpMcpProxyControllerTest extends TestCase
@@ -83,15 +68,11 @@ final class UcpMcpProxyControllerTest extends TestCase
         $kernel = $this->createMock(HttpKernelInterface::class);
         $kernel->expects(self::never())->method('handle');
 
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->expects(self::never())->method('create');
-
         $controller = $this->controller(
             $this->knownDomains(),
             $this->knownSalesChannels(),
             new UcpConfig(active: false, enabledTransports: ['mcp']),
             $kernel,
-            $requestContextFactory,
         );
 
         $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST));
@@ -105,15 +86,11 @@ final class UcpMcpProxyControllerTest extends TestCase
         $kernel = $this->createMock(HttpKernelInterface::class);
         $kernel->expects(self::never())->method('handle');
 
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->expects(self::never())->method('create');
-
         $controller = $this->controller(
             $this->knownDomains(),
             $this->knownSalesChannels(),
             new UcpConfig(active: true, enabledTransports: ['rest']),
             $kernel,
-            $requestContextFactory,
         );
 
         $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST));
@@ -127,15 +104,11 @@ final class UcpMcpProxyControllerTest extends TestCase
         $kernel = $this->createMock(HttpKernelInterface::class);
         $kernel->expects(self::never())->method('handle');
 
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->expects(self::never())->method('create');
-
         $controller = $this->controller(
             $this->knownDomains(),
             $this->knownSalesChannels(),
             new UcpConfig(active: true, enabledTransports: ['mcp']),
             $kernel,
-            $requestContextFactory,
             new ShopwareVersionDetector(versionOverride: '6.6.0.0'),
         );
 
@@ -145,130 +118,16 @@ final class UcpMcpProxyControllerTest extends TestCase
     }
 
     #[Test]
-    public function testItMapsSignatureFailuresWithoutDispatching(): void
+    public function testItRejectsOversizedBodiesBeforeDispatching(): void
     {
         $kernel = $this->createMock(HttpKernelInterface::class);
         $kernel->expects(self::never())->method('handle');
-
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->expects(self::once())
-            ->method('create')
-            ->willThrowException(new SignatureException('Missing request signature for strict policy request.'));
 
         $controller = $this->controller(
             $this->knownDomains(),
             $this->knownSalesChannels(),
             new UcpConfig(active: true, enabledTransports: ['mcp']),
             $kernel,
-            $requestContextFactory,
-        );
-
-        $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST));
-
-        self::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
-        self::assertStringContainsString('Missing request signature', (string) $response->getContent());
-    }
-
-    #[Test]
-    public function testItMapsValidationFailuresWithoutDispatching(): void
-    {
-        $kernel = $this->createMock(HttpKernelInterface::class);
-        $kernel->expects(self::never())->method('handle');
-
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->expects(self::once())
-            ->method('create')
-            ->willThrowException(new ValidationException('Invalid UCP request.', ['$.headers.ucp-agent is invalid']));
-
-        $controller = $this->controller(
-            $this->knownDomains(),
-            $this->knownSalesChannels(),
-            new UcpConfig(active: true, enabledTransports: ['mcp']),
-            $kernel,
-            $requestContextFactory,
-        );
-
-        $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST));
-
-        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode());
-
-        $payload = json_decode((string) $response->getContent(), true, flags: \JSON_THROW_ON_ERROR);
-        self::assertSame('$.headers.ucp-agent is invalid', $payload['messages'][0]['content']);
-    }
-
-    #[Test]
-    public function testItRejectsDisallowedAgentProfileHostThroughSdkFactory(): void
-    {
-        $kernel = $this->createMock(HttpKernelInterface::class);
-        $kernel->expects(self::never())->method('handle');
-
-        $agentProfileFetcher = $this->createMock(AgentProfileFetcherInterface::class);
-        $agentProfileFetcher->expects(self::never())->method('fetch');
-
-        $requestSignatureService = $this->createMock(RequestSignatureServiceInterface::class);
-        $requestSignatureService->expects(self::never())->method('verify');
-
-        $capabilityNegotiator = $this->createMock(CapabilityNegotiatorInterface::class);
-        $capabilityNegotiator->expects(self::never())->method('negotiate');
-
-        $requestContextFactory = new DefaultHttpRequestContextFactory(
-            new class implements RuntimeConfigurationResolverInterface {
-                public function resolve(HttpRequest $request): RuntimeConfiguration
-                {
-                    return new RuntimeConfiguration(
-                        '2026-08-25',
-                        'https://shop.example',
-                        SignaturePolicy::Log,
-                        true,
-                        ['trusted.example'],
-                    );
-                }
-            },
-            $agentProfileFetcher,
-            $requestSignatureService,
-            $capabilityNegotiator,
-            // Named: SDK main reorders these four and makes them required; 0.0.7 has them optional.
-            negotiationSessionRepository: $this->createMock(NegotiationSessionRepositoryInterface::class),
-            eventDispatcher: $this->createMock(EventDispatcherInterface::class),
-            profileBuilder: $this->createMock(ProfileBuilderInterface::class),
-            merchantAuthorizationService: null,
-        );
-
-        $controller = $this->controller(
-            $this->knownDomains(),
-            $this->knownSalesChannels(),
-            new UcpConfig(active: true, enabledTransports: ['mcp']),
-            $kernel,
-            $requestContextFactory,
-        );
-
-        $request = Request::create(
-            'https://shop.example/ucp/mcp',
-            Request::METHOD_POST,
-            server: ['HTTP_UCP_AGENT' => 'profile="https://evil.example/profile"'],
-        );
-
-        $response = $controller->proxy($request);
-
-        self::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
-        self::assertStringContainsString('Platform profile host is not allowed', (string) $response->getContent());
-    }
-
-    #[Test]
-    public function testItRejectsOversizedBodiesBeforeSignatureVerification(): void
-    {
-        $kernel = $this->createMock(HttpKernelInterface::class);
-        $kernel->expects(self::never())->method('handle');
-
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->expects(self::never())->method('create');
-
-        $controller = $this->controller(
-            $this->knownDomains(),
-            $this->knownSalesChannels(),
-            new UcpConfig(active: true, enabledTransports: ['mcp']),
-            $kernel,
-            $requestContextFactory,
             sdkConfiguration: $this->sdkConfiguration(maxRequestBodyBytes: 4),
         );
 
@@ -285,34 +144,19 @@ final class UcpMcpProxyControllerTest extends TestCase
     public function testItProxiesWithoutForwardingBrowserCookies(): void
     {
         $accessKey = 'store-api-access-key';
-        $context = new RequestContext('shop.example');
-
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->expects(self::once())
-            ->method('create')
-            ->with(self::callback(static function (HttpRequest $request): bool {
-                self::assertSame(Request::METHOD_POST, $request->method);
-                self::assertSame('https://shop.example/ucp/mcp?foo=bar', $request->absoluteUri);
-                self::assertSame('bar', $request->query['foo']);
-                self::assertSame('keep-me', $request->headers['idempotency-key']);
-                self::assertSame('{"jsonrpc":"2.0","method":"tools/list","id":1}', $request->body);
-
-                return true;
-            }))
-            ->willReturn($context);
 
         $kernel = $this->createMock(HttpKernelInterface::class);
         $kernel->expects(self::once())
             ->method('handle')
             ->with(
-                self::callback(static function (Request $request) use ($accessKey, $context): bool {
+                self::callback(static function (Request $request) use ($accessKey): bool {
                     self::assertSame('/store-api/_mcp', $request->getPathInfo());
                     self::assertSame('foo=bar', $request->getQueryString());
                     self::assertSame([], $request->cookies->all());
                     self::assertNull($request->headers->get('cookie'));
                     self::assertSame($accessKey, $request->headers->get(PlatformRequest::HEADER_ACCESS_KEY));
                     self::assertSame('keep-me', $request->headers->get('idempotency-key'));
-                    self::assertSame($context, $request->attributes->get(SymfonyRequestContextFactory::REQUEST_CONTEXT_ATTRIBUTE));
+                    self::assertSame('{"jsonrpc":"2.0","method":"tools/list","id":1}', $request->getContent());
                     self::assertNull($request->headers->get('sw-secret-access-key'));
 
                     return true;
@@ -326,7 +170,6 @@ final class UcpMcpProxyControllerTest extends TestCase
             $this->knownSalesChannels($accessKey),
             new UcpConfig(active: true, enabledTransports: ['mcp']),
             $kernel,
-            $requestContextFactory,
         );
 
         $request = Request::create(
@@ -343,15 +186,11 @@ final class UcpMcpProxyControllerTest extends TestCase
         $response = $controller->proxy($request);
 
         self::assertSame('proxied', $response->getContent());
-        self::assertSame($context, $request->attributes->get(SymfonyRequestContextFactory::REQUEST_CONTEXT_ATTRIBUTE));
     }
 
     #[Test]
     public function testItPinsTheUcpToolsetOnTheMainRequest(): void
     {
-        $requestContextFactory = $this->createStub(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->method('create')->willReturn(new RequestContext('shop.example'));
-
         $kernel = $this->createMock(HttpKernelInterface::class);
         $kernel->expects(self::once())
             ->method('handle')
@@ -368,7 +207,6 @@ final class UcpMcpProxyControllerTest extends TestCase
             $this->knownSalesChannels('store-api-access-key'),
             new UcpConfig(active: true, enabledTransports: ['mcp']),
             $kernel,
-            $requestContextFactory,
         );
 
         $request = Request::create('https://shop.example/ucp/mcp?toolsets=order', Request::METHOD_POST, content: '{"jsonrpc":"2.0","method":"tools/list","id":1}');
@@ -382,9 +220,6 @@ final class UcpMcpProxyControllerTest extends TestCase
     #[Test]
     public function testItDoesNotPinTheUcpToolsetTwice(): void
     {
-        $requestContextFactory = $this->createStub(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->method('create')->willReturn(new RequestContext('shop.example'));
-
         $kernel = $this->createStub(HttpKernelInterface::class);
         $kernel->method('handle')->willReturn(new Response('proxied'));
 
@@ -393,7 +228,6 @@ final class UcpMcpProxyControllerTest extends TestCase
             $this->knownSalesChannels('store-api-access-key'),
             new UcpConfig(active: true, enabledTransports: ['mcp']),
             $kernel,
-            $requestContextFactory,
         );
 
         $request = Request::create('https://shop.example/ucp/mcp?toolsets=ucp,%20,order', Request::METHOD_POST, content: '{}');
@@ -409,15 +243,11 @@ final class UcpMcpProxyControllerTest extends TestCase
         $kernel = $this->createMock(HttpKernelInterface::class);
         $kernel->expects(self::never())->method('handle');
 
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->expects(self::never())->method('create');
-
         $controller = $this->controller(
             $this->knownDomains(),
             $this->knownSalesChannels(),
             new UcpConfig(active: false, enabledTransports: ['mcp']),
             $kernel,
-            $requestContextFactory,
         );
 
         $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_OPTIONS));
@@ -426,7 +256,7 @@ final class UcpMcpProxyControllerTest extends TestCase
     }
 
     #[Test]
-    public function testItForwardsOptionsRequestsWithoutSignatureVerificationWhenMcpIsAvailable(): void
+    public function testItForwardsOptionsRequestsWhenMcpIsAvailable(): void
     {
         $kernel = $this->createMock(HttpKernelInterface::class);
         $kernel->expects(self::once())
@@ -434,15 +264,11 @@ final class UcpMcpProxyControllerTest extends TestCase
             ->with(self::isInstanceOf(Request::class), HttpKernelInterface::SUB_REQUEST)
             ->willReturn(new Response('', Response::HTTP_NO_CONTENT));
 
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->expects(self::never())->method('create');
-
         $controller = $this->controller(
             $this->knownDomains(),
             $this->knownSalesChannels(),
             new UcpConfig(active: true, enabledTransports: ['mcp']),
             $kernel,
-            $requestContextFactory,
         );
 
         $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_OPTIONS));
@@ -455,9 +281,8 @@ final class UcpMcpProxyControllerTest extends TestCase
         SalesChannelCollection $salesChannels,
         UcpConfig $config,
         ?HttpKernelInterface $kernel = null,
-        ?HttpRequestContextFactoryInterface $requestContextFactory = null,
         ?ShopwareVersionDetector $versionDetector = null,
-        ?UcpSdkConfiguration $sdkConfiguration = null,
+        ?RuntimeConfig $sdkConfiguration = null,
     ): UcpMcpProxyController {
         return new UcpMcpProxyController(
             $kernel ?? $this->createMock(HttpKernelInterface::class),
@@ -465,17 +290,8 @@ final class UcpMcpProxyControllerTest extends TestCase
             $this->salesChannelRepository($salesChannels),
             $this->configService($config),
             $versionDetector ?? new ShopwareVersionDetector(versionOverride: '6.7.0.0'),
-            new SymfonyRequestContextFactory($requestContextFactory ?? $this->requestContextFactory()),
             $sdkConfiguration ?? $this->sdkConfiguration(),
         );
-    }
-
-    private function requestContextFactory(): HttpRequestContextFactoryInterface
-    {
-        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
-        $requestContextFactory->method('create')->willReturn(new RequestContext('shop.example'));
-
-        return $requestContextFactory;
     }
 
     private function configService(UcpConfig $config): UcpConfigService
@@ -505,32 +321,11 @@ final class UcpMcpProxyControllerTest extends TestCase
         return new UcpConfigService($repository, $legacyStore);
     }
 
-    private function sdkConfiguration(int $maxRequestBodyBytes = 1048576): UcpSdkConfiguration
+    private function sdkConfiguration(int $maxRequestBodyBytes = 1048576): RuntimeConfig
     {
-        return new UcpSdkConfiguration(
-            '2026-08-25',
-            null,
-            [],
-            'strict',
-            [],
-            true,
-            86400,
-            $maxRequestBodyBytes,
-            300,
-            86400,
-            300,
-            300,
-            [],
-            true,
-            'default',
-            'ES256',
-            '+30 days',
-            '+30 days',
-            1048576,
-            5,
-            false,
-            'sqlite:///:memory:',
-        );
+        return RuntimeConfig::builder('https://shop.example')
+            ->withSecurity(new SecurityConfig(maxRequestBodyBytes: $maxRequestBodyBytes))
+            ->build();
     }
 
     private function domainResolver(SalesChannelDomainCollection $domains): SalesChannelDomainResolver

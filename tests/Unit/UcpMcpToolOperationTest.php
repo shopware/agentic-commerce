@@ -7,151 +7,173 @@ namespace Swag\AgenticCommerce\Tests\Unit;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
+use Psr\Log\LoggerInterface;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
-use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCancelTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCreateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartGetTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCancelTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpDiscountApplyTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpMcpToolContext;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
-use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Config\RuntimeConfiguration;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\CapabilityRegistryInterface;
-use Ucp\Sdk\Service\HttpRequestContextFactoryInterface;
-use Ucp\Sdk\Service\IdempotencyServiceInterface;
-use Ucp\Sdk\Service\ProtocolValidatorInterface;
-use Ucp\Sdk\Symfony\Bridge\HttpPayloadMapper;
-use Ucp\Sdk\Symfony\Operation\ShoppingOperationExecutor;
+use Ucp\Sdk\Config\RuntimeConfig;
+use Ucp\Sdk\Domain\Http\HttpRequest;
+use Ucp\Sdk\Domain\Http\HttpResponse;
+use Ucp\Sdk\Domain\Http\TransportResponse;
+use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Error\JsonRpcErrorRenderer;
+use Ucp\Sdk\Error\RestErrorRenderer;
+use Ucp\Sdk\Kernel\Operation\McpTransportBinding;
+use Ucp\Sdk\Kernel\Operation\OperationCall;
+use Ucp\Sdk\Kernel\Operation\OperationRegistry;
+use Ucp\Sdk\Kernel\Pipeline\PipelineStageInterface;
+use Ucp\Sdk\Kernel\RequestContext;
+use Ucp\Sdk\Kernel\ResponseEnvelopeAssembler;
+use Ucp\Sdk\Kernel\UcpKernel;
+use Ucp\Sdk\Module\CartModule;
+use Ucp\Sdk\Module\CatalogModule;
+use Ucp\Sdk\Provider\CartProviderInterface;
+use Ucp\Sdk\Provider\CatalogProviderInterface;
+use Ucp\Sdk\Service\DiagnosticLoggerInterface;
+use Ucp\Sdk\Service\PublicRequestUriResolverInterface;
+use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
+use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 
 /**
- * Drives each tool through the real SDK executor up to protocol validation, which refuses the
- * request, so the test pins the operation a tool asks for and how a refusal reaches the agent.
+ * Sends each tool's `tools/call` through a real SDK kernel and the SDK's own MCP binding, so the
+ * test pins the operation the SDK runs for what an agent sends to the tool.
  *
  * @internal
  */
 #[CoversClass(UcpCartCancelTool::class)]
+#[CoversClass(UcpCartCreateTool::class)]
 #[CoversClass(UcpCartGetTool::class)]
+#[CoversClass(UcpCartUpdateTool::class)]
 #[CoversClass(UcpCatalogLookupTool::class)]
 #[CoversClass(UcpCatalogSearchTool::class)]
-#[CoversClass(UcpCheckoutCancelTool::class)]
-#[CoversClass(UcpCheckoutGetTool::class)]
-#[CoversClass(UcpDiscountApplyTool::class)]
-#[CoversClass(UcpOrderGetTool::class)]
 final class UcpMcpToolOperationTest extends TestCase
 {
-    private ProtocolValidatorInterface&MockObject $protocolValidator;
+    private const META = ['ucp-agent' => ['profile' => 'https://agent.example/profile']];
 
-    private ShoppingOperationExecutor $executor;
+    private ?OperationCall $resolved = null;
 
-    private UcpMcpToolContext $toolContext;
+    private UcpKernel $kernel;
 
     protected function setUp(): void
     {
-        $this->protocolValidator = $this->createMock(ProtocolValidatorInterface::class);
-        $this->executor = new ShoppingOperationExecutor(
-            $this->createMock(CapabilityRegistryInterface::class),
-            $this->protocolValidator,
-            new HttpPayloadMapper(),
-            [],
-            [],
-            [],
-            new EventDispatcher(),
-        );
+        $binding = new McpTransportBinding(new OperationRegistry([
+            new CatalogModule($this->createMock(CatalogProviderInterface::class)),
+            new CartModule($this->createMock(CartProviderInterface::class)),
+        ]));
 
-        $request = Request::create('https://shop.example/ucp/mcp');
-        $request->attributes->set(SymfonyRequestContextFactory::REQUEST_CONTEXT_ATTRIBUTE, new RequestContext(
-            'shop.example',
-            runtimeConfiguration: new RuntimeConfiguration('2026-08-25', 'https://shop.example', idempotencyRequired: false),
-        ));
-        $requestStack = new RequestStack();
-        $requestStack->push($request);
+        $stage = $this->createMock(PipelineStageInterface::class);
+        $stage->method('order')->willReturn(0);
+        $stage->method('process')->willReturnCallback(function (RequestContext $context) use ($binding): TransportResponse {
+            $this->resolved = $binding->resolve($context);
 
-        $this->toolContext = new UcpMcpToolContext(
-            new SymfonyRequestContextFactory($this->createMock(HttpRequestContextFactoryInterface::class)),
-            $this->createMock(IdempotencyServiceInterface::class),
-            $requestStack,
-            $this->createMock(Connection::class),
-            new NullLogger(),
-            true,
-        );
+            return new TransportResponse(Transport::Mcp, new HttpResponse(200, [], '{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"ucp":{"status":"success"}}}}'));
+        });
+
+        $uris = $this->createMock(PublicRequestUriResolverInterface::class);
+        $uris->method('resolve')->willReturnCallback(static fn (HttpRequest $request): string => $request->absoluteUri);
+
+        $configs = $this->createMock(RuntimeConfigResolverInterface::class);
+        $configs->method('resolve')->willReturn(RuntimeConfig::builder('https://shop.example')->build());
+
+        $this->kernel = new UcpKernel([$stage], $uris, $configs, new ResponseEnvelopeAssembler(), new RestErrorRenderer(), new JsonRpcErrorRenderer(), $this->createMock(DiagnosticLoggerInterface::class));
     }
 
     /**
-     * @param \Closure(ShoppingOperationExecutor, UcpMcpToolContext): (McpToolResult|string) $call
-     * @param array<string, mixed>                                                           $payload
+     * @param \Closure(UcpMcpToolContext): (McpToolResult|string) $invoke    the tool, called with the arguments core's MCP server decoded from $arguments
+     * @param array<string, mixed>                                $arguments the `tools/call` arguments the agent sent
+     * @param array<string, mixed>                                $payload
      */
     #[DataProvider('toolCalls')]
-    public function testToolRendersARefusedOperationAsAToolError(\Closure $call, string $operation, array $payload): void
+    #[Test]
+    public function testTheSdkRunsTheOperationTheBindingNamesForTheTool(\Closure $invoke, string $tool, array $arguments, string $operation, ?string $resourceId, array $payload): void
     {
-        $this->protocolValidator->expects(self::once())
-            ->method('validateRequest')
-            ->with($operation, $payload)
-            ->willThrowException(new ValidationException('Request does not match the schema.', ['$.id is invalid']));
-
-        $result = $call($this->executor, $this->toolContext);
+        $result = $invoke($this->toolContext($tool, $arguments));
 
         self::assertInstanceOf(McpToolResult::class, $result);
-        $error = $result->error;
-        self::assertNotNull($error);
-        self::assertSame('Request does not match the schema.', $error->message);
-        self::assertSame(['$.id is invalid'], $error->details['violations'] ?? null);
+        self::assertFalse($result->isError());
+        self::assertNotNull($this->resolved);
+        self::assertSame($operation, $this->resolved->operation);
+        self::assertSame($resourceId, $this->resolved->resourceId);
+        self::assertSame($payload, $this->resolved->payload);
     }
 
     /**
-     * @return iterable<string, array{\Closure(ShoppingOperationExecutor, UcpMcpToolContext): (McpToolResult|string), string, array<string, mixed>}>
+     * @return iterable<string, array{\Closure(UcpMcpToolContext): (McpToolResult|string), string, array<string, mixed>, string, string|null, array<string, mixed>}>
      */
     public static function toolCalls(): iterable
     {
-        yield 'search_catalog sends the query and limit' => [
-            static fn (ShoppingOperationExecutor $executor, UcpMcpToolContext $context) => (new UcpCatalogSearchTool($executor, $context))('shoes', 5),
-            'catalog.search',
-            ['query' => 'shoes', 'limit' => 5],
+        yield 'search_catalog sends the catalog request' => [
+            static fn (UcpMcpToolContext $context) => (new UcpCatalogSearchTool($context))(self::META, ['query' => 'shoes']),
+            'search_catalog',
+            ['meta' => self::META, 'catalog' => ['query' => 'shoes']],
+            'search_catalog',
+            null,
+            ['query' => 'shoes'],
         ];
-        yield 'lookup_catalog decodes the id list' => [
-            static fn (ShoppingOperationExecutor $executor, UcpMcpToolContext $context) => (new UcpCatalogLookupTool($executor, $context))('["p-1","p-2"]'),
-            'catalog.lookup',
+        yield 'lookup_catalog sends the ids' => [
+            static fn (UcpMcpToolContext $context) => (new UcpCatalogLookupTool($context))(self::META, ['ids' => ['p-1', 'p-2']]),
+            'lookup_catalog',
+            ['meta' => self::META, 'catalog' => ['ids' => ['p-1', 'p-2']]],
+            'lookup_catalog',
+            null,
             ['ids' => ['p-1', 'p-2']],
         ];
+        yield 'create_cart sends the cart' => [
+            static fn (UcpMcpToolContext $context) => (new UcpCartCreateTool($context))(self::META, ['line_items' => [['item' => ['id' => 'p-1'], 'quantity' => 1]]], false),
+            'create_cart',
+            ['meta' => self::META, 'cart' => ['line_items' => [['item' => ['id' => 'p-1'], 'quantity' => 1]]], 'dryRun' => false],
+            'create_cart',
+            null,
+            ['line_items' => [['item' => ['id' => 'p-1'], 'quantity' => 1]]],
+        ];
         yield 'get_cart sends the cart id' => [
-            static fn (ShoppingOperationExecutor $executor, UcpMcpToolContext $context) => (new UcpCartGetTool($executor, $context))('cart-1'),
-            'cart.get',
-            ['id' => 'cart-1'],
+            static fn (UcpMcpToolContext $context) => (new UcpCartGetTool($context))(self::META, 'cart-1'),
+            'get_cart',
+            ['meta' => self::META, 'id' => 'cart-1'],
+            'get_cart',
+            'cart-1',
+            [],
+        ];
+        yield 'update_cart sends the cart id and the cart' => [
+            static fn (UcpMcpToolContext $context) => (new UcpCartUpdateTool($context))(self::META, 'cart-1', ['line_items' => [], 'discounts' => ['codes' => ['SAVE10']]], false),
+            'update_cart',
+            ['meta' => self::META, 'id' => 'cart-1', 'cart' => ['line_items' => [], 'discounts' => ['codes' => ['SAVE10']]], 'dryRun' => false],
+            'update_cart',
+            'cart-1',
+            ['line_items' => [], 'discounts' => ['codes' => ['SAVE10']]],
         ];
         yield 'cancel_cart sends the cart id' => [
-            static fn (ShoppingOperationExecutor $executor, UcpMcpToolContext $context) => (new UcpCartCancelTool($executor, $context))('cart-1', false),
-            'cart.cancel',
-            ['id' => 'cart-1'],
+            static fn (UcpMcpToolContext $context) => (new UcpCartCancelTool($context))(self::META, 'cart-1', false),
+            'cancel_cart',
+            ['meta' => self::META, 'id' => 'cart-1', 'dryRun' => false],
+            'cancel_cart',
+            'cart-1',
+            [],
         ];
-        yield 'apply_discount sends the cart id and code' => [
-            static fn (ShoppingOperationExecutor $executor, UcpMcpToolContext $context) => (new UcpDiscountApplyTool($executor, $context))('cart-1', 'SAVE10', false),
-            'discount.apply',
-            ['cart_id' => 'cart-1', 'code' => 'SAVE10'],
-        ];
-        yield 'get_checkout sends the checkout id' => [
-            static fn (ShoppingOperationExecutor $executor, UcpMcpToolContext $context) => (new UcpCheckoutGetTool($executor, $context))('checkout-1'),
-            'checkout.get',
-            ['id' => 'checkout-1'],
-        ];
-        yield 'cancel_checkout sends the checkout id' => [
-            static fn (ShoppingOperationExecutor $executor, UcpMcpToolContext $context) => (new UcpCheckoutCancelTool($executor, $context))('checkout-1', false),
-            'checkout.cancel',
-            ['id' => 'checkout-1'],
-        ];
-        yield 'get_order sends the order id' => [
-            static fn (ShoppingOperationExecutor $executor, UcpMcpToolContext $context) => (new UcpOrderGetTool($executor, $context))('order-1'),
-            'order.get',
-            ['id' => 'order-1'],
-        ];
+    }
+
+    /**
+     * @param array<string, mixed> $arguments
+     */
+    private function toolContext(string $tool, array $arguments): UcpMcpToolContext
+    {
+        $requestStack = new RequestStack();
+        $requestStack->push(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST, content: json_encode([
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'tools/call',
+            'params' => ['name' => $tool, 'arguments' => $arguments],
+        ], \JSON_THROW_ON_ERROR)));
+
+        return new UcpMcpToolContext($this->kernel, new SymfonyHttpBridge(), $requestStack, $this->createMock(Connection::class), $this->createMock(LoggerInterface::class), true);
     }
 }
