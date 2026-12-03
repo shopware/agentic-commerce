@@ -10,7 +10,6 @@ use PHPUnit\Framework\TestCase;
 use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\InvoicePayment;
 use Shopware\Core\Checkout\Payment\SalesChannel\AbstractPaymentMethodRoute;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
-use Swag\AgenticCommerce\Ucp\Capability\IdentityLinkingCapability;
 use Swag\AgenticCommerce\Ucp\Capability\PaymentTokenizationCapability;
 use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
@@ -24,7 +23,6 @@ use Ucp\Sdk\Model\RequestContext;
 use Ucp\Sdk\Service\PaymentHandlerRegistryInterface;
 
 /** @internal */
-#[CoversClass(IdentityLinkingCapability::class)]
 #[CoversClass(PaymentTokenizationCapability::class)]
 #[CoversClass(ShopwareOfflinePaymentHandler::class)]
 final class UcpExtensionCapabilityTest extends TestCase
@@ -32,11 +30,6 @@ final class UcpExtensionCapabilityTest extends TestCase
     #[Test]
     public function testItExposesOptionalCapabilityDescriptors(): void
     {
-        self::assertSame(
-            UcpCapabilityCatalog::DESCRIPTOR_IDENTITY_LINKING,
-            (new IdentityLinkingCapability([]))->describe()->name,
-        );
-
         self::assertSame(
             UcpCapabilityCatalog::DESCRIPTOR_PAYMENT_TOKENIZATION,
             (new PaymentTokenizationCapability(new PaymentHandlerRegistryStub([])))->describe()->name,

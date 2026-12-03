@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Identity;
 
 use Shopware\Core\Framework\Log\Package;
-use Ucp\Sdk\Exception\OAuthException;
 
 /** @internal */
 #[Package('framework')]
@@ -56,9 +55,9 @@ final class UcpOAuthScopeRegistry
 
     /**
      * An empty request gets the core scopes only, so installing an extension never widens what a
-     * client that omits `scope` is granted; anything unsupported is rejected.
+     * client that omits `scope` is granted. Null when any requested scope is unsupported.
      */
-    public function normalize(string $scope): string
+    public function normalize(string $scope): ?string
     {
         $supported = $this->supported();
 
@@ -67,9 +66,8 @@ final class UcpOAuthScopeRegistry
             return implode(' ', self::CORE_SCOPES);
         }
 
-        $unsupported = array_values(array_diff($requested, $supported));
-        if ([] !== $unsupported) {
-            throw new OAuthException(\sprintf('Unsupported OAuth scope "%s". Supported scopes: %s.', $unsupported[0], implode(' ', $supported)));
+        if ([] !== array_diff($requested, $supported)) {
+            return null;
         }
 
         return implode(' ', array_values(array_unique($requested)));

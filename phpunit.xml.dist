@@ -22,7 +22,6 @@
             <exclude>tests/Unit/CompletionPaymentResultTest.php</exclude>
             <exclude>tests/Unit/GuestCustomerAddressResolverTest.php</exclude>
             <exclude>tests/Unit/GuestCustomerContextProvisionerTest.php</exclude>
-            <exclude>tests/Unit/OAuthClientBindingValidatorTest.php</exclude>
             <exclude>tests/Unit/OfflinePaymentHandlerProfileContributorTest.php</exclude>
             <exclude>tests/Unit/OrderPermalinkBuilderTest.php</exclude>
             <exclude>tests/Unit/OrderStateSubscriberTest.php</exclude>
@@ -32,7 +31,6 @@
             <exclude>tests/Unit/ShopwareCheckoutAdapterTest.php</exclude>
             <exclude>tests/Unit/ShopwareDataMapperTest.php</exclude>
             <exclude>tests/Unit/ShopwareEmbeddedPageRendererTest.php</exclude>
-            <exclude>tests/Unit/ShopwareIdentityLinkingAdapterTest.php</exclude>
             <exclude>tests/Unit/ShopwareOfflinePaymentHandlerTest.php</exclude>
             <exclude>tests/Unit/ShopwareOrderGatewayTest.php</exclude>
             <exclude>tests/Unit/ShopwareOrderPaymentGatewayTest.php</exclude>
@@ -41,7 +39,6 @@
             <exclude>tests/Unit/UcpCheckoutCompletionPreviewTest.php</exclude>
             <exclude>tests/Unit/UcpExtensionCapabilityTest.php</exclude>
             <exclude>tests/Unit/UcpMcpCheckoutToolContractTest.php</exclude>
-            <exclude>tests/Unit/UcpOAuthScopeRegistryTest.php</exclude>
             <exclude>tests/Unit/UcpResponseSchemaTest.php</exclude>
         </testsuite>
         <!-- DB-backed integration tests (real Doctrine connection via the kernel), e.g. the
@@ -79,7 +76,6 @@
             <file>src/Ucp/Adapter/ShopwareOrderAdapter.php</file>
             <file>src/Ucp/Capability/CapabilityGuard.php</file>
             <file>src/Ucp/Capability/CheckoutCapability.php</file>
-            <file>src/Ucp/Capability/IdentityLinkingCapability.php</file>
             <file>src/Ucp/Capability/OrderCapability.php</file>
             <file>src/Ucp/Capability/PaymentTokenizationCapability.php</file>
             <file>src/Ucp/Checkout/CheckoutCompleter.php</file>
@@ -110,9 +106,6 @@
             <file>src/Ucp/Gateway/ShopwareDataMapperInterface.php</file>
             <file>src/Ucp/Gateway/ShopwareOrderGateway.php</file>
             <file>src/Ucp/Gateway/ShopwareOrderPaymentGateway.php</file>
-            <file>src/Ucp/Identity/OAuthClientBindingValidator.php</file>
-            <file>src/Ucp/Identity/ShopwareIdentityLinkingAdapter.php</file>
-            <file>src/Ucp/Identity/UcpOAuthScopeRegistry.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutCancelTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutCompleteTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutCompletionPayment.php</file>

@@ -54,12 +54,6 @@ parameters:
 			path: src/Ucp/Identity/DoctrineDbalUcpOAuthStore.php
 
 		-
-			message: '#^Do not use hash function, use class Shopware\\Core\\Framework\\Util\\Hasher instead\.$#'
-			identifier: shopware.hasher
-			count: 1
-			path: src/Ucp/Identity/ShopwareIdentityLinkingAdapter.php
-
-		-
 			message: '#^Method Swag\\AgenticCommerce\\Ucp\\Config\\UcpConfigRepositoryInterface@anonymous/tests/Integration/EmbeddedResponseListenerTest\.php\:69\:\:find\(\) never returns null so it can be removed from the return type\.$#'
 			identifier: return.unusedType
 			count: 1

@@ -8,7 +8,6 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Swag\AgenticCommerce\Ucp\Identity\AbstractUcpOAuthScopeProvider;
 use Swag\AgenticCommerce\Ucp\Identity\UcpOAuthScopeRegistry;
-use Ucp\Sdk\Exception\OAuthException;
 
 /** @internal */
 final class UcpOAuthScopeRegistryTest extends TestCase
@@ -46,14 +45,17 @@ final class UcpOAuthScopeRegistryTest extends TestCase
     }
 
     #[Test]
-    public function testAnUnregisteredScopeIsRejectedAndTheMessageNamesTheSupportedSet(): void
+    public function testARequestWithAnyUnregisteredScopeIsRefused(): void
     {
         $registry = $this->registryWith('com.vendor.scope:manage');
 
-        $this->expectException(OAuthException::class);
-        $this->expectExceptionMessage('Unsupported OAuth scope "com.vendor.other:manage". Supported scopes: dev.ucp.shopping.cart:manage dev.ucp.shopping.order:read dev.ucp.shopping.order:manage com.vendor.scope:manage.');
+        static::assertNull($registry->normalize('com.vendor.scope:manage com.vendor.other:manage'));
+    }
 
-        $registry->normalize('com.vendor.other:manage');
+    #[Test]
+    public function testARepeatedScopeIsGrantedOnce(): void
+    {
+        static::assertSame('dev.ucp.shopping.order:read', (new UcpOAuthScopeRegistry())->normalize('dev.ucp.shopping.order:read  dev.ucp.shopping.order:read'));
     }
 
     #[Test]

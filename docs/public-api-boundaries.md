@@ -30,8 +30,9 @@ Public contracts:
   `UcpOAuthScopeRegistry` merges them with the scopes this plugin's own capabilities answer for.
   Registered scopes are advertised in `scopes_supported` on
   `/.well-known/oauth-authorization-server` and are grantable in an authorization request; an
-  unregistered scope is still rejected with `Unsupported OAuth scope`. The extension authorizes its
-  own routes -- the scope string is carried on the token, nothing else is granted by registering it.
+  authorization request for an unregistered scope is still answered with `invalid_scope`. The
+  extension authorizes its own routes -- the scope string is carried on the token, nothing else is
+  granted by registering it.
 
 Internal by default:
 
