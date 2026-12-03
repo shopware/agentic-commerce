@@ -154,7 +154,7 @@ expose UCP.
 | `ucp:config:show --sales-channel=…`                                            | Print the resolved UCP config for a channel.                                                                                                                  |
 | `ucp:config:set --sales-channel=… …`                                           | Set the non-UI config fields (below). Only the options you pass change; the rest is preserved by a merge, so admin-managed Exposure fields are never reset.   |
 | `ucp:dev:request [operation] [--id=…] --base-uri=…`                            | SDK command. Print a ready-to-run `curl` for a UCP operation with the shop's own profile as the agent (needs the development mode from step 2 above).         |
-| `ucp:signing-keys:{generate,list,show-public,retire,delete} --sales-channel=…` | Manage a channel's signing keys — thin subclasses of the SDK commands that map `--sales-channel` to the SDK tenant.                                           |
+| `ucp:signing-keys:{generate,list,show-public,retire,delete} --sales-channel=…` | Manage a channel's signing keys: the SDK commands, with `--sales-channel` in place of their `--tenant`.                                                       |
 
 `ucp:config:set` fields (run it with `--help` for per-option examples):
 

@@ -130,14 +130,14 @@ export class UcpConsole {
         return this.run('ucp:signing-keys:generate', [
             `--sales-channel=${salesChannelId}`,
             `--kid=${kid}`,
-            `--algorithm=${algorithm}`,
+            `--alg=${algorithm}`,
         ]);
     }
 
     listSigningKeys(salesChannelId: string): SigningKeySummary[] {
         const { stdout } = this.run('ucp:signing-keys:list', [`--sales-channel=${salesChannelId}`]);
 
-        return parseJsonOutput<SigningKeySummary[]>(stdout, 'ucp:signing-keys:list');
+        return parseTableOutput(stdout);
     }
 
     showPublicSigningKeys(salesChannelId: string): unknown {
@@ -146,13 +146,27 @@ export class UcpConsole {
         return parseJsonOutput<unknown>(stdout, 'ucp:signing-keys:show-public');
     }
 
+    /** Retires at once (no grace window), so the key leaves the profile right away. */
     retireSigningKey(salesChannelId: string, kid: string): ConsoleResult {
-        return this.run('ucp:signing-keys:retire', [`--sales-channel=${salesChannelId}`, `--kid=${kid}`]);
+        return this.run('ucp:signing-keys:retire', [`--sales-channel=${salesChannelId}`, '--grace-seconds=0', '--', kid]);
     }
 
     deleteSigningKey(salesChannelId: string, kid: string): ConsoleResult {
-        return this.run('ucp:signing-keys:delete', [`--sales-channel=${salesChannelId}`, `--kid=${kid}`]);
+        return this.run('ucp:signing-keys:delete', [`--sales-channel=${salesChannelId}`, '--', kid]);
     }
+}
+
+/**
+ * Reads the table `ucp:signing-keys:list` prints (KID, Algorithm, Status, ...), which has no JSON
+ * format. Prints "No signing keys stored." and no table when there are none.
+ */
+function parseTableOutput(stdout: string): SigningKeySummary[] {
+    const rows = stdout
+        .split('\n')
+        .filter(line => line.startsWith('|'))
+        .map(line => line.split('|').slice(1, -1).map(cell => cell.trim()));
+
+    return rows.slice(1).map(([kid, algorithm, status]) => ({ kid, algorithm, status }));
 }
 
 /** The commands print JSON after any Symfony deprecation or profiler noise; parse from the first bracket. */
