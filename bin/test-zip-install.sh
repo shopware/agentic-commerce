@@ -12,7 +12,8 @@
 #     or changed in composer.lock or vendor/composer/installed.json, or the shop's composer.json
 #     still requires shopware/agentic-commerce,
 #   - a directory directly under vendor/ or vendor/<vendor>/ is empty,
-#   - the storefront, the Administration or /.well-known/ucp does not answer HTTP 200.
+#   - the storefront, the Administration or /.well-known/ucp does not answer HTTP 200 (or, for
+#     /.well-known/ucp, a 404 endpoint_not_found while no sales channel serves UCP).
 #
 # Exit codes: 0 passed, 1 the archive under test failed a check, 2 wrong usage, 3 the shop or the
 # base archive could not be set up, so the archive under test was not exercised.
@@ -406,6 +407,11 @@ check_http() {
         cp "${work_dir}/http-body.txt" "${work_dir}/profile.json"
         say "$(jq -r '"discovery: version \(.ucp.version), \(.ucp.capabilities // {} | length) capabilities"' "${work_dir}/profile.json" 2>/dev/null || echo "discovery: not JSON")"
       fi
+    elif [[ "${path}" == "/.well-known/ucp" && "${status}" == "404" ]] && grep -q '"endpoint_not_found"' "${work_dir}/http-body.txt"; then
+      # From SDK v1 on, ShopwareRuntimeConfigResolver refuses a sales channel that serves nothing,
+      # which a fresh installation's channels do until UCP is activated. A UCP error body still
+      # shows the SDK's discovery route ran; a missing route or a crash would not answer it.
+      say "GET ${path}: HTTP 404 endpoint_not_found (no sales channel serves UCP yet)"
     else
       echo "FAIL: GET ${path} returned HTTP ${status:-none}, expected 200." >&2
       http_failures=$((http_failures + 1))
