@@ -116,6 +116,7 @@ use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedResponseListener;
 use Swag\AgenticCommerce\Ucp\Http\ShopwareRequestUriExtractor;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTaskHandler;
+use Swag\AgenticCommerce\Ucp\Identity\UcpOAuthScopeRegistry;
 use Swag\AgenticCommerce\Ucp\Mcp\Api\UcpMcpProxyController;
 use Swag\AgenticCommerce\Ucp\Mcp\Routing\StoreApiMcpRouteScopeWhitelist;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCancelTool;
@@ -127,6 +128,8 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCartProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCatalogProvider;
+use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingAuthorization;
+use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingProvider;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolverCacheInvalidator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
@@ -145,6 +148,8 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 use Ucp\Sdk\Module\DiscountModule;
 use Ucp\Sdk\Provider\CartProviderInterface;
 use Ucp\Sdk\Provider\CatalogProviderInterface;
+use Ucp\Sdk\Provider\IdentityLinkingAuthorizationInterface;
+use Ucp\Sdk\Provider\IdentityLinkingProviderInterface;
 use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
 use Ucp\Sdk\Symfony\Bridge\RequestUriExtractorInterface;
 use Ucp\Sdk\Symfony\Command\SigningKeyDeleteCommand;
@@ -277,6 +282,13 @@ return static function (ContainerConfigurator $container): void {
     // Promotions change the cart totals, so ShopwareCartProvider applies the codes and there is
     // no discount provider; the module alone advertises the discount capability.
     $services->set(DiscountModule::class);
+
+    // The SDK serves the OAuth endpoints and metadata; the per-channel identity_linking toggle
+    // reaches them through enabledCapabilities, so a channel without it answers 404.
+    $services->alias(IdentityLinkingProviderInterface::class, ShopwareIdentityLinkingProvider::class);
+    $services->alias(IdentityLinkingAuthorizationInterface::class, ShopwareIdentityLinkingAuthorization::class);
+    $services->set(UcpOAuthScopeRegistry::class)
+        ->arg('$scopeProviders', tagged_iterator('swag_agentic_commerce.ucp.oauth_scope_provider'));
 
     $services->set(ShopwareRequestUriExtractor::class)
         ->decorate(RequestUriExtractorInterface::class)

@@ -14,7 +14,6 @@ use Shopware\Core\Framework\Uuid\Uuid;
 final class DoctrineDbalUcpOAuthStore
 {
     private const ACCESS_TOKEN_TTL = 3600;
-    private const AUTHORIZATION_CODE_TTL = 600;
     private const CODE_TABLE = 'swag_agentic_commerce_ucp_oauth_code';
     private const ACCESS_TOKEN_TABLE = 'swag_agentic_commerce_ucp_oauth_access_token';
     private const REFRESH_TOKEN_TTL = 2592000;
@@ -29,70 +28,6 @@ final class DoctrineDbalUcpOAuthStore
     public function __construct(
         private readonly Connection $connection,
     ) {
-    }
-
-    public function saveAuthorizationCode(
-        string $salesChannelId,
-        string $code,
-        string $clientId,
-        string $redirectUri,
-        string $subject,
-        string $scope,
-        string $codeChallenge,
-        string $codeChallengeMethod,
-    ): void {
-        $payload = [
-            'code_hash' => $this->hashBytes($code),
-            'sales_channel_id' => Uuid::fromHexToBytes($salesChannelId),
-            'client_id' => $clientId,
-            'redirect_uri' => $redirectUri,
-            'subject' => $subject,
-            'scope' => $scope,
-            'code_challenge' => $codeChallenge,
-            'code_challenge_method' => $codeChallengeMethod,
-            'expires_at' => time() + self::AUTHORIZATION_CODE_TTL,
-            'consumed_at' => null,
-            'created_at' => $this->now(),
-        ];
-
-        $this->connection->insert(self::CODE_TABLE, $payload);
-    }
-
-    public function consumeAuthorizationCode(string $code, string $salesChannelId): ?OAuthAuthorization
-    {
-        $codeHash = $this->hashBytes($code);
-        $salesChannelIdBytes = Uuid::fromHexToBytes($salesChannelId);
-        $now = time();
-
-        return $this->connection->transactional(function () use ($codeHash, $salesChannelIdBytes, $now): ?OAuthAuthorization {
-            $row = $this->connection->fetchAssociative(
-                \sprintf('SELECT LOWER(HEX(sales_channel_id)) AS sales_channel_id, client_id, redirect_uri, subject, scope, code_challenge, code_challenge_method FROM `%s` WHERE code_hash = :codeHash AND sales_channel_id = :salesChannelId AND consumed_at IS NULL AND expires_at >= :now', self::CODE_TABLE),
-                ['codeHash' => $codeHash, 'salesChannelId' => $salesChannelIdBytes, 'now' => $now],
-            );
-
-            if (false === $row) {
-                return null;
-            }
-
-            $updated = $this->connection->executeStatement(
-                \sprintf('UPDATE `%s` SET consumed_at = :consumedAt WHERE code_hash = :codeHash AND sales_channel_id = :salesChannelId AND consumed_at IS NULL AND expires_at >= :now', self::CODE_TABLE),
-                ['consumedAt' => $this->now(), 'codeHash' => $codeHash, 'salesChannelId' => $salesChannelIdBytes, 'now' => $now],
-            );
-
-            if (1 !== $updated) {
-                return null;
-            }
-
-            return new OAuthAuthorization(
-                (string) $row['sales_channel_id'],
-                (string) $row['client_id'],
-                (string) $row['redirect_uri'],
-                (string) $row['subject'],
-                (string) $row['scope'],
-                (string) $row['code_challenge'],
-                (string) $row['code_challenge_method'],
-            );
-        });
     }
 
     public function issueTokenSet(string $salesChannelId, string $clientId, string $subject, string $scope): OAuthTokenSet
@@ -187,7 +122,8 @@ final class DoctrineDbalUcpOAuthStore
     /**
      * Purges OAuth rows that can no longer be used and returns the number of deleted rows.
      *
-     * Authorization codes are removed once expired or consumed. Access tokens are removed once
+     * Authorization codes, which the SDK issues since 1.0 and only older installations left in the
+     * plugin's own table, are removed once expired or consumed. Access tokens are removed once
      * expired. Refresh tokens are purged strictly by expiry: a revoked-but-unexpired row must be
      * retained so refresh-token reuse detection (see refreshTokenSet()) keeps working within the
      * token lifetime; expired rows can no longer trigger that path and are safe to delete.

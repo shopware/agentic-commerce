@@ -14,7 +14,6 @@ use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\PrePayment;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCheckoutAdapter;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareOrderAdapter;
 use Swag\AgenticCommerce\Ucp\Capability\CheckoutCapability;
-use Swag\AgenticCommerce\Ucp\Capability\IdentityLinkingCapability;
 use Swag\AgenticCommerce\Ucp\Capability\OrderCapability;
 use Swag\AgenticCommerce\Ucp\Capability\PaymentTokenizationCapability;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
@@ -35,8 +34,6 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderPaymentGateway;
-use Swag\AgenticCommerce\Ucp\Identity\ShopwareIdentityLinkingAdapter;
-use Swag\AgenticCommerce\Ucp\Identity\UcpOAuthScopeRegistry;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCancelTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCompleteTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
@@ -51,14 +48,10 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
 
 use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurator;
-
-use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
-
 use Ucp\Sdk\Adapter\CheckoutAdapterInterface;
 use Ucp\Sdk\Adapter\OrderAdapterInterface;
 use Ucp\Sdk\Adapter\PaymentAwareCheckoutAdapterInterface;
 use Ucp\Sdk\Contract\CheckoutCapabilityInterface;
-use Ucp\Sdk\Contract\IdentityLinkingCapabilityInterface;
 use Ucp\Sdk\Contract\OrderCapabilityInterface;
 use Ucp\Sdk\Contract\TokenizationCapabilityInterface;
 use Ucp\Sdk\Service\CapabilityNegotiatorInterface;
@@ -106,22 +99,8 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
 
     $services->alias(CheckoutCapabilityInterface::class, CheckoutCapability::class);
     $services->alias(OrderCapabilityInterface::class, OrderCapability::class);
-    $services->alias(IdentityLinkingCapabilityInterface::class, IdentityLinkingCapability::class);
     $services->alias(TokenizationCapabilityInterface::class, PaymentTokenizationCapability::class);
     $services->alias(EmbeddedPageRendererInterface::class, ShopwareEmbeddedPageRenderer::class);
-
-    // Capabilities that collect tagged adapters via iteration.
-
-    $services->set(IdentityLinkingCapability::class)
-        ->arg('$adapterIterable', tagged_iterator('ucp_sdk.adapter.identity_linking'));
-
-    $services->set(UcpOAuthScopeRegistry::class)
-        ->arg('$scopeProviders', tagged_iterator('swag_agentic_commerce.ucp.oauth_scope_provider'));
-
-    // Tagged service registrations.
-
-    $services->set(ShopwareIdentityLinkingAdapter::class)
-        ->tag('ucp_sdk.adapter.identity_linking');
 
     // One handler per offline payment method of core, each resolving to the method of the sales channel.
     foreach ([

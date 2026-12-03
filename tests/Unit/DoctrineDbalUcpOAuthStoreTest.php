@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Tests\Unit;
 
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -64,30 +63,6 @@ final class DoctrineDbalUcpOAuthStoreTest extends TestCase
         self::assertNull($store->refreshTokenSet('ucp_refresh_reused', 'https://agent.example/profile', '00000000000000000000000000000001'));
         self::assertSame([], $inserts);
         self::assertCount(1, $this->updatesContaining($statements, 'WHERE sales_channel_id = :salesChannelId AND client_id = :clientId AND subject = :subject'));
-    }
-
-    #[Test]
-    public function testAuthorizationCodeHashCollisionDoesNotOverwriteExistingCode(): void
-    {
-        $connection = $this->createMock(Connection::class);
-        $connection->method('executeStatement')->willReturn(0);
-        $connection->method('insert')->willThrowException($this->uniqueConstraintViolation());
-        $connection->expects(static::never())->method('update');
-
-        $store = new DoctrineDbalUcpOAuthStore($connection);
-
-        $this->expectException(UniqueConstraintViolationException::class);
-
-        $store->saveAuthorizationCode(
-            '00000000000000000000000000000001',
-            'ucp_code_collision',
-            'https://agent.example/profile',
-            'https://agent.example/callback',
-            'customer-id',
-            'dev.ucp.shopping.cart:manage',
-            'challenge',
-            'S256',
-        );
     }
 
     #[Test]
@@ -180,14 +155,6 @@ final class DoctrineDbalUcpOAuthStoreTest extends TestCase
         );
 
         return $connection;
-    }
-
-    private function uniqueConstraintViolation(): UniqueConstraintViolationException
-    {
-        /** @var UniqueConstraintViolationException $exception */
-        $exception = (new \ReflectionClass(UniqueConstraintViolationException::class))->newInstanceWithoutConstructor();
-
-        return $exception;
     }
 
     /**
