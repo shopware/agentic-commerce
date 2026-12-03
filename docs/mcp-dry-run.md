@@ -75,11 +75,11 @@ The other tools run the real operation inside a DBAL transaction that is always 
 same mechanism as Shopware's `McpToolResponse::executeWithDryRun`. That is sound only for effects a
 rollback undoes.
 
-`CheckoutCompleter::complete()` puts an `order.created` webhook into the message queue, and a
-worker has the SDK's `DefaultOrderWebhookDispatcher` `POST` it to the merchant's endpoint. A rollback
-takes that message back only on a Doctrine transport. On any other transport the worker sends it, and
-no database rollback recalls an HTTP request, so a rolled-back "preview" of a completion would tell
-the merchant about an order that never existed — on the one tool in the catalogue that can take money.
+`CheckoutCompleter::complete()` puts an `order.created` webhook into the message queue, and a worker
+has the SDK's `DefaultOrderWebhookDispatcher` `POST` it to the merchant's endpoint. A rollback takes
+that message back only on a Doctrine transport. On any other transport the worker sends it, and no
+database rollback recalls an HTTP request, so a rolled-back "preview" of a completion would tell the
+merchant about an order that never existed — on the one tool in the catalogue that can take money.
 
 So `checkout-complete` previews instead of executing: it reads the checkout back through the same
 `checkout.get` path `get_checkout` uses, and reports what a commit would do. It supplies that

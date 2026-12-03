@@ -98,7 +98,7 @@ final class OrderWebhookEmitter
             $order->getId(),
             ['order' => $this->mapper->toOrderView($order, $permalinkUrl, $checkoutId)->toArray()],
             $salesChannelId,
-            $requestContext->runtimeConfiguration?->baseUri ?? 'https://'.$requestContext->host,
+            $requestContext->runtimeConfiguration->baseUri ?? 'https://'.$requestContext->host,
         ));
     }
 

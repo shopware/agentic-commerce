@@ -291,10 +291,9 @@ only outside `prod` and with `SWAG_AGENTIC_COMMERCE_TEST_CAPTURE=1` in the shop'
 keeps only the last webhook, whichever channel sent it. The shop queues its order webhooks as
 messages and the lanes run no message worker, so `waitForCapturedWebhook()` has the Administration's
 `_action/message-queue/consume` endpoint send them. A shop with its own worker sends them without
-that. `npm run test:all` runs the webhook specs of
-`UcpSerial` and `UcpKnownBlocked` at the same time, so one of them can read the other's webhook and
-fail. `npm test` and CI leave `UcpKnownBlocked` out; run it on its own with
-`npm run test:known-blocked`.
+that. `npm run test:all` runs the webhook specs of `UcpSerial` and `UcpKnownBlocked` at the same
+time, so one of them can read the other's webhook and fail. `npm test` and CI leave
+`UcpKnownBlocked` out; run it on its own with `npm run test:known-blocked`.
 
 The `UcpEmbedded` specs frame the shop in a host page that `openInEmbeddingHost()` from
 `services/embeddedHost.ts` serves with `page.route()`, on an origin no server has to answer. The
