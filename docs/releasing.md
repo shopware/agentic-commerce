@@ -176,5 +176,14 @@ bundles the new version, and the update protection in `src/UpdateProtection/` ke
 extracts it from mixing classes of two versions. Another copy of the SDK in the shop's root
 `vendor/` does not matter, because the bundled copy always wins.
 
+Every other package the SDK needs has to come from the shop, so the script fails when a supported
+core line does not lock one. The exception is its `FALLBACK_PACKAGES` list, the `opis/*` packages
+behind the SDK's schema validator, which core locks only from 6.7.x on, through `mcp/sdk`. When a
+supported line lacks one, the archive carries it under `lib/fallback/` without listing it in
+`replace`. Shopware appends plugin PSR-4 paths after `vendor/`, so a shop with its own copy keeps
+loading that one, and the script checks that every line which locks it locks a version the SDK
+accepts. The script prints a note once every supported line locks a fallback package, which is the
+signal to drop it from the list.
+
 Only the `sdk-main-compatibility` job and local smoke runs with `UCP_SDK_SOURCE=path` use path
 repositories for the SDK, see [Which SDK a CI job resolves](#which-sdk-a-ci-job-resolves).
