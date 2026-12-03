@@ -93,7 +93,7 @@ export class UcpConsole {
 
     private spawn(command: string, args: string[]) {
         const [executable, ...prefixArgs] = this.commandPrefix;
-        const argv = [executable, ...prefixArgs, command, ...args, '--no-interaction'];
+        const argv = [executable, ...prefixArgs, command, '--no-interaction', ...args];
         const consoleProcess = spawnSync(executable, argv.slice(1), {
             cwd: this.projectDir(),
             encoding: 'utf8',
