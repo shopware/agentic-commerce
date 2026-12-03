@@ -55,7 +55,6 @@
             <exclude>tests/Unit/UcpOAuthScopeRegistryTest.php</exclude>
             <exclude>tests/Unit/UcpResponseSchemaTest.php</exclude>
             <exclude>tests/Unit/UcpSigningKeyServiceTest.php</exclude>
-            <exclude>tests/Unit/VersionNegotiationCounterTest.php</exclude>
         </testsuite>
         <!-- DB-backed integration tests (real Doctrine connection via the kernel), e.g. the
              migration tests. Mock-only, no-kernel tests belong in the unit suite. -->
@@ -165,7 +164,6 @@
             <file>src/Ucp/Mcp/Tool/UcpMcpToolContext.php</file>
             <file>src/Ucp/Mcp/Tool/UcpOrderGetTool.php</file>
             <file>src/Ucp/Negotiation/AdvertisedPaymentHandlerNegotiator.php</file>
-            <file>src/Ucp/Negotiation/VersionNegotiationCounter.php</file>
             <file>src/Ucp/Order/OrderStateSubscriber.php</file>
             <file>src/Ucp/Payment/ShopwareOfflinePaymentHandler.php</file>
             <file>src/Ucp/Profile/CapabilityFilteringProfileContributor.php</file>

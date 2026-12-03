@@ -111,6 +111,7 @@ use Swag\AgenticCommerce\Ucp\Http\ShopwareRequestUriExtractor;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTaskHandler;
 use Swag\AgenticCommerce\Ucp\Mcp\Routing\StoreApiMcpRouteScopeWhitelist;
+use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolverCacheInvalidator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
@@ -226,6 +227,13 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$cache', service('cache.object'));
 
     $services->alias(RuntimeConfigResolverInterface::class, ShopwareRuntimeConfigResolver::class);
+
+    // Its own monolog channel, so a shop can keep these counters with one handler entry
+    // while the default production setup goes on dropping everything below error.
+    // See docs/ucp-version-support.md.
+    $services->set(VersionNegotiationCounter::class)
+        ->tag('kernel.event_subscriber')
+        ->tag('monolog.logger', ['channel' => 'ucp_negotiation']);
 
     $services->set(ShopwareRequestUriExtractor::class)
         ->decorate(RequestUriExtractorInterface::class)

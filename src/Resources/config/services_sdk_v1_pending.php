@@ -62,7 +62,6 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpDiscountApplyTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\AdvertisedPaymentHandlerNegotiator;
-use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 
@@ -91,13 +90,6 @@ use Ucp\Sdk\Service\ProfileBuilderInterface;
 use Ucp\Sdk\Symfony\Bridge\EmbeddedPageRendererInterface;
 
 return static function (ServicesConfigurator $services, bool $allowHttpLocalWebhookOverride): void {
-    // Its own monolog channel, so a shop can keep these counters with one handler entry
-    // while the default production setup goes on dropping everything below error.
-    // See docs/ucp-version-support.md.
-    $services->set(VersionNegotiationCounter::class)
-        ->tag('kernel.event_subscriber')
-        ->tag('monolog.logger', ['channel' => 'ucp_negotiation']);
-
     $services->set(CheckoutLegalLinkBuilder::class)
         ->arg('$cmsPageRepository', service('cms_page.repository'));
 

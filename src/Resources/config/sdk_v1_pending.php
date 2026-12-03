@@ -97,7 +97,6 @@ return [
         'src/Ucp/Mcp/Tool/UcpMcpToolContext.php',
         'src/Ucp/Mcp/Tool/UcpOrderGetTool.php',
         'src/Ucp/Negotiation/AdvertisedPaymentHandlerNegotiator.php',
-        'src/Ucp/Negotiation/VersionNegotiationCounter.php',
         'src/Ucp/Order/OrderStateSubscriber.php',
         'src/Ucp/Payment/ShopwareOfflinePaymentHandler.php',
         'src/Ucp/Profile/CapabilityFilteringProfileContributor.php',
@@ -157,6 +156,5 @@ return [
         'tests/Unit/UcpOAuthScopeRegistryTest.php',
         'tests/Unit/UcpResponseSchemaTest.php',
         'tests/Unit/UcpSigningKeyServiceTest.php',
-        'tests/Unit/VersionNegotiationCounterTest.php',
     ],
 ];

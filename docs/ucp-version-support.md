@@ -61,9 +61,9 @@ From the shop's point of view an upgrade to such a release changes the version i
 Whether refusing the previous version costs a shop anything depends on which versions the agents
 pin, and that is not public information. SDK `0.0.7` and newer report the version an agent's profile
 named on every request, and `VersionNegotiationCounter` in this plugin counts it: one log record per
-request per distinct combination of observed version, served version, outcome and agent profile
-host, written at kernel terminate on the monolog channel `ucp_negotiation` at `info` level. Only the
-profile **host** is recorded, never the full URI or any request content.
+request per distinct combination of observed version, served version and outcome, written at
+kernel terminate on the monolog channel `ucp_negotiation` at `info` level. Nothing identifying the
+agent and no request content is recorded: SDK v1 reports the versions and the outcome only.
 
 Shopware's default production logging keeps only errors, so to retain these records give the channel
 a handler in the shop's `config/packages/prod/monolog.yaml`:
@@ -85,7 +85,6 @@ Each record's context looks like:
   "observed_version": "2026-04-08",
   "served_version": "2026-08-25",
   "outcome": "rejected",
-  "profile_host": "agent.example",
   "count": 1
 }
 ```
