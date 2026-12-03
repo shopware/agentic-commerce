@@ -206,9 +206,9 @@ source is the PHP property, which the SDK kept. No e2e fixture asserts on `signi
 **Why.** SDK `T16` changes the profile's JSON key from `signing_keys` to `keys`. The PHP property
 stays `$signingKeys`, so PHP-side code is unaffected — but anything reading the _JSON_ is not.
 
-**Files.** `src/Resources/app/administration/` — anything consuming the `profile-preview` payload from
-`UcpAdminController` (the `platform-profiles` routes were removed with SDK v1); the acceptance specs that
-read the profile (`tests/acceptance/tests/UcpProtocol/discovery.spec.ts`,
+**Files.** `src/Resources/app/administration/` — anything consuming the `profile-preview` payload
+from `UcpAdminController` (the `platform-profiles` routes were removed with SDK v1); the acceptance
+specs that read the profile (`tests/acceptance/tests/UcpProtocol/discovery.spec.ts`,
 `tests/acceptance/tests/UcpSerial/signing-keys.spec.ts`);
 `src/Resources/app/administration/src/core/service/api/ucp-admin.api.service.spec.js`;
 `docs/manual-testing.md` if it shows profile output.
