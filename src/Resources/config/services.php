@@ -110,6 +110,7 @@ use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedResponseListener;
 use Swag\AgenticCommerce\Ucp\Http\ShopwareRequestUriExtractor;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTaskHandler;
+use Swag\AgenticCommerce\Ucp\Mcp\Api\UcpMcpProxyController;
 use Swag\AgenticCommerce\Ucp\Mcp\Routing\StoreApiMcpRouteScopeWhitelist;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCartProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCatalogProvider;
@@ -312,6 +313,10 @@ return static function (ContainerConfigurator $container): void {
         ->tag('controller.service_arguments');
 
     $services->set(ApiCatalogController::class)
+        ->tag('controller.service_arguments');
+
+    $services->set(UcpMcpProxyController::class)
+        ->arg('$salesChannelRepository', service('sales_channel.repository'))
         ->tag('controller.service_arguments');
 
     // ── Test-only helpers (issue #53) ─────────────────────────────────────────

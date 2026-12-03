@@ -46,7 +46,6 @@
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPreviewTest.php</exclude>
             <exclude>tests/Unit/UcpExtensionCapabilityTest.php</exclude>
-            <exclude>tests/Unit/UcpMcpProxyControllerTest.php</exclude>
             <exclude>tests/Unit/UcpMcpToolContextTest.php</exclude>
             <exclude>tests/Unit/UcpMcpToolDryRunContractTest.php</exclude>
             <exclude>tests/Unit/UcpMcpToolOperationTest.php</exclude>
@@ -136,7 +135,6 @@
             <file>src/Ucp/Identity/OAuthClientBindingValidator.php</file>
             <file>src/Ucp/Identity/ShopwareIdentityLinkingAdapter.php</file>
             <file>src/Ucp/Identity/UcpOAuthScopeRegistry.php</file>
-            <file>src/Ucp/Mcp/Api/UcpMcpProxyController.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCartCancelTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCartCreateTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCartGetTool.php</file>

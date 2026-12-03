@@ -14,21 +14,25 @@ use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Shopware\Storefront\Framework\Routing\StorefrontRouteScope;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
-use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\Attribute\Route;
+use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Enum\Transport;
-use Ucp\Sdk\Exception\SignatureException;
-use Ucp\Sdk\Exception\UcpException;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Symfony\UcpSdkConfiguration;
 
-/** @internal */
+/**
+ * Serves `/ucp/mcp` from core's Store API MCP server, with the sales channel's access key kept
+ * server-side.
+ *
+ * Nothing here verifies a signature or negotiates: the MCP session methods (`initialize`,
+ * `tools/list`, notifications) carry no UCP `meta` and are not signed, and each UCP tool hands its
+ * `tools/call` to the SDK kernel, which does both (see UcpMcpToolContext).
+ *
+ * @internal
+ */
 #[Package('checkout')]
 final class UcpMcpProxyController
 {
@@ -41,8 +45,7 @@ final class UcpMcpProxyController
         private readonly EntityRepository $salesChannelRepository,
         private readonly UcpConfigService $configService,
         private readonly ShopwareVersionDetector $versionDetector,
-        private readonly SymfonyRequestContextFactory $requestContextFactory,
-        private readonly UcpSdkConfiguration $sdkConfiguration,
+        private readonly RuntimeConfig $sdkConfiguration,
     ) {
     }
 
@@ -74,8 +77,7 @@ final class UcpMcpProxyController
             return $this->dispatchToStoreApiMcp($request, $salesChannel['accessKey']);
         }
 
-        $body = $request->getContent();
-        if (\strlen($body) > $this->sdkConfiguration->maxRequestBodyBytes) {
+        if (\strlen($request->getContent()) > $this->sdkConfiguration->security->maxRequestBodyBytes) {
             return $this->errorResponse(
                 'Request body exceeds the maximum allowed size.',
                 Response::HTTP_REQUEST_ENTITY_TOO_LARGE,
@@ -83,29 +85,10 @@ final class UcpMcpProxyController
             );
         }
 
-        try {
-            $context = $this->requestContextFactory->create($request, $body);
-        } catch (SignatureException $exception) {
-            return $this->errorResponse($exception->getMessage(), Response::HTTP_UNAUTHORIZED);
-        } catch (ValidationException $exception) {
-            return $this->errorResponse(
-                $exception->getMessage(),
-                Response::HTTP_UNPROCESSABLE_ENTITY,
-                array_map(
-                    static fn (string $violation): array => ['type' => 'error', 'content' => $violation],
-                    $exception->getViolations(),
-                ),
-            );
-        } catch (UcpException $exception) {
-            return $this->errorResponse($exception->getMessage(), Response::HTTP_BAD_REQUEST);
-        }
-
-        $this->requestContextFactory->set($request, $context);
-
-        return $this->dispatchToStoreApiMcp($request, $salesChannel['accessKey'], $context);
+        return $this->dispatchToStoreApiMcp($request, $salesChannel['accessKey']);
     }
 
-    private function dispatchToStoreApiMcp(Request $request, string $accessKey, ?RequestContext $context = null): Response
+    private function dispatchToStoreApiMcp(Request $request, string $accessKey): Response
     {
         $this->pinUcpToolset($request);
 
@@ -119,9 +102,6 @@ final class UcpMcpProxyController
             $request->getContent(),
         );
         $subRequest->headers->replace($request->headers->all());
-        if (null !== $context) {
-            $this->requestContextFactory->set($subRequest, $context);
-        }
 
         // Keep the key server-side: clients discover /ucp/mcp, while this
         // internal sub-request authenticates against /store-api/_mcp.
