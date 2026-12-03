@@ -10,7 +10,6 @@
                  src/Resources/config/sdk_v1_pending.php. -->
             <exclude>tests/Unit/AdvertisedPaymentHandlerNegotiatorTest.php</exclude>
             <exclude>tests/Unit/AdvertisedPaymentHandlersTest.php</exclude>
-            <exclude>tests/Unit/CapabilityFilteringProfileContributorTest.php</exclude>
             <exclude>tests/Unit/CheckoutCompleterTest.php</exclude>
             <exclude>tests/Unit/CheckoutGuestAddressPayloadResolverTest.php</exclude>
             <exclude>tests/Unit/CheckoutLegalLinkBuilderTest.php</exclude>
@@ -102,7 +101,6 @@
             <file>src/Ucp/Capability/IdentityLinkingCapability.php</file>
             <file>src/Ucp/Capability/OrderCapability.php</file>
             <file>src/Ucp/Capability/PaymentTokenizationCapability.php</file>
-            <file>src/Ucp/Capability/UcpExtensionAvailability.php</file>
             <file>src/Ucp/Checkout/CheckoutCompleter.php</file>
             <file>src/Ucp/Checkout/CheckoutGuestAddressPayloadResolver.php</file>
             <file>src/Ucp/Checkout/CheckoutLegalLinkBuilder.php</file>
@@ -166,7 +164,6 @@
             <file>src/Ucp/Negotiation/AdvertisedPaymentHandlerNegotiator.php</file>
             <file>src/Ucp/Order/OrderStateSubscriber.php</file>
             <file>src/Ucp/Payment/ShopwareOfflinePaymentHandler.php</file>
-            <file>src/Ucp/Profile/CapabilityFilteringProfileContributor.php</file>
             <file>src/Ucp/Profile/OfflinePaymentHandlerProfileContributor.php</file>
             <file>src/Ucp/Profile/ProfilePreviewBuilder.php</file>
             <file>src/Ucp/SalesChannel/SalesChannelContextResolver.php</file>

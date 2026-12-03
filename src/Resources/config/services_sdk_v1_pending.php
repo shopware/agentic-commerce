@@ -25,7 +25,6 @@ use Swag\AgenticCommerce\Ucp\Capability\DiscountCapability;
 use Swag\AgenticCommerce\Ucp\Capability\IdentityLinkingCapability;
 use Swag\AgenticCommerce\Ucp\Capability\OrderCapability;
 use Swag\AgenticCommerce\Ucp\Capability\PaymentTokenizationCapability;
-use Swag\AgenticCommerce\Ucp\Capability\UcpExtensionAvailability;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManager;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManagerInterface;
@@ -147,9 +146,6 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
 
     $services->set(IdentityLinkingCapability::class)
         ->arg('$adapterIterable', tagged_iterator('ucp_sdk.adapter.identity_linking'));
-
-    $services->set(UcpExtensionAvailability::class)
-        ->arg('$identityLinkingAdapterIterable', tagged_iterator('ucp_sdk.adapter.identity_linking'));
 
     $services->set(UcpOAuthScopeRegistry::class)
         ->arg('$scopeProviders', tagged_iterator('swag_agentic_commerce.ucp.oauth_scope_provider'));
