@@ -17,8 +17,7 @@ use Shopware\Core\System\SalesChannel\SalesChannelCollection;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Swag\AgenticCommerce\System\SalesChannel\SalesChannelTypeClassification;
 use Swag\AgenticCommerce\Tests\Unit\System\SalesChannel\Fixtures\StaticSalesChannelTypeResolver;
-use Swag\AgenticCommerce\Tests\Unit\UcpSigningKeyServiceTestSigningKeyManager;
-use Swag\AgenticCommerce\Tests\Unit\UcpSigningKeyServiceTestTenantRepository;
+use Swag\AgenticCommerce\Tests\Unit\Ucp\Admin\SigningKey\InMemorySigningKeyRepository;
 use Swag\AgenticCommerce\Ucp\Admin\SigningKey\UcpSigningKeyService;
 use Swag\AgenticCommerce\Ucp\Command\SalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\Command\UcpConfigValidateCommand;
@@ -31,6 +30,7 @@ use Swag\AgenticCommerce\Ucp\Config\Validation\UcpConfigValidator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Ucp\Sdk\Security\DefaultSigningKeyManager;
 
 /**
  * @internal
@@ -115,8 +115,8 @@ class UcpConfigValidateCommandTest extends TestCase
             new StaticSalesChannelTypeResolver(SalesChannelTypeClassification::Storefront),
         );
         $signingKeyService = new UcpSigningKeyService(
-            new UcpSigningKeyServiceTestTenantRepository(),
-            new UcpSigningKeyServiceTestSigningKeyManager(),
+            new InMemorySigningKeyRepository(),
+            new DefaultSigningKeyManager(),
         );
 
         return new UcpConfigValidateCommand(

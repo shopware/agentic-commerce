@@ -97,15 +97,15 @@ like `https://shop.example/de` serves no UCP profile.
 
    Never set this in production: it also admits plain-http and loopback profile hosts.
 
-3. **Make the first request.** The SDK bundle prints it for you, headers and a minimal body
-   included:
+3. **Make the first request.** The SDK bundle sends a synthetic request through its kernel and
+   prints the response:
 
    ```bash
-   bin/console ucp:dev:request catalog.search --base-uri=http://shop.localhost:8088
+   bin/console ucp:dev:request POST /ucp/v1/catalog/search --body='{"query":"shirt"}'
    ```
 
-   Paste the printed `curl`. Expect `200` with `"status": "success"` in the `ucp` envelope. Without
-   an argument the command lists every operation; `--id` fills in product and resource ids.
+   Expect `200` with `"status": "success"` in the `ucp` envelope. The request goes to the SDK
+   bundle's configured base URI, not to a sales channel's domain; add headers with `--header`.
 
 4. **Change and re-check.** Exposure (active, profile domain, capabilities, transports, who may buy
    and the allowed agent platforms) lives in the Administration under the sales channel; the other
@@ -153,8 +153,8 @@ expose UCP.
 | `ucp:channels`                                                                 | List the UCP-capable sales channels, their ids and UCP exposure (`exposed` / `off`).                                                                          |
 | `ucp:config:show --sales-channel=…`                                            | Print the resolved UCP config for a channel.                                                                                                                  |
 | `ucp:config:set --sales-channel=… …`                                           | Set the non-UI config fields (below). Only the options you pass change; the rest is preserved by a merge, so admin-managed Exposure fields are never reset.   |
-| `ucp:dev:request [operation] [--id=…] --base-uri=…`                            | SDK command. Print a ready-to-run `curl` for a UCP operation with the shop's own profile as the agent (needs the development mode from step 2 above).         |
-| `ucp:signing-keys:{generate,list,show-public,retire,delete} --sales-channel=…` | Manage a channel's signing keys — thin subclasses of the SDK commands that map `--sales-channel` to the SDK tenant.                                           |
+| `ucp:dev:request <method> <path> [--body=…] [--header=…]`                      | SDK command. Send a synthetic UCP request through the SDK kernel and print the response (needs the development mode from step 2 above).                       |
+| `ucp:signing-keys:{generate,list,show-public,retire,delete} --sales-channel=…` | Manage a channel's signing keys: the SDK commands, with `--sales-channel` in place of their `--tenant`.                                                       |
 
 `ucp:config:set` fields (run it with `--help` for per-option examples):
 

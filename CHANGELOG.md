@@ -23,6 +23,8 @@
 - Run `AbstractCompletionPaymentApplier::apply()` on Create Checkout and Update Checkout too, with the payment instrument the agent sends, as well as when a checkout is completed. An applier that refuses throws `Ucp\Sdk\Exception\ValidationException`, and the agent gets a recoverable `payment_failed` error with the message of the exception, on creating, updating and completing a checkout. The totals of a created or updated checkout follow the context that `apply()` returns, so an applier returns the context it switched to.
 - Record negotiation counts in the `ucp_negotiation` log channel without the agent profile host. Each entry now carries only the version the agent named, the served version, the outcome and the count; UCP SDK v1 no longer reports which profile a request named, so `profile_host` is gone and the counts are summed across agent platforms.
 - Remove the admin API routes `GET /api/_admin/ucp/platform-profiles` and `DELETE /api/_admin/ucp/platform-profiles/{id}`, which listed and deleted cached agent platform profiles. The administration never called them, and UCP SDK v1 cannot list its profile cache. The shop still fetches a cached profile again once it is stale.
+- Change the options of the `ucp:signing-keys:*` commands to those of UCP SDK v1: `generate` takes `--alg` instead of `--algorithm`, `retire` and `delete` take the key id as an argument, and `retire` takes `--grace-seconds` to keep a retired key published for a while. `--sales-channel` still selects the sales channel.
+- `ucp:setup --dev` now suggests `ucp:dev:request <method> <path>`, which sends the request through UCP SDK v1 itself instead of printing a `curl` command.
 
 # 1.4.0
 
