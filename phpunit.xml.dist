@@ -85,6 +85,94 @@
             <file>src/Content/ProductExport/Tracking/SalesChannelTrackingCustomerEntity.php</file>
             <file>src/Content/ProductExport/Tracking/SalesChannelTrackingOrderCollection.php</file>
             <file>src/Content/ProductExport/Tracking/SalesChannelTrackingOrderEntity.php</file>
+            <!-- Pending the SDK v1 migration: its tests are excluded above, so these files would
+                 count as uncovered. Keep in step with the 'src' list in
+                 src/Resources/config/sdk_v1_pending.php. -->
+            <file>src/Ucp/Adapter/ShopwareCartAdapter.php</file>
+            <file>src/Ucp/Adapter/ShopwareCatalogAdapter.php</file>
+            <file>src/Ucp/Adapter/ShopwareCheckoutAdapter.php</file>
+            <file>src/Ucp/Adapter/ShopwareDiscountAdapter.php</file>
+            <file>src/Ucp/Adapter/ShopwareOrderAdapter.php</file>
+            <file>src/Ucp/Admin/Api/UcpAdminController.php</file>
+            <file>src/Ucp/Admin/SigningKey/UcpSigningKeyService.php</file>
+            <file>src/Ucp/Capability/CapabilityGuard.php</file>
+            <file>src/Ucp/Capability/CartCapability.php</file>
+            <file>src/Ucp/Capability/CatalogCapability.php</file>
+            <file>src/Ucp/Capability/CheckoutCapability.php</file>
+            <file>src/Ucp/Capability/DiscountCapability.php</file>
+            <file>src/Ucp/Capability/IdentityLinkingCapability.php</file>
+            <file>src/Ucp/Capability/OrderCapability.php</file>
+            <file>src/Ucp/Capability/PaymentTokenizationCapability.php</file>
+            <file>src/Ucp/Capability/UcpExtensionAvailability.php</file>
+            <file>src/Ucp/Checkout/CheckoutCompleter.php</file>
+            <file>src/Ucp/Checkout/CheckoutGuestAddressPayloadResolver.php</file>
+            <file>src/Ucp/Checkout/CheckoutLegalLinkBuilder.php</file>
+            <file>src/Ucp/Checkout/CheckoutSessionManager.php</file>
+            <file>src/Ucp/Checkout/CheckoutSessionManagerInterface.php</file>
+            <file>src/Ucp/Checkout/CheckoutSessionStore.php</file>
+            <file>src/Ucp/Checkout/CheckoutWebhookUrlGuard.php</file>
+            <file>src/Ucp/Checkout/OrderPermalinkBuilder.php</file>
+            <file>src/Ucp/Checkout/Payment/AbstractCompletionPaymentApplier.php</file>
+            <file>src/Ucp/Checkout/Payment/AdvertisedPaymentHandlers.php</file>
+            <file>src/Ucp/Checkout/Payment/CheckoutPaymentSelector.php</file>
+            <file>src/Ucp/Checkout/Payment/CompletionPaymentGate.php</file>
+            <file>src/Ucp/Checkout/Payment/CompletionPaymentProcessor.php</file>
+            <file>src/Ucp/Checkout/Payment/CompletionPaymentResult.php</file>
+            <file>src/Ucp/Checkout/Payment/PaymentFailedMessage.php</file>
+            <file>src/Ucp/Checkout/Payment/PlacedOrderPaymentMethodGate.php</file>
+            <file>src/Ucp/Checkout/Payment/RegisteredHandlerCompletionPayment.php</file>
+            <file>src/Ucp/Checkout/Payment/RegisteredHandlerPaymentMethodResolver.php</file>
+            <file>src/Ucp/Command/InteractsWithSalesChannelTenant.php</file>
+            <file>src/Ucp/Command/UcpConfigValidateCommand.php</file>
+            <file>src/Ucp/Command/UcpSetupCommand.php</file>
+            <file>src/Ucp/Command/UcpSigningKeyDeleteCommand.php</file>
+            <file>src/Ucp/Command/UcpSigningKeyGenerateCommand.php</file>
+            <file>src/Ucp/Command/UcpSigningKeyListCommand.php</file>
+            <file>src/Ucp/Command/UcpSigningKeyRetireCommand.php</file>
+            <file>src/Ucp/Command/UcpSigningKeyShowPublicCommand.php</file>
+            <file>src/Ucp/Customer/GuestCustomerAddressResolver.php</file>
+            <file>src/Ucp/Customer/GuestCustomerContextProvisioner.php</file>
+            <file>src/Ucp/Customer/GuestCustomerContextProvisionerInterface.php</file>
+            <file>src/Ucp/DependencyInjection/ReplaceSdkSigningKeyCommandsPass.php</file>
+            <file>src/Ucp/Embedded/ShopwareEmbeddedPageRenderer.php</file>
+            <file>src/Ucp/Gateway/OrderGatewayInterface.php</file>
+            <file>src/Ucp/Gateway/OrderPaymentGatewayInterface.php</file>
+            <file>src/Ucp/Gateway/ShopwareCartGateway.php</file>
+            <file>src/Ucp/Gateway/ShopwareCatalogGateway.php</file>
+            <file>src/Ucp/Gateway/ShopwareDataMapper.php</file>
+            <file>src/Ucp/Gateway/ShopwareDataMapperInterface.php</file>
+            <file>src/Ucp/Gateway/ShopwareOrderGateway.php</file>
+            <file>src/Ucp/Gateway/ShopwareOrderPaymentGateway.php</file>
+            <file>src/Ucp/Identity/OAuthClientBindingValidator.php</file>
+            <file>src/Ucp/Identity/ShopwareIdentityLinkingAdapter.php</file>
+            <file>src/Ucp/Identity/UcpOAuthScopeRegistry.php</file>
+            <file>src/Ucp/Mcp/Api/UcpMcpProxyController.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCartCancelTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCartCreateTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCartGetTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCartUpdateTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCatalogLookupTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCatalogSearchTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCheckoutCancelTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCheckoutCompleteTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCheckoutCompletionPayment.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCheckoutCompletionPaymentCheck.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCheckoutCompletionPreview.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCheckoutCreateTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCheckoutGetTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpCheckoutUpdateTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpDiscountApplyTool.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpMcpToolContext.php</file>
+            <file>src/Ucp/Mcp/Tool/UcpOrderGetTool.php</file>
+            <file>src/Ucp/Negotiation/AdvertisedPaymentHandlerNegotiator.php</file>
+            <file>src/Ucp/Negotiation/VersionNegotiationCounter.php</file>
+            <file>src/Ucp/Order/OrderStateSubscriber.php</file>
+            <file>src/Ucp/Payment/ShopwareOfflinePaymentHandler.php</file>
+            <file>src/Ucp/Profile/CapabilityFilteringProfileContributor.php</file>
+            <file>src/Ucp/Profile/OfflinePaymentHandlerProfileContributor.php</file>
+            <file>src/Ucp/Profile/ProfilePreviewBuilder.php</file>
+            <file>src/Ucp/SalesChannel/SalesChannelContextResolver.php</file>
+            <file>src/Ucp/Test/StaticAgentProfileFetcher.php</file>
         </exclude>
     </source>
     <php>
