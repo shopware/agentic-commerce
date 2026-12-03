@@ -150,7 +150,32 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
         $this->expectExceptionObject(new UcpProtocolException(ProtocolErrorCode::EndpointNotFound));
     }
 
+    public function testItConfiguresAnUnsavedConfigForTheChannelItIsGiven(): void
+    {
+        $config = $this->resolver()->forChannel(
+            UcpConfig::fromArray(['active' => true, 'enabledCapabilities' => ['order'], 'enabledTransports' => ['rest']]),
+            'sales-channel-de',
+            'https://shop.example/de',
+        );
+
+        self::assertNotNull($config);
+        self::assertSame('sales-channel-de', $config->tenantId);
+        self::assertSame('https://shop.example/de', $config->protocol->baseUri);
+        self::assertSame(['dev.ucp.shopping.order'], $config->protocol->enabledCapabilities);
+        self::assertSame([Transport::Rest], $config->transport->enabled);
+    }
+
+    public function testItHasNoConfigurationForAConfigThatServesNothing(): void
+    {
+        self::assertNull($this->resolver()->forChannel(UcpConfig::fromArray(['active' => false]), 'sales-channel-de', 'https://shop.example/de'));
+    }
+
     private function resolve(string $absoluteUri): RuntimeConfig
+    {
+        return $this->resolver()->resolve(new HttpRequest('POST', $absoluteUri, [], [], ''));
+    }
+
+    private function resolver(): ShopwareRuntimeConfigResolver
     {
         $configRepository = $this->createMock(UcpConfigRepositoryInterface::class);
         $configRepository->method('find')->willReturn($this->channelConfig);
@@ -165,14 +190,12 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
             ->withSecurity(new SecurityConfig(responseSigningEnabled: true, signatureMaxLifetimeSeconds: 120))
             ->build();
 
-        $resolver = new ShopwareRuntimeConfigResolver(
+        return new ShopwareRuntimeConfigResolver(
             $configured,
             new SalesChannelDomainResolver($domainRepository),
             new UcpConfigService($configRepository, $this->createMock(LegacyConfigStoreInterface::class)),
             new ShopwareVersionDetector($this->shopwareVersion),
         );
-
-        return $resolver->resolve(new HttpRequest('POST', $absoluteUri, [], [], ''));
     }
 
     private function domain(string $id, string $salesChannelId, string $url): SalesChannelDomainEntity
