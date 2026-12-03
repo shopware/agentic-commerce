@@ -21,7 +21,7 @@ use Ucp\Sdk\Service\PaymentHandlerRegistryInterface;
 #[Package('checkout')]
 final class PlacedOrderPaymentMethodGate
 {
-    private const CORE_HANDLER_NAMESPACE = 'Shopware\\Core\\';
+    public const CORE_HANDLER_NAMESPACE = 'Shopware\\Core\\';
     private const APP_HANDLER_IDENTIFIER_PREFIX = 'app\\';
 
     public function __construct(
