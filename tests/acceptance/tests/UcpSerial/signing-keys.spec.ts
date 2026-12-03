@@ -38,7 +38,7 @@ test.describe('Signing keys @UcpSerial @UcpConsole', () => {
         expect(profileKeys.map(key => key.kid)).toEqual([rotatedKid]);
         expect(UcpConsole.showPublicSigningKeys(salesChannelId)).toEqual(profileKeys);
 
-        const stateChangeWebhook = await waitForCapturedWebhook(request, capture);
+        const stateChangeWebhook = await waitForCapturedWebhook(TestDataService, request, capture);
         const signatureCheck = await checkWebhookSignature(stateChangeWebhook, capture, profileKeys, UcpSigner);
         expect(signatureCheck.keyId).toBe(rotatedKid);
         expect(signatureCheck.verified, stateChangeWebhook.headers['signature-input']).toBe(true);

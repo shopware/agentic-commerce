@@ -26,12 +26,10 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
-use Swag\AgenticCommerce\Ucp\Order\DeferredOrderWebhookPublisher;
 use Swag\AgenticCommerce\Ucp\Order\OrderStateSubscriber;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
 use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
-use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Model\Order\OrderView;
 use Ucp\Sdk\Model\RequestContext;
 use Ucp\Sdk\Model\Webhook\OrderWebhookPayload;
@@ -42,6 +40,8 @@ use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
 #[CoversClass(OrderStateSubscriber::class)]
 final class OrderStateSubscriberTest extends TestCase
 {
+    use BuildsOrderWebhookEmitter;
+
     private const ORDER_ID = '99999999999999999999999999999999';
     private const SALES_CHANNEL_ID = '22222222222222222222222222222222';
     private const CHECKOUT_ID = 'checkout-id';
@@ -94,20 +94,21 @@ final class OrderStateSubscriberTest extends TestCase
             )
             ->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
 
+        $configService = $this->configService(new UcpConfig(
+            profileDomain: 'https://shop.example',
+            webhookUrlOverride: 'https://agent.example/webhook',
+            agentAllowlist: ['agent.example'],
+        ));
         $subscriber = new OrderStateSubscriber(
             $completionStore,
             new OrderWebhookEmitter(
-                $this->configService(new UcpConfig(
-                    profileDomain: 'https://shop.example',
-                    webhookUrlOverride: 'https://agent.example/webhook',
-                    agentAllowlist: ['agent.example'],
-                )),
+                $configService,
                 $this->guard(),
                 $this->salesChannelViewProvider(),
                 $this->orderLoader(),
                 new OrderPermalinkBuilder(),
                 $mapper,
-                new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+                $this->messageBusSendingAtOnce($configService, $publisher),
             ),
         );
 
@@ -156,20 +157,21 @@ final class OrderStateSubscriberTest extends TestCase
             )
             ->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
 
+        $configService = $this->configService(new UcpConfig(
+            profileDomain: 'https://shop.example',
+            webhookUrlOverride: 'https://agent.example/webhook',
+            agentAllowlist: ['agent.example'],
+        ));
         $subscriber = new OrderStateSubscriber(
             $completionStore,
             new OrderWebhookEmitter(
-                $this->configService(new UcpConfig(
-                    profileDomain: 'https://shop.example',
-                    webhookUrlOverride: 'https://agent.example/webhook',
-                    agentAllowlist: ['agent.example'],
-                )),
+                $configService,
                 $this->guard(),
                 $this->salesChannelViewProvider(),
                 $this->orderLoader(),
                 $permalinkBuilder,
                 $mapper,
-                new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+                $this->messageBusSendingAtOnce($configService, $publisher),
             ),
         );
 
@@ -191,16 +193,17 @@ final class OrderStateSubscriberTest extends TestCase
         $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
         $publisher->expects(static::never())->method('publish');
 
+        $configService = $this->configService(new UcpConfig());
         $subscriber = new OrderStateSubscriber(
             $completionStore,
             new OrderWebhookEmitter(
-                $this->configService(new UcpConfig()),
+                $configService,
                 $this->guard(),
                 $this->salesChannelViewProvider(),
                 $this->orderLoader(),
                 new OrderPermalinkBuilder(),
                 $this->createMock(ShopwareDataMapperInterface::class),
-                new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+                $this->messageBusSendingAtOnce($configService, $publisher),
             ),
         );
 

@@ -10,7 +10,7 @@ async function expectSignedOrderWebhook(
     salesChannelId: string,
     orderId: string,
 ): Promise<CapturedWebhook> {
-    const webhook = await waitForCapturedWebhook(request, capture);
+    const webhook = await waitForCapturedWebhook(TestDataService, request, capture);
     expect(webhook.body, 'the captured webhook is about this order').toContain(orderId);
     expect(webhook.headers['webhook-id']).toBeTruthy();
     expect(webhook.headers['webhook-timestamp']).toMatch(/^\d+$/);

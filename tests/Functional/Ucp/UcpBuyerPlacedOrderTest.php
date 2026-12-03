@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Checkout\Cart\Event\CheckoutOrderPlacedEvent;
 use Shopware\Core\Framework\Test\TestCaseBase\EventDispatcherBehaviour;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -111,6 +112,10 @@ final class UcpBuyerPlacedOrderTest extends TestCase
             'payment' => ['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => ShopwareOfflinePaymentHandler::INVOICE_ID]]],
         ]);
         self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $update->getStatusCode(), (string) $update->getContent());
+        self::assertSame(
+            'The buyer is still paying the order. The checkout can be updated once that payment fails.',
+            $this->decode($update)['messages'][0]['content'] ?? null,
+        );
 
         self::assertSame(['open'], static::getContainer()->get(Connection::class)->fetchFirstColumn(
             'SELECT state.technical_name FROM order_transaction
@@ -118,6 +123,34 @@ final class UcpBuyerPlacedOrderTest extends TestCase
              WHERE order_transaction.order_id = UNHEX(:orderId)',
             ['orderId' => $orderId],
         ), 'Expected the transaction of the buyer\'s payment to stay the only one, and open.');
+    }
+
+    #[Test]
+    public function testTheWebhookOfABuyerPlacedOrderWaitsInTheMessageQueue(): void
+    {
+        $this->configureUcpRuntime();
+        static::getContainer()->get(UcpConfigService::class)->saveConfig(
+            ['webhookUrlOverride' => 'https://'.parse_url($this->ucpDomain, \PHP_URL_HOST).'/agent-webhook'],
+            $this->ucpSalesChannelId,
+        );
+        $productId = $this->seedStorefrontProduct('Queued Webhook Album', 'UCP-IT-QUEUED');
+
+        $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', [
+            'line_items' => [['item' => ['id' => $productId, 'title' => 'Queued Webhook Album', 'price' => 19.99], 'quantity' => 1]],
+            'buyer' => ['email' => 'agent-buyer@example.com', 'first_name' => 'Agent', 'last_name' => 'Buyer'],
+            'fulfillment' => ['type' => 'shipping', 'extra' => ['shipping_address' => ['street' => 'Kernel Street 1', 'zipcode' => '12345', 'city' => 'Berlin', 'country_code' => 'DE']]],
+        ]);
+        self::assertSame(Response::HTTP_CREATED, $create->getStatusCode(), (string) $create->getContent());
+
+        $order = $this->storeApiRequest('POST', '/store-api/checkout/order', [], $this->registerGuest($this->decode($create)['id']));
+        self::assertSame(Response::HTTP_OK, $order->getStatusCode(), (string) $order->getContent());
+
+        $queuedWebhooks = static::getContainer()->get(Connection::class)->fetchFirstColumn(
+            'SELECT body FROM messenger_messages WHERE body LIKE :orderId AND CONCAT(body, headers) LIKE :message',
+            ['orderId' => '%'.$this->decode($order)['id'].'%', 'message' => '%OrderWebhookMessage%'],
+        );
+        self::assertCount(1, $queuedWebhooks, 'Expected the order request to queue one webhook instead of sending it.');
+        self::assertStringContainsString('order.created', $queuedWebhooks[0]);
     }
 
     #[Test]

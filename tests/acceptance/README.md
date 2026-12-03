@@ -288,7 +288,10 @@ profile. `fetchDiscoveryDocument()` fails with that message when the lane does n
 
 The order webhook specs read what the shop sent from the plugin's capture route. The route answers
 only outside `prod` and with `SWAG_AGENTIC_COMMERCE_TEST_CAPTURE=1` in the shop's environment. It
-keeps only the last webhook, whichever channel sent it. `npm run test:all` runs the webhook specs of
+keeps only the last webhook, whichever channel sent it. The shop queues its order webhooks as
+messages and the lanes run no message worker, so `waitForCapturedWebhook()` has the Administration's
+`_action/message-queue/consume` endpoint send them. A shop with its own worker sends them without
+that. `npm run test:all` runs the webhook specs of
 `UcpSerial` and `UcpKnownBlocked` at the same time, so one of them can read the other's webhook and
 fail. `npm test` and CI leave `UcpKnownBlocked` out; run it on its own with
 `npm run test:known-blocked`.

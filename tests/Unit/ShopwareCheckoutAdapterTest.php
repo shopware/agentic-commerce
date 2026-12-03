@@ -1448,6 +1448,20 @@ final class ShopwareCheckoutAdapterTest extends TestCase
         }
     }
 
+    #[Test]
+    public function testUpdatingAnOrderTheBuyerIsStillPayingIsRefusedWithThatReason(): void
+    {
+        $adapter = $this->placedOrderAdapter(
+            ['status' => 'complete_in_progress', CompletionPaymentResult::SESSION_BUYER_PAYS_KEY => true],
+            $this->orderWithTransaction(OrderTransactionStates::STATE_OPEN),
+            $this->createMock(OrderPaymentGatewayInterface::class),
+        );
+
+        $this->expectExceptionObject(new ValidationException('The buyer is still paying the order. The checkout can be updated once that payment fails.'));
+
+        $adapter->updateCheckout($this->placedOrderUpdate(), $this->completionRequestContext());
+    }
+
     /**
      * @return iterable<string, array{string|null}>
      */

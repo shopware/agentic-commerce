@@ -45,9 +45,30 @@ export async function readCapturedWebhook(request: APIRequestContext, capture: W
     return (JSON.parse(readResponseText) as { data: CapturedWebhook }).data;
 }
 
-/** The shop sends an order webhook after the response of the request that caused it, so the capture may still be empty. */
-export async function waitForCapturedWebhook(request: APIRequestContext, capture: WebhookCapture, message = 'the shop sent no webhook'): Promise<CapturedWebhook> {
-    await expect.poll(() => readCapturedWebhook(request, capture), message).not.toBeNull();
+/**
+ * Lets the Administration's queue endpoint send what waits in the message queue, because the lanes run no
+ * message worker. Not awaited: the endpoint answers at once when the queue is empty or another call consumes
+ * it, and otherwise keeps consuming for its poll interval of 20 seconds.
+ */
+export function deliverQueuedMessages(TestDataService: FixtureTypes['TestDataService']): void {
+    void TestDataService.AdminApiClient.post('./_action/message-queue/consume', { data: { receiver: 'async' } }).catch(() => undefined);
+}
+
+/** The shop queues an order webhook as a message, so the capture stays empty until the queue is consumed. */
+export async function waitForCapturedWebhook(
+    TestDataService: FixtureTypes['TestDataService'],
+    request: APIRequestContext,
+    capture: WebhookCapture,
+    message = 'the shop sent no webhook',
+): Promise<CapturedWebhook> {
+    await expect.poll(async () => {
+        const capturedWebhook = await readCapturedWebhook(request, capture);
+        if (capturedWebhook === null) {
+            deliverQueuedMessages(TestDataService);
+        }
+
+        return capturedWebhook;
+    }, { message, timeout: 30_000 }).not.toBeNull();
 
     return (await readCapturedWebhook(request, capture))!;
 }
@@ -57,13 +78,15 @@ export async function placeOrderSendingWebhooksToCapture(
     UcpAgent: FixtureTypes['UcpAgent'],
     request: APIRequestContext,
 ) {
+    // The queue is consumed in order, so what the lane queued before this spec starts leaving it now.
+    deliverQueuedMessages(TestDataService);
     const { agent, salesChannelId, channelUrl, checkoutPath } = await createCompletableCheckout(TestDataService, UcpAgent);
     const webhookCaptureChannel = await TestDataService.createWebhookCaptureChannel();
     await TestDataService.activateUcp(salesChannelId, { webhookUrlOverride: webhookCaptureChannel.targetUrl });
     await clearCapturedWebhook(request, webhookCaptureChannel);
     const placedOrder = await placeOrder(TestDataService, agent, salesChannelId, checkoutPath);
     // Otherwise the creation webhook can land after a spec has cleared the capture for a later one.
-    await waitForCapturedWebhook(request, webhookCaptureChannel, 'the shop sent no webhook for the placed order');
+    await waitForCapturedWebhook(TestDataService, request, webhookCaptureChannel, 'the shop sent no webhook for the placed order');
 
     return { capture: webhookCaptureChannel, salesChannelId, channelUrl, placedOrder };
 }

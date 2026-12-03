@@ -14,12 +14,13 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Ucp\Sdk\Exception\ValidationException;
 use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Model\Webhook\OrderWebhookPayload;
 
 /**
- * Publishes the order webhooks of a UCP checkout. Outside the UCP request cycle no request context
+ * Queues the order webhooks of a UCP checkout: a delivery waits up to ten seconds per attempt, and
+ * the buyer's order request is one of the callers. Outside the UCP request cycle no request context
  * exists; it is then rebuilt from the sales channel's runtime configuration.
  *
  * @internal
@@ -34,7 +35,7 @@ final class OrderWebhookEmitter
         private readonly WebhookOrderLoader $orderLoader,
         private readonly OrderPermalinkBuilder $orderPermalinkBuilder,
         private readonly ShopwareDataMapperInterface $mapper,
-        private readonly DeferredOrderWebhookPublisher $webhookPublisher,
+        private readonly MessageBusInterface $messageBus,
         private readonly ?LoggerInterface $logger = null,
     ) {
     }
@@ -91,13 +92,14 @@ final class OrderWebhookEmitter
         $order = $this->orderLoader->load($order, $context);
         $permalinkUrl = $this->orderPermalinkBuilder->build($order, $requestContext);
 
-        $this->webhookPublisher->publish(
+        $this->messageBus->dispatch(new OrderWebhookMessage(
             $config->webhookUrlOverride,
-            new OrderWebhookPayload(event: $event, orderId: $order->getId(), payload: [
-                'order' => $this->mapper->toOrderView($order, $permalinkUrl, $checkoutId)->toArray(),
-            ]),
-            $requestContext,
-        );
+            $event,
+            $order->getId(),
+            ['order' => $this->mapper->toOrderView($order, $permalinkUrl, $checkoutId)->toArray()],
+            $salesChannelId,
+            $requestContext->runtimeConfiguration?->baseUri ?? 'https://'.$requestContext->host,
+        ));
     }
 
     private function requestContext(UcpConfig $config, string $salesChannelId, Context $context): ?RequestContext

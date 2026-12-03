@@ -250,7 +250,7 @@ final class ShopwareCheckoutAdapter implements PaymentAwareCheckoutAdapterInterf
         $payment = CompletionPaymentResult::ofPlacedOrder($sessionMetadata, $order);
 
         if (!$payment->canBePaidAgain()) {
-            throw new ValidationException('Completed checkout sessions cannot be updated.');
+            throw new ValidationException($payment->buyerPays ? 'The buyer is still paying the order. The checkout can be updated once that payment fails.' : 'Completed checkout sessions cannot be updated.');
         }
 
         $refusal = $this->placedOrderLineItemsRefusal($order, $request->lineItems)

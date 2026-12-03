@@ -167,7 +167,6 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpDiscountApplyTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\AdvertisedPaymentHandlerNegotiator;
 use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
-use Swag\AgenticCommerce\Ucp\Order\DeferredOrderWebhookPublisher;
 use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
@@ -202,7 +201,6 @@ use Ucp\Sdk\Contract\OrderCapabilityInterface;
 use Ucp\Sdk\Contract\TokenizationCapabilityInterface;
 use Ucp\Sdk\Service\CapabilityNegotiatorInterface;
 use Ucp\Sdk\Service\HttpRequestContextFactoryInterface;
-use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
 use Ucp\Sdk\Service\ProfileBuilderInterface;
 use Ucp\Sdk\Service\ResponseSignatureServiceInterface;
 use Ucp\Sdk\Service\RuntimeConfigurationResolverInterface;
@@ -306,9 +304,6 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(WebhookOrderLoader::class)
         ->arg('$orderRepository', service('order.repository'));
-
-    $services->set(DeferredOrderWebhookPublisher::class)
-        ->arg('$publisher', service_closure(OrderWebhookPublisherInterface::class));
 
     $services->set(FallbackAgenticFileRenderer::class)
         ->arg('$salesChannelRepository', service('sales_channel.repository'));

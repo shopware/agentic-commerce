@@ -572,7 +572,11 @@ final class CheckoutCompleterTest extends TestCase
         $webhookPublisher = $this->createMock(OrderWebhookPublisherInterface::class);
         $webhookPublisher->expects(static::once())
             ->method('publish')
-            ->with('https://agent.example/webhook', static::isInstanceOf(OrderWebhookPayload::class), $requestContext)
+            ->with(
+                'https://agent.example/webhook',
+                static::isInstanceOf(OrderWebhookPayload::class),
+                static::callback(static fn (RequestContext $context): bool => 'shop.example' === $context->host),
+            )
             ->willReturnCallback(static function (string $targetUrl, OrderWebhookPayload $payload) use (&$calls, &$publishedOrder): WebhookDispatchResult {
                 $calls[] = [$payload->event];
                 $publishedOrder = $payload->payload['order'];

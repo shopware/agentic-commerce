@@ -15,27 +15,31 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
-use Swag\AgenticCommerce\Ucp\Order\DeferredOrderWebhookPublisher;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
+use Swag\AgenticCommerce\Ucp\Order\OrderWebhookMessage;
+use Swag\AgenticCommerce\Ucp\Order\OrderWebhookMessageHandler;
 use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
-use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
+use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
 
 /**
- * Builds the emitter outside an HTTP request, where it sends at once, for an order that cannot be read back.
- *
  * @phpstan-require-extends TestCase
  *
  * @internal
  */
 trait BuildsOrderWebhookEmitter
 {
+    /**
+     * An emitter for an order that cannot be read back.
+     */
     private function orderWebhookEmitter(UcpConfigService $configService, ?OrderWebhookPublisherInterface $publisher = null): OrderWebhookEmitter
     {
         $salesChannelViewProvider = new SalesChannelViewProvider($this->createMock(EntityRepository::class), new StaticSalesChannelTypeResolver());
         $orderRepository = $this->createMock(EntityRepository::class);
-        $publisher ??= $this->createMock(OrderWebhookPublisherInterface::class);
         $orderRepository->method('search')->willReturn(new EntitySearchResult('order', 0, new OrderCollection(), null, new Criteria(), Context::createDefaultContext()));
 
         return new OrderWebhookEmitter(
@@ -45,7 +49,17 @@ trait BuildsOrderWebhookEmitter
             new WebhookOrderLoader($orderRepository),
             new OrderPermalinkBuilder(),
             new ShopwareDataMapper(),
-            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+            $this->messageBusSendingAtOnce($configService, $publisher ?? $this->createMock(OrderWebhookPublisherInterface::class)),
         );
+    }
+
+    /**
+     * A bus that hands a queued webhook to its handler at once, where a shop leaves it to a worker.
+     */
+    private function messageBusSendingAtOnce(UcpConfigService $configService, OrderWebhookPublisherInterface $publisher): MessageBusInterface
+    {
+        return new MessageBus([new HandleMessageMiddleware(new HandlersLocator([
+            OrderWebhookMessage::class => [new OrderWebhookMessageHandler($publisher, $configService)],
+        ]))]);
     }
 }

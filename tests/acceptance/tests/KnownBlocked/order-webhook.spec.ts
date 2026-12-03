@@ -10,7 +10,7 @@ test.describe.configure({ mode: 'default' });
 test.describe('Order webhook signature @UcpKnownBlocked @UcpBlockedByD28', () => {
     test('the signature covers the components of REST request signing and carries no alg', async ({ TestDataService, UcpAgent, UcpSigner, request }) => {
         const { capture, salesChannelId } = await placeOrderSendingWebhooksToCapture(TestDataService, UcpAgent, request);
-        const creationWebhook = await waitForCapturedWebhook(request, capture);
+        const creationWebhook = await waitForCapturedWebhook(TestDataService, request, capture);
 
         const signatureCheck = await checkWebhookSignature(creationWebhook, capture, await TestDataService.getProfileSigningKeys(salesChannelId), UcpSigner);
 
@@ -28,7 +28,7 @@ test.describe('Order webhook id @UcpKnownBlocked @UcpBlockedByD29', () => {
         for (const transition of ['process', 'complete']) {
             await clearCapturedWebhook(request, capture);
             await changeOrderState(TestDataService, placedOrder.id, transition);
-            const stateChangeWebhook = await waitForCapturedWebhook(request, capture, `the shop sent no webhook for ${transition}`);
+            const stateChangeWebhook = await waitForCapturedWebhook(TestDataService, request, capture, `the shop sent no webhook for ${transition}`);
             webhookIds.push(stateChangeWebhook.headers['webhook-id']);
         }
 
@@ -45,7 +45,7 @@ test.describe('Order update webhook @UcpKnownBlocked @UcpBlockedByD30', () => {
         await clearCapturedWebhook(request, capture);
         await changeOrderState(TestDataService, placedOrder.id, 'process');
 
-        const stateChangeWebhook = await waitForCapturedWebhook(request, capture);
+        const stateChangeWebhook = await waitForCapturedWebhook(TestDataService, request, capture);
         const { order } = JSON.parse(stateChangeWebhook.body) as { order: { permalink_url: string } };
 
         expect(stateChangeWebhook.headers['ucp-agent']).toMatch(/^profile="[^"]+\/\.well-known\/ucp"$/);
@@ -62,14 +62,14 @@ test.describe('Order webhook target and body @UcpKnownBlocked @UcpBlockedByD31',
 
         const placedOrder = await placeOrder(TestDataService, agent, salesChannelId, checkoutPath);
 
-        const creationWebhook = await waitForCapturedWebhook(request, capture, 'no webhook reached the URL the agent published');
+        const creationWebhook = await waitForCapturedWebhook(TestDataService, request, capture, 'no webhook reached the URL the agent published');
         expect(creationWebhook.body).toContain(placedOrder.id);
     });
 
     test('the webhook body is the order', async ({ TestDataService, UcpAgent, request }) => {
         const { capture, placedOrder } = await placeOrderSendingWebhooksToCapture(TestDataService, UcpAgent, request);
 
-        const creationWebhook = await waitForCapturedWebhook(request, capture);
+        const creationWebhook = await waitForCapturedWebhook(TestDataService, request, capture);
 
         expect(JSON.parse(creationWebhook.body)).toMatchObject({ id: placedOrder.id });
     });

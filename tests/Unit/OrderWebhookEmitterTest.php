@@ -27,11 +27,12 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
-use Swag\AgenticCommerce\Ucp\Order\DeferredOrderWebhookPublisher;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
+use Swag\AgenticCommerce\Ucp\Order\OrderWebhookMessage;
 use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
-use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Ucp\Sdk\Model\Config\RuntimeConfiguration;
 use Ucp\Sdk\Model\Order\OrderView;
 use Ucp\Sdk\Model\RequestContext;
@@ -43,6 +44,8 @@ use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
 #[CoversClass(OrderWebhookEmitter::class)]
 final class OrderWebhookEmitterTest extends TestCase
 {
+    use BuildsOrderWebhookEmitter;
+
     private const ORDER_ID = '99999999999999999999999999999999';
     private const SALES_CHANNEL_ID = '22222222222222222222222222222222';
     private const CHECKOUT_ID = 'checkout-id';
@@ -75,18 +78,19 @@ final class OrderWebhookEmitterTest extends TestCase
             )
             ->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
 
+        $configService = $this->configService(new UcpConfig(
+            profileDomain: 'https://shop.example',
+            webhookUrlOverride: 'https://agent.example/webhook',
+            agentAllowlist: ['agent.example'],
+        ));
         $emitter = new OrderWebhookEmitter(
-            $this->configService(new UcpConfig(
-                profileDomain: 'https://shop.example',
-                webhookUrlOverride: 'https://agent.example/webhook',
-                agentAllowlist: ['agent.example'],
-            )),
+            $configService,
             $this->guard(),
             $this->salesChannelViewProvider(),
             $this->orderLoader($order),
             new OrderPermalinkBuilder(),
             $mapper,
-            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+            $this->messageBusSendingAtOnce($configService, $publisher),
         );
 
         $emitter->publish('order.created', $order, self::CHECKOUT_ID, Context::createDefaultContext());
@@ -113,17 +117,18 @@ final class OrderWebhookEmitterTest extends TestCase
             )
             ->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
 
+        $configService = $this->configService(new UcpConfig(
+            webhookUrlOverride: 'https://agent.example/webhook',
+            agentAllowlist: ['agent.example'],
+        ));
         $emitter = new OrderWebhookEmitter(
-            $this->configService(new UcpConfig(
-                webhookUrlOverride: 'https://agent.example/webhook',
-                agentAllowlist: ['agent.example'],
-            )),
+            $configService,
             $this->guard(),
             $this->salesChannelViewProvider('https://channel.example'),
             $this->orderLoader($order),
             new OrderPermalinkBuilder(),
             $mapper,
-            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+            $this->messageBusSendingAtOnce($configService, $publisher),
         );
 
         $emitter->publish('order.created', $order, self::CHECKOUT_ID, Context::createDefaultContext());
@@ -144,8 +149,51 @@ final class OrderWebhookEmitterTest extends TestCase
         $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
         $publisher->expects(static::once())
             ->method('publish')
-            ->with('https://agent.example/webhook', static::anything(), $requestContext)
+            ->with(
+                'https://agent.example/webhook',
+                static::anything(),
+                static::callback(static fn (RequestContext $context): bool => 'agent-facing.example' === $context->host
+                    && 'https://agent-facing.example' === $context->runtimeConfiguration?->baseUri),
+            )
             ->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
+
+        $configService = $this->configService(new UcpConfig(
+            webhookUrlOverride: 'https://agent.example/webhook',
+            agentAllowlist: ['agent.example'],
+        ));
+        $emitter = new OrderWebhookEmitter(
+            $configService,
+            $this->guard(),
+            $this->salesChannelViewProvider('https://channel.example'),
+            $this->orderLoader($order),
+            new OrderPermalinkBuilder(),
+            $mapper,
+            $this->messageBusSendingAtOnce($configService, $publisher),
+        );
+
+        $emitter->publish('order.created', $order, self::CHECKOUT_ID, Context::createDefaultContext(), $requestContext);
+    }
+
+    #[Test]
+    public function testTheWebhookWaitsInTheMessageQueueInsteadOfBeingSentByItsCaller(): void
+    {
+        $order = $this->order();
+        $orderView = new OrderView(self::ORDER_ID, 'EUR', [], []);
+        $mapper = $this->createMock(ShopwareDataMapperInterface::class);
+        $mapper->method('toOrderView')->willReturn($orderView);
+
+        $messageBus = $this->createMock(MessageBusInterface::class);
+        $messageBus->expects(static::once())
+            ->method('dispatch')
+            ->with(static::equalTo(new OrderWebhookMessage(
+                'https://agent.example/webhook',
+                'order.created',
+                self::ORDER_ID,
+                ['order' => $orderView->toArray()],
+                self::SALES_CHANNEL_ID,
+                'https://shop.example',
+            )))
+            ->willReturnCallback(static fn (object $message): Envelope => new Envelope($message));
 
         $emitter = new OrderWebhookEmitter(
             $this->configService(new UcpConfig(
@@ -154,14 +202,14 @@ final class OrderWebhookEmitterTest extends TestCase
                 agentAllowlist: ['agent.example'],
             )),
             $this->guard(),
-            $this->salesChannelViewProvider('https://channel.example'),
+            $this->salesChannelViewProvider(),
             $this->orderLoader($order),
             new OrderPermalinkBuilder(),
             $mapper,
-            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+            $messageBus,
         );
 
-        $emitter->publish('order.created', $order, self::CHECKOUT_ID, Context::createDefaultContext(), $requestContext);
+        $emitter->publish('order.created', $order, self::CHECKOUT_ID, Context::createDefaultContext());
     }
 
     #[Test]
@@ -181,18 +229,19 @@ final class OrderWebhookEmitterTest extends TestCase
                 'exception' => $failure,
             ]);
 
+        $configService = $this->configService(new UcpConfig(
+            profileDomain: 'https://shop.example',
+            webhookUrlOverride: 'https://agent.example/webhook',
+            agentAllowlist: ['agent.example'],
+        ));
         $emitter = new OrderWebhookEmitter(
-            $this->configService(new UcpConfig(
-                profileDomain: 'https://shop.example',
-                webhookUrlOverride: 'https://agent.example/webhook',
-                agentAllowlist: ['agent.example'],
-            )),
+            $configService,
             $this->guard(),
             $this->salesChannelViewProvider(),
             $this->orderLoader(),
             new OrderPermalinkBuilder(),
             $mapper,
-            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+            $this->messageBusSendingAtOnce($configService, $publisher),
             $logger,
         );
 
@@ -207,17 +256,18 @@ final class OrderWebhookEmitterTest extends TestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects(static::once())->method('warning');
 
+        $configService = $this->configService(new UcpConfig(
+            webhookUrlOverride: 'https://agent.example/webhook',
+            agentAllowlist: ['agent.example'],
+        ));
         $emitter = new OrderWebhookEmitter(
-            $this->configService(new UcpConfig(
-                webhookUrlOverride: 'https://agent.example/webhook',
-                agentAllowlist: ['agent.example'],
-            )),
+            $configService,
             $this->guard(),
             $this->salesChannelViewProvider(),
             $this->orderLoader(),
             new OrderPermalinkBuilder(),
             $this->createMock(ShopwareDataMapperInterface::class),
-            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+            $this->messageBusSendingAtOnce($configService, $publisher),
             $logger,
         );
 
@@ -244,18 +294,19 @@ final class OrderWebhookEmitterTest extends TestCase
         $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
         $publisher->method('publish')->willReturn(new WebhookDispatchResult('https://agent.example/webhook', 200, true));
 
+        $configService = $this->configService(new UcpConfig(
+            profileDomain: 'https://shop.example',
+            webhookUrlOverride: 'https://agent.example/webhook',
+            agentAllowlist: ['agent.example'],
+        ));
         $emitter = new OrderWebhookEmitter(
-            $this->configService(new UcpConfig(
-                profileDomain: 'https://shop.example',
-                webhookUrlOverride: 'https://agent.example/webhook',
-                agentAllowlist: ['agent.example'],
-            )),
+            $configService,
             $this->guard(),
             $this->salesChannelViewProvider(),
             $this->orderLoader($hydrated),
             new OrderPermalinkBuilder(),
             $mapper,
-            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+            $this->messageBusSendingAtOnce($configService, $publisher),
         );
 
         $emitter->publish('order.created', $this->order(), self::CHECKOUT_ID, Context::createDefaultContext());
@@ -269,18 +320,19 @@ final class OrderWebhookEmitterTest extends TestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects(static::once())->method('warning');
 
+        $configService = $this->configService(new UcpConfig(
+            profileDomain: 'https://shop.example',
+            webhookUrlOverride: 'https://evil.example/webhook',
+            agentAllowlist: ['agent.example'],
+        ));
         $emitter = new OrderWebhookEmitter(
-            $this->configService(new UcpConfig(
-                profileDomain: 'https://shop.example',
-                webhookUrlOverride: 'https://evil.example/webhook',
-                agentAllowlist: ['agent.example'],
-            )),
+            $configService,
             $this->guard(),
             $this->salesChannelViewProvider(),
             $this->orderLoader(),
             new OrderPermalinkBuilder(),
             $this->createMock(ShopwareDataMapperInterface::class),
-            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+            $this->messageBusSendingAtOnce($configService, $publisher),
             $logger,
         );
 
@@ -295,14 +347,15 @@ final class OrderWebhookEmitterTest extends TestCase
         $publisher = $this->createMock(OrderWebhookPublisherInterface::class);
         $publisher->expects(static::never())->method('publish');
 
+        $configService = $this->configService(new UcpConfig(profileDomain: 'https://shop.example'));
         $emitter = new OrderWebhookEmitter(
-            $this->configService(new UcpConfig(profileDomain: 'https://shop.example')),
+            $configService,
             $this->guard(),
             $this->salesChannelViewProvider(),
             $this->orderLoader(),
             new OrderPermalinkBuilder(),
             $mapper,
-            new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+            $this->messageBusSendingAtOnce($configService, $publisher),
         );
 
         $emitter->publish('order.updated', $this->order(), self::CHECKOUT_ID, Context::createDefaultContext());

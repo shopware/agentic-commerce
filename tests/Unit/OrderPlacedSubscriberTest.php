@@ -38,7 +38,6 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
-use Swag\AgenticCommerce\Ucp\Order\DeferredOrderWebhookPublisher;
 use Swag\AgenticCommerce\Ucp\Order\OrderPlacedSubscriber;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
 use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
@@ -58,6 +57,8 @@ use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
 #[CoversClass(OrderPlacedSubscriber::class)]
 final class OrderPlacedSubscriberTest extends TestCase
 {
+    use BuildsOrderWebhookEmitter;
+
     private const CHECKOUT_ID = 'checkout-token';
     private const ROTATED_TOKEN = 'rotated-context-token';
     private const ORDER_ID = '99999999999999999999999999999999';
@@ -379,12 +380,14 @@ final class OrderPlacedSubscriberTest extends TestCase
         $requestStack = new RequestStack();
         $requestStack->push($request);
 
+        $configService = new UcpConfigService($configRepository, $this->createMock(LegacyConfigStoreInterface::class));
+
         return new OrderPlacedSubscriber(
             new CheckoutSessionStore($persister),
             $sessionManager,
             $completionStore,
             new OrderWebhookEmitter(
-                new UcpConfigService($configRepository, $this->createMock(LegacyConfigStoreInterface::class)),
+                $configService,
                 new CheckoutWebhookUrlGuard(new SalesChannelViewProvider(
                     $this->createMock(EntityRepository::class),
                     new StaticSalesChannelTypeResolver(),
@@ -393,7 +396,7 @@ final class OrderPlacedSubscriberTest extends TestCase
                 $this->orderLoader(),
                 new OrderPermalinkBuilder(),
                 $mapper ?? $this->createMock(ShopwareDataMapperInterface::class),
-                new DeferredOrderWebhookPublisher(static fn () => $publisher, new RequestStack()),
+                $this->messageBusSendingAtOnce($configService, $publisher),
             ),
             $lockFactory ?? new LockFactory(new InMemoryStore()),
             $requestStack,
