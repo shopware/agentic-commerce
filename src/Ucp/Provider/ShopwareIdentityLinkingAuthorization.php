@@ -11,10 +11,16 @@ use Swag\AgenticCommerce\Ucp\Identity\UcpOAuthScopeRegistry;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Ucp\Sdk\Domain\Capability\OAuthAuthorizationDecision;
 use Ucp\Sdk\Domain\Capability\OAuthAuthorizationRequest;
+use Ucp\Sdk\Domain\Capability\OAuthClientCredentials;
 use Ucp\Sdk\Domain\Capability\OAuthGrant;
+use Ucp\Sdk\Domain\Capability\OAuthRefreshRequest;
+use Ucp\Sdk\Domain\Capability\OAuthRevocationRequest;
 use Ucp\Sdk\Domain\Capability\OAuthTokenResponse;
+use Ucp\Sdk\Enum\OAuthClientAuthMethod;
+use Ucp\Sdk\Enum\OAuthRevocationOutcome;
 use Ucp\Sdk\Kernel\RequestContext;
 use Ucp\Sdk\Provider\IdentityLinkingAuthorizationInterface;
+use Ucp\Sdk\Provider\IdentityLinkingRefreshInterface;
 
 /**
  * The Shopware side of the SDK's authorization code flow. The SDK owns PKCE and the single-use code;
@@ -27,13 +33,16 @@ use Ucp\Sdk\Provider\IdentityLinkingAuthorizationInterface;
  * request, in the sales channel the request was made to. Anything else is refused: a headless shop
  * has no login page the SDK could send the buyer to.
  *
- * Tokens are bound to the sales channel. No refresh token is returned, because the SDK's token
- * endpoint cannot redeem one.
+ * Clients are public (`token_endpoint_auth_method` `none`): PKCE binds the code to the client, and
+ * the client id is the platform's HTTPS profile URL.
+ *
+ * Tokens are bound to the sales channel. Refresh tokens rotate on every use, and presenting a
+ * rotated-out one again revokes the whole family (see {@see DoctrineDbalUcpOAuthStore}).
  *
  * @internal
  */
 #[Package('framework')]
-final class ShopwareIdentityLinkingAuthorization implements IdentityLinkingAuthorizationInterface
+final class ShopwareIdentityLinkingAuthorization implements IdentityLinkingAuthorizationInterface, IdentityLinkingRefreshInterface
 {
     public function __construct(
         private readonly SalesChannelContextResolver $contextResolver,
@@ -80,6 +89,20 @@ final class ShopwareIdentityLinkingAuthorization implements IdentityLinkingAutho
         return OAuthAuthorizationDecision::granted($customer->getId(), $scope);
     }
 
+    /**
+     * Only `none` is advertised, so the SDK passes only that method. The client is public and the
+     * client id is all it presents: any HTTPS URL is accepted, as at the authorize endpoint.
+     */
+    public function authenticateClient(OAuthClientCredentials $credentials, RequestContext $context): ?string
+    {
+        $clientId = $credentials->clientId;
+        if (OAuthClientAuthMethod::None !== $credentials->method || null === $clientId) {
+            return null;
+        }
+
+        return 'https' === (self::origin($clientId)['scheme'] ?? null) ? $clientId : null;
+    }
+
     public function issueTokens(OAuthGrant $grant, RequestContext $context): OAuthTokenResponse
     {
         $tokenSet = $this->oauthStore->issueTokenSet(
@@ -89,7 +112,40 @@ final class ShopwareIdentityLinkingAuthorization implements IdentityLinkingAutho
             $grant->scope,
         );
 
-        return new OAuthTokenResponse($tokenSet->accessToken, $tokenSet->expiresIn, scope: $tokenSet->scope);
+        return new OAuthTokenResponse($tokenSet->accessToken, $tokenSet->expiresIn, $tokenSet->refreshToken, $tokenSet->scope);
+    }
+
+    public function refreshTokens(OAuthRefreshRequest $request, RequestContext $context): ?OAuthTokenResponse
+    {
+        $scope = null !== $request->scope && '' !== trim($request->scope) ? $request->scope : null;
+
+        $tokenSet = $this->oauthStore->refreshTokenSet(
+            $request->refreshToken,
+            $request->clientId,
+            $this->contextResolver->resolveSalesChannel($context)->salesChannelId,
+            $scope,
+        );
+
+        if (null === $tokenSet) {
+            return null;
+        }
+
+        return new OAuthTokenResponse($tokenSet->accessToken, $tokenSet->expiresIn, $tokenSet->refreshToken, $tokenSet->scope);
+    }
+
+    /**
+     * Both token types are revocable, so `token_type_hint` is not needed: the store looks the token up
+     * as a refresh token first and as an access token second (RFC 7009 section 2.1).
+     */
+    public function revokeToken(OAuthRevocationRequest $request, RequestContext $context): OAuthRevocationOutcome
+    {
+        $revoked = $this->oauthStore->revokeToken(
+            $request->token,
+            $request->clientId,
+            $this->contextResolver->resolveSalesChannel($context)->salesChannelId,
+        );
+
+        return $revoked ? OAuthRevocationOutcome::Revoked : OAuthRevocationOutcome::IssuedToAnotherClient;
     }
 
     /**

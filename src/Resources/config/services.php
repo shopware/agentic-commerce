@@ -130,6 +130,7 @@ use Swag\AgenticCommerce\Ucp\Provider\ShopwareCartProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCatalogProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingAuthorization;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingProvider;
+use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingTokenVerifier;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolverCacheInvalidator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
@@ -150,6 +151,8 @@ use Ucp\Sdk\Provider\CartProviderInterface;
 use Ucp\Sdk\Provider\CatalogProviderInterface;
 use Ucp\Sdk\Provider\IdentityLinkingAuthorizationInterface;
 use Ucp\Sdk\Provider\IdentityLinkingProviderInterface;
+use Ucp\Sdk\Provider\IdentityLinkingRefreshInterface;
+use Ucp\Sdk\Provider\IdentityLinkingTokenVerifierInterface;
 use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
 use Ucp\Sdk\Symfony\Bridge\RequestUriExtractorInterface;
 use Ucp\Sdk\Symfony\Command\SigningKeyDeleteCommand;
@@ -287,6 +290,8 @@ return static function (ContainerConfigurator $container): void {
     // reaches them through enabledCapabilities, so a channel without it answers 404.
     $services->alias(IdentityLinkingProviderInterface::class, ShopwareIdentityLinkingProvider::class);
     $services->alias(IdentityLinkingAuthorizationInterface::class, ShopwareIdentityLinkingAuthorization::class);
+    $services->alias(IdentityLinkingRefreshInterface::class, ShopwareIdentityLinkingAuthorization::class);
+    $services->alias(IdentityLinkingTokenVerifierInterface::class, ShopwareIdentityLinkingTokenVerifier::class);
     $services->set(UcpOAuthScopeRegistry::class)
         ->arg('$scopeProviders', tagged_iterator('swag_agentic_commerce.ucp.oauth_scope_provider'));
 

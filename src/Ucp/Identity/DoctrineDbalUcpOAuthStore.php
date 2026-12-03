@@ -30,8 +30,14 @@ final class DoctrineDbalUcpOAuthStore
     ) {
     }
 
-    public function issueTokenSet(string $salesChannelId, string $clientId, string $subject, string $scope): OAuthTokenSet
+    /**
+     * `$accessTokenScope` narrows the access token below the refresh token's `$scope`, for a refresh
+     * request that asks for less than was granted; the refresh token keeps the full grant
+     * (RFC 6749 section 6).
+     */
+    public function issueTokenSet(string $salesChannelId, string $clientId, string $subject, string $scope, ?string $accessTokenScope = null): OAuthTokenSet
     {
+        $accessTokenScope ??= $scope;
         $accessToken = 'ucp_access_'.bin2hex(random_bytes(24));
         $refreshToken = 'ucp_refresh_'.bin2hex(random_bytes(24));
         $refreshTokenHash = $this->hashBytes($refreshToken);
@@ -54,15 +60,20 @@ final class DoctrineDbalUcpOAuthStore
             'sales_channel_id' => Uuid::fromHexToBytes($salesChannelId),
             'client_id' => $clientId,
             'subject' => $subject,
-            'scope' => $scope,
+            'scope' => $accessTokenScope,
             'expires_at' => time() + self::ACCESS_TOKEN_TTL,
             'created_at' => $now,
         ]);
 
-        return new OAuthTokenSet($accessToken, $refreshToken, self::ACCESS_TOKEN_TTL, $scope);
+        return new OAuthTokenSet($accessToken, $refreshToken, self::ACCESS_TOKEN_TTL, $accessTokenScope);
     }
 
-    public function refreshTokenSet(string $refreshToken, ?string $clientId = null, ?string $salesChannelId = null): ?OAuthTokenSet
+    /**
+     * Rotates `$refreshToken` and issues a new token set, or returns null when the token is unknown,
+     * expired, revoked or issued to another client, or when `$scope` asks for a scope the token was
+     * not granted. Presenting a rotated-out token again revokes its whole family.
+     */
+    public function refreshTokenSet(string $refreshToken, ?string $clientId = null, ?string $salesChannelId = null, ?string $scope = null): ?OAuthTokenSet
     {
         $refreshTokenHash = $this->hashBytes($refreshToken);
         $criteria = [
@@ -75,7 +86,7 @@ final class DoctrineDbalUcpOAuthStore
             $criteria['salesChannelId'] = Uuid::fromHexToBytes($salesChannelId);
         }
 
-        return $this->connection->transactional(function () use ($criteria, $salesChannelCondition, $clientId): ?OAuthTokenSet {
+        return $this->connection->transactional(function () use ($criteria, $salesChannelCondition, $clientId, $scope): ?OAuthTokenSet {
             $row = $this->connection->fetchAssociative(
                 \sprintf('SELECT LOWER(HEX(sales_channel_id)) AS sales_channel_id, client_id, subject, scope, expires_at, revoked_at FROM `%s` WHERE token_hash = :tokenHash%s', self::REFRESH_TOKEN_TABLE, $salesChannelCondition),
                 $criteria,
@@ -99,6 +110,16 @@ final class DoctrineDbalUcpOAuthStore
                 return null;
             }
 
+            $accessTokenScope = null;
+            if (null !== $scope) {
+                $requested = self::scopeList($scope);
+                if ([] === $requested || [] !== array_diff($requested, self::scopeList((string) $row['scope']))) {
+                    return null;
+                }
+
+                $accessTokenScope = implode(' ', $requested);
+            }
+
             $updated = $this->connection->executeStatement(
                 \sprintf('UPDATE `%s` SET revoked_at = :revokedAt WHERE token_hash = :tokenHash%s AND revoked_at IS NULL AND expires_at >= :now', self::REFRESH_TOKEN_TABLE, $salesChannelCondition),
                 [...$criteria, 'revokedAt' => $this->now()],
@@ -115,7 +136,91 @@ final class DoctrineDbalUcpOAuthStore
                 (string) $row['client_id'],
                 (string) $row['subject'],
                 (string) $row['scope'],
+                $accessTokenScope,
             );
+        });
+    }
+
+    /**
+     * The unexpired access token `$accessToken` of the sales channel, or null.
+     *
+     * @return array{client_id: string, subject: string, scope: string}|null
+     */
+    public function findAccessToken(string $accessToken, string $salesChannelId): ?array
+    {
+        $row = $this->connection->fetchAssociative(
+            \sprintf('SELECT client_id, subject, scope FROM `%s` WHERE token_hash = :tokenHash AND sales_channel_id = :salesChannelId AND expires_at >= :now', self::ACCESS_TOKEN_TABLE),
+            [
+                'tokenHash' => $this->hashBytes($accessToken),
+                'salesChannelId' => Uuid::fromHexToBytes($salesChannelId),
+                'now' => time(),
+            ],
+        );
+
+        if (false === $row) {
+            return null;
+        }
+
+        return [
+            'client_id' => (string) $row['client_id'],
+            'subject' => (string) $row['subject'],
+            'scope' => (string) $row['scope'],
+        ];
+    }
+
+    /**
+     * Revokes a refresh or access token of `$clientId` (RFC 7009), whichever `$token` is.
+     *
+     * A refresh token revokes its whole family, the refresh tokens of the same client and buyer in the
+     * sales channel, and deletes every access token issued from them. The store records no grant id,
+     * so the family is the unit that also covers the access tokens issued from rotated-out refresh
+     * tokens. An access token is deleted on its own.
+     *
+     * Returns false, revoking nothing, for a token issued to another client, and true otherwise,
+     * an unknown token included (RFC 7009 section 2.2).
+     */
+    public function revokeToken(string $token, string $clientId, string $salesChannelId): bool
+    {
+        $criteria = [
+            'tokenHash' => $this->hashBytes($token),
+            'salesChannelId' => Uuid::fromHexToBytes($salesChannelId),
+        ];
+
+        return $this->connection->transactional(function () use ($criteria, $clientId, $salesChannelId): bool {
+            $refresh = $this->connection->fetchAssociative(
+                \sprintf('SELECT client_id, subject FROM `%s` WHERE token_hash = :tokenHash AND sales_channel_id = :salesChannelId', self::REFRESH_TOKEN_TABLE),
+                $criteria,
+            );
+
+            if (false !== $refresh) {
+                if (!hash_equals((string) $refresh['client_id'], $clientId)) {
+                    return false;
+                }
+
+                $this->revokeRefreshTokenFamily($salesChannelId, $clientId, (string) $refresh['subject']);
+
+                return true;
+            }
+
+            $access = $this->connection->fetchAssociative(
+                \sprintf('SELECT client_id FROM `%s` WHERE token_hash = :tokenHash AND sales_channel_id = :salesChannelId', self::ACCESS_TOKEN_TABLE),
+                $criteria,
+            );
+
+            if (false === $access) {
+                return true;
+            }
+
+            if (!hash_equals((string) $access['client_id'], $clientId)) {
+                return false;
+            }
+
+            $this->connection->executeStatement(
+                \sprintf('DELETE FROM `%s` WHERE token_hash = :tokenHash AND sales_channel_id = :salesChannelId', self::ACCESS_TOKEN_TABLE),
+                $criteria,
+            );
+
+            return true;
         });
     }
 
@@ -167,17 +272,35 @@ final class DoctrineDbalUcpOAuthStore
         return $deleted;
     }
 
+    /**
+     * Revokes every refresh token of the client and buyer in the sales channel and deletes the access
+     * tokens issued to them, so a revoked family leaves no usable token behind.
+     */
     private function revokeRefreshTokenFamily(string $salesChannelId, string $clientId, string $subject): void
     {
+        $family = [
+            'salesChannelId' => Uuid::fromHexToBytes($salesChannelId),
+            'clientId' => $clientId,
+            'subject' => $subject,
+        ];
+
         $this->connection->executeStatement(
             \sprintf('UPDATE `%s` SET revoked_at = :revokedAt WHERE sales_channel_id = :salesChannelId AND client_id = :clientId AND subject = :subject AND revoked_at IS NULL', self::REFRESH_TOKEN_TABLE),
-            [
-                'revokedAt' => $this->now(),
-                'salesChannelId' => Uuid::fromHexToBytes($salesChannelId),
-                'clientId' => $clientId,
-                'subject' => $subject,
-            ],
+            [...$family, 'revokedAt' => $this->now()],
         );
+
+        $this->connection->executeStatement(
+            \sprintf('DELETE FROM `%s` WHERE sales_channel_id = :salesChannelId AND client_id = :clientId AND subject = :subject', self::ACCESS_TOKEN_TABLE),
+            $family,
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function scopeList(string $scope): array
+    {
+        return array_values(array_unique(array_filter(explode(' ', trim($scope)), static fn (string $entry): bool => '' !== $entry)));
     }
 
     private function hashBytes(string $value): string
