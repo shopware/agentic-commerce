@@ -27,7 +27,6 @@
             <exclude>tests/Unit/OrderPermalinkBuilderTest.php</exclude>
             <exclude>tests/Unit/OrderStateSubscriberTest.php</exclude>
             <exclude>tests/Unit/PlacedOrderPaymentMethodGateTest.php</exclude>
-            <exclude>tests/Unit/ProfilePreviewBuilderTest.php</exclude>
             <exclude>tests/Unit/RegisteredHandlerCompletionPaymentTest.php</exclude>
             <exclude>tests/Unit/RegisteredHandlerPaymentMethodResolverTest.php</exclude>
             <exclude>tests/Unit/ShopwareCheckoutAdapterTest.php</exclude>
@@ -165,7 +164,6 @@
             <file>src/Ucp/Order/OrderStateSubscriber.php</file>
             <file>src/Ucp/Payment/ShopwareOfflinePaymentHandler.php</file>
             <file>src/Ucp/Profile/OfflinePaymentHandlerProfileContributor.php</file>
-            <file>src/Ucp/Profile/ProfilePreviewBuilder.php</file>
             <file>src/Ucp/SalesChannel/SalesChannelContextResolver.php</file>
         </exclude>
     </source>

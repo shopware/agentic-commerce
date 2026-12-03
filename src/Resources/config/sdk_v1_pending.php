@@ -99,7 +99,6 @@ return [
         'src/Ucp/Order/OrderStateSubscriber.php',
         'src/Ucp/Payment/ShopwareOfflinePaymentHandler.php',
         'src/Ucp/Profile/OfflinePaymentHandlerProfileContributor.php',
-        'src/Ucp/Profile/ProfilePreviewBuilder.php',
         'src/Ucp/SalesChannel/SalesChannelContextResolver.php',
     ],
     'tests' => [
@@ -124,7 +123,6 @@ return [
         'tests/Unit/OrderPermalinkBuilderTest.php',
         'tests/Unit/OrderStateSubscriberTest.php',
         'tests/Unit/PlacedOrderPaymentMethodGateTest.php',
-        'tests/Unit/ProfilePreviewBuilderTest.php',
         'tests/Unit/RecordingProfileBuilder.php',
         'tests/Unit/RegisteredHandlerCompletionPaymentTest.php',
         'tests/Unit/RegisteredHandlerPaymentMethodResolverTest.php',
