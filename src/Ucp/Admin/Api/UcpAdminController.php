@@ -20,8 +20,6 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
-use Ucp\Sdk\Model\Profile\PlatformProfile;
-use Ucp\Sdk\Repository\PlatformProfileCacheRepositoryInterface;
 
 #[Route(defaults: [PlatformRequest::ATTRIBUTE_ROUTE_SCOPE => [ApiRouteScope::ID]])]
 /** @internal */
@@ -33,7 +31,6 @@ final class UcpAdminController
         private readonly UcpConfigService $configService,
         private readonly ProfilePreviewBuilder $profilePreviewBuilder,
         private readonly ShopwareVersionDetector $versionDetector,
-        private readonly PlatformProfileCacheRepositoryInterface $platformProfileCacheRepository,
         private readonly bool $allowHttpLocalWebhookOverride = false,
     ) {
     }
@@ -131,34 +128,6 @@ final class UcpAdminController
         ]);
     }
 
-    #[Route(path: '/api/_admin/ucp/platform-profiles', name: 'api.action.swag_agentic_commerce.ucp.platform_profiles', methods: ['GET'], defaults: [PlatformRequest::ATTRIBUTE_ACL => ['ucp.viewer']])]
-    public function platformProfiles(): JsonResponse
-    {
-        $profiles = $this->platformProfileCacheRepository->all(true);
-
-        return new JsonResponse([
-            'data' => array_map(
-                fn (string $uri, PlatformProfile $profile): array => [
-                    'id' => $this->profileCacheId($uri),
-                    'uri' => $uri,
-                    'profile' => $profile->toArray(),
-                ],
-                array_keys($profiles),
-                $profiles,
-            ),
-        ]);
-    }
-
-    #[Route(path: '/api/_admin/ucp/platform-profiles/{id}', name: 'api.action.swag_agentic_commerce.ucp.platform_profiles.delete', methods: ['DELETE'], defaults: [PlatformRequest::ATTRIBUTE_ACL => ['ucp.editor']])]
-    public function deletePlatformProfile(string $id): JsonResponse
-    {
-        if (!$this->platformProfileCacheRepository->delete($this->profileCacheUri($id))) {
-            return new JsonResponse(['errors' => [['detail' => 'Platform profile cache entry not found.']]], Response::HTTP_NOT_FOUND);
-        }
-
-        return new JsonResponse(['success' => true]);
-    }
-
     /**
      * @return array<string, mixed>
      */
@@ -186,19 +155,5 @@ final class UcpAdminController
         }
 
         return $version;
-    }
-
-    private function profileCacheId(string $uri): string
-    {
-        return rtrim(strtr(base64_encode($uri), '+/', '-_'), '=');
-    }
-
-    private function profileCacheUri(string $id): string
-    {
-        $encoded = strtr($id, '-_', '+/');
-        $encoded .= str_repeat('=', (4 - \strlen($encoded) % 4) % 4);
-        $decoded = base64_decode($encoded, true);
-
-        return \is_string($decoded) && '' !== $decoded ? $decoded : rawurldecode($id);
     }
 }

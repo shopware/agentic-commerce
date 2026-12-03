@@ -25,7 +25,6 @@ return [
         'src/Ucp/Adapter/ShopwareCheckoutAdapter.php',
         'src/Ucp/Adapter/ShopwareDiscountAdapter.php',
         'src/Ucp/Adapter/ShopwareOrderAdapter.php',
-        'src/Ucp/Admin/Api/UcpAdminController.php',
         'src/Ucp/Admin/SigningKey/UcpSigningKeyService.php',
         'src/Ucp/Capability/CapabilityGuard.php',
         'src/Ucp/Capability/CartCapability.php',

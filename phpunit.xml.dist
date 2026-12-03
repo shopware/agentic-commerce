@@ -90,7 +90,6 @@
             <file>src/Ucp/Adapter/ShopwareCheckoutAdapter.php</file>
             <file>src/Ucp/Adapter/ShopwareDiscountAdapter.php</file>
             <file>src/Ucp/Adapter/ShopwareOrderAdapter.php</file>
-            <file>src/Ucp/Admin/Api/UcpAdminController.php</file>
             <file>src/Ucp/Admin/SigningKey/UcpSigningKeyService.php</file>
             <file>src/Ucp/Capability/CapabilityGuard.php</file>
             <file>src/Ucp/Capability/CartCapability.php</file>

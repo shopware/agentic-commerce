@@ -17,7 +17,6 @@ use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCatalogAdapter;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCheckoutAdapter;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareDiscountAdapter;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareOrderAdapter;
-use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
 use Swag\AgenticCommerce\Ucp\Capability\CartCapability;
 use Swag\AgenticCommerce\Ucp\Capability\CatalogCapability;
 use Swag\AgenticCommerce\Ucp\Capability\CheckoutCapability;
@@ -185,9 +184,5 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
 
     $services->set(UcpMcpProxyController::class)
         ->arg('$salesChannelRepository', service('sales_channel.repository'))
-        ->tag('controller.service_arguments');
-
-    $services->set(UcpAdminController::class)
-        ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
         ->tag('controller.service_arguments');
 };
