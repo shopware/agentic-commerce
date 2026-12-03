@@ -96,6 +96,7 @@ use Swag\AgenticCommerce\TestData\Seeder\PromotionSeeder;
 use Swag\AgenticCommerce\TestData\Seeder\TestDataTax;
 use Swag\AgenticCommerce\TestData\ShopLanguagesLoader;
 use Swag\AgenticCommerce\TestData\TestDataEnvironment;
+use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
@@ -116,6 +117,7 @@ use Swag\AgenticCommerce\Ucp\Http\ShopwareRequestUriExtractor;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTaskHandler;
 use Swag\AgenticCommerce\Ucp\Mcp\Routing\StoreApiMcpRouteScopeWhitelist;
+use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCartProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCatalogProvider;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
@@ -255,6 +257,12 @@ return static function (ContainerConfigurator $container): void {
 
     $services->alias(RuntimeConfigResolverInterface::class, ShopwareRuntimeConfigResolver::class);
 
+    // Its own monolog channel, so a shop can keep these counters with one handler entry
+    // while the default production setup goes on dropping everything below error.
+    // See docs/ucp-version-support.md.
+    $services->set(VersionNegotiationCounter::class)
+        ->tag('kernel.event_subscriber')
+        ->tag('monolog.logger', ['channel' => 'ucp_negotiation']);
     // Defining a provider is what makes the SDK register its capability module.
     $services->alias(CatalogProviderInterface::class, ShopwareCatalogProvider::class);
     $services->alias(CartProviderInterface::class, ShopwareCartProvider::class);
@@ -335,6 +343,10 @@ return static function (ContainerConfigurator $container): void {
         ->tag('controller.service_arguments');
 
     $services->set(ApiCatalogController::class)
+        ->tag('controller.service_arguments');
+
+    $services->set(UcpAdminController::class)
+        ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
         ->tag('controller.service_arguments');
 
     // ── Test-only helpers (issue #53) ─────────────────────────────────────────

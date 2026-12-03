@@ -10,7 +10,6 @@
                  src/Resources/config/sdk_v1_pending.php. -->
             <exclude>tests/Unit/AdvertisedPaymentHandlerNegotiatorTest.php</exclude>
             <exclude>tests/Unit/AdvertisedPaymentHandlersTest.php</exclude>
-            <exclude>tests/Unit/CapabilityFilteringProfileContributorTest.php</exclude>
             <exclude>tests/Unit/CheckoutCompleterTest.php</exclude>
             <exclude>tests/Unit/CheckoutGuestAddressPayloadResolverTest.php</exclude>
             <exclude>tests/Unit/CheckoutLegalLinkBuilderTest.php</exclude>
@@ -28,7 +27,6 @@
             <exclude>tests/Unit/OrderPermalinkBuilderTest.php</exclude>
             <exclude>tests/Unit/OrderStateSubscriberTest.php</exclude>
             <exclude>tests/Unit/PlacedOrderPaymentMethodGateTest.php</exclude>
-            <exclude>tests/Unit/ProfilePreviewBuilderTest.php</exclude>
             <exclude>tests/Unit/RegisteredHandlerCompletionPaymentTest.php</exclude>
             <exclude>tests/Unit/RegisteredHandlerPaymentMethodResolverTest.php</exclude>
             <exclude>tests/Unit/ShopwareCheckoutAdapterTest.php</exclude>
@@ -48,7 +46,6 @@
             <exclude>tests/Unit/UcpMcpToolOperationTest.php</exclude>
             <exclude>tests/Unit/UcpOAuthScopeRegistryTest.php</exclude>
             <exclude>tests/Unit/UcpResponseSchemaTest.php</exclude>
-            <exclude>tests/Unit/VersionNegotiationCounterTest.php</exclude>
         </testsuite>
         <!-- DB-backed integration tests (real Doctrine connection via the kernel), e.g. the
              migration tests. Mock-only, no-kernel tests belong in the unit suite. -->
@@ -83,13 +80,11 @@
                  src/Resources/config/sdk_v1_pending.php. -->
             <file>src/Ucp/Adapter/ShopwareCheckoutAdapter.php</file>
             <file>src/Ucp/Adapter/ShopwareOrderAdapter.php</file>
-            <file>src/Ucp/Admin/Api/UcpAdminController.php</file>
             <file>src/Ucp/Capability/CapabilityGuard.php</file>
             <file>src/Ucp/Capability/CheckoutCapability.php</file>
             <file>src/Ucp/Capability/IdentityLinkingCapability.php</file>
             <file>src/Ucp/Capability/OrderCapability.php</file>
             <file>src/Ucp/Capability/PaymentTokenizationCapability.php</file>
-            <file>src/Ucp/Capability/UcpExtensionAvailability.php</file>
             <file>src/Ucp/Checkout/CheckoutCompleter.php</file>
             <file>src/Ucp/Checkout/CheckoutGuestAddressPayloadResolver.php</file>
             <file>src/Ucp/Checkout/CheckoutLegalLinkBuilder.php</file>
@@ -140,13 +135,9 @@
             <file>src/Ucp/Mcp/Tool/UcpMcpToolContext.php</file>
             <file>src/Ucp/Mcp/Tool/UcpOrderGetTool.php</file>
             <file>src/Ucp/Negotiation/AdvertisedPaymentHandlerNegotiator.php</file>
-            <file>src/Ucp/Negotiation/VersionNegotiationCounter.php</file>
             <file>src/Ucp/Order/OrderStateSubscriber.php</file>
             <file>src/Ucp/Payment/ShopwareOfflinePaymentHandler.php</file>
-            <file>src/Ucp/Profile/CapabilityFilteringProfileContributor.php</file>
             <file>src/Ucp/Profile/OfflinePaymentHandlerProfileContributor.php</file>
-            <file>src/Ucp/Profile/ProfilePreviewBuilder.php</file>
-            <file>src/Ucp/Test/StaticAgentProfileFetcher.php</file>
         </exclude>
     </source>
     <php>
