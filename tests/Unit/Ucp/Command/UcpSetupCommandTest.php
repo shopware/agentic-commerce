@@ -70,7 +70,7 @@ class UcpSetupCommandTest extends TestCase
         static::assertStringContainsString('Signing key generated', $display);
         static::assertStringContainsString('http://shop.localhost:8088/.well-known/ucp', $display);
         static::assertStringContainsString('SWAG_AGENTIC_COMMERCE_UCP_PROFILE_FETCHING_DEVELOPMENT_MODE=1', $display);
-        static::assertStringContainsString('ucp:dev:request catalog.search', $display);
+        static::assertStringContainsString('ucp:dev:request POST /ucp/v1/catalog/search', $display);
     }
 
     public function testProductionSetupIsStrictAndAdmitsOnlyTheNamedPlatforms(): void
