@@ -319,14 +319,14 @@ final class UcpSetupCommand extends Command
     private function renderNextSteps(SymfonyStyle $io, bool $dev, array $agentHosts, array $domainHosts, string $salesChannelId): void
     {
         $io->section('Next');
-        $baseUri = [] === $domainHosts ? 'https://<your-shop-domain>' : '<first domain above, without the path>';
 
         if ($dev) {
             $io->listing([
                 'Turn on the SDK\'s development mode so the shop accepts its own profile as the agent: set '
                 .'<info>SWAG_AGENTIC_COMMERCE_UCP_PROFILE_FETCHING_DEVELOPMENT_MODE=1</info> in the environment and clear the cache. '
                 .'Never in production: it also admits plain http and loopback profile hosts.',
-                \sprintf('Print a first request and run it: <info>bin/console ucp:dev:request catalog.search --base-uri=%s</info>', $baseUri),
+                'Send a first request through the SDK kernel: <info>bin/console ucp:dev:request POST /ucp/v1/catalog/search --body=\'{"query":"shirt"}\'</info>. '
+                .'It goes to the SDK bundle\'s configured base URI, not to this channel\'s domain; add headers with <info>--header</info>.',
                 \sprintf('Re-check any time: <info>bin/console ucp:config:validate --sales-channel=%s</info>', $salesChannelId),
             ]);
 

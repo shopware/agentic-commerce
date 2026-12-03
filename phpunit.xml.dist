@@ -38,10 +38,6 @@
             <exclude>tests/Unit/ShopwareOfflinePaymentHandlerTest.php</exclude>
             <exclude>tests/Unit/ShopwareOrderGatewayTest.php</exclude>
             <exclude>tests/Unit/ShopwareOrderPaymentGatewayTest.php</exclude>
-            <exclude>tests/Unit/Ucp/Command/UcpConfigValidateCommandTest.php</exclude>
-            <exclude>tests/Unit/Ucp/Command/UcpSetupCommandTest.php</exclude>
-            <exclude>tests/Unit/Ucp/Command/UcpSigningKeyCommandTenantTest.php</exclude>
-            <exclude>tests/Unit/Ucp/DependencyInjection/ReplaceSdkSigningKeyCommandsPassTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentCheckTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPreviewTest.php</exclude>
@@ -52,7 +48,6 @@
             <exclude>tests/Unit/UcpMcpToolOperationTest.php</exclude>
             <exclude>tests/Unit/UcpOAuthScopeRegistryTest.php</exclude>
             <exclude>tests/Unit/UcpResponseSchemaTest.php</exclude>
-            <exclude>tests/Unit/UcpSigningKeyServiceTest.php</exclude>
             <exclude>tests/Unit/VersionNegotiationCounterTest.php</exclude>
         </testsuite>
         <!-- DB-backed integration tests (real Doctrine connection via the kernel), e.g. the
@@ -89,7 +84,6 @@
             <file>src/Ucp/Adapter/ShopwareCheckoutAdapter.php</file>
             <file>src/Ucp/Adapter/ShopwareOrderAdapter.php</file>
             <file>src/Ucp/Admin/Api/UcpAdminController.php</file>
-            <file>src/Ucp/Admin/SigningKey/UcpSigningKeyService.php</file>
             <file>src/Ucp/Capability/CapabilityGuard.php</file>
             <file>src/Ucp/Capability/CheckoutCapability.php</file>
             <file>src/Ucp/Capability/IdentityLinkingCapability.php</file>
@@ -114,18 +108,9 @@
             <file>src/Ucp/Checkout/Payment/PlacedOrderPaymentMethodGate.php</file>
             <file>src/Ucp/Checkout/Payment/RegisteredHandlerCompletionPayment.php</file>
             <file>src/Ucp/Checkout/Payment/RegisteredHandlerPaymentMethodResolver.php</file>
-            <file>src/Ucp/Command/InteractsWithSalesChannelTenant.php</file>
-            <file>src/Ucp/Command/UcpConfigValidateCommand.php</file>
-            <file>src/Ucp/Command/UcpSetupCommand.php</file>
-            <file>src/Ucp/Command/UcpSigningKeyDeleteCommand.php</file>
-            <file>src/Ucp/Command/UcpSigningKeyGenerateCommand.php</file>
-            <file>src/Ucp/Command/UcpSigningKeyListCommand.php</file>
-            <file>src/Ucp/Command/UcpSigningKeyRetireCommand.php</file>
-            <file>src/Ucp/Command/UcpSigningKeyShowPublicCommand.php</file>
             <file>src/Ucp/Customer/GuestCustomerAddressResolver.php</file>
             <file>src/Ucp/Customer/GuestCustomerContextProvisioner.php</file>
             <file>src/Ucp/Customer/GuestCustomerContextProvisionerInterface.php</file>
-            <file>src/Ucp/DependencyInjection/ReplaceSdkSigningKeyCommandsPass.php</file>
             <file>src/Ucp/Embedded/ShopwareEmbeddedPageRenderer.php</file>
             <file>src/Ucp/Gateway/OrderGatewayInterface.php</file>
             <file>src/Ucp/Gateway/OrderPaymentGatewayInterface.php</file>

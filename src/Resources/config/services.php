@@ -100,6 +100,11 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\DoctrineDbalCheckoutCompletionStore;
+use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyDeleteCommand;
+use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyGenerateCommand;
+use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyListCommand;
+use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyRetireCommand;
+use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyShowPublicCommand;
 use Swag\AgenticCommerce\Ucp\Config\DoctrineDbalUcpConfigRepository;
 use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
 use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
@@ -133,6 +138,11 @@ use Ucp\Sdk\Provider\CartProviderInterface;
 use Ucp\Sdk\Provider\CatalogProviderInterface;
 use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
 use Ucp\Sdk\Symfony\Bridge\RequestUriExtractorInterface;
+use Ucp\Sdk\Symfony\Command\SigningKeyDeleteCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyGenerateCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyListCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyRetireCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyShowPublicCommand;
 
 return static function (ContainerConfigurator $container): void {
     // Without a usable SDK this file cannot be loaded at all: the ucp_sdk extension below belongs
@@ -225,6 +235,19 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(SalesChannelTypeResolver::class)
         ->arg('$salesChannelRepository', service('sales_channel.repository'));
+
+    // Each takes over its SDK command's service and name, and runs it with the sales channel as tenant.
+    foreach ([
+        UcpSigningKeyGenerateCommand::class => SigningKeyGenerateCommand::class,
+        UcpSigningKeyListCommand::class => SigningKeyListCommand::class,
+        UcpSigningKeyShowPublicCommand::class => SigningKeyShowPublicCommand::class,
+        UcpSigningKeyRetireCommand::class => SigningKeyRetireCommand::class,
+        UcpSigningKeyDeleteCommand::class => SigningKeyDeleteCommand::class,
+    ] as $command => $sdkCommand) {
+        $services->set($command)
+            ->decorate($sdkCommand)
+            ->arg('$sdkCommand', service('.inner'));
+    }
 
     $services->set(SalesChannelDomainResolver::class)
         ->arg('$domainRepository', service('sales_channel_domain.repository'))

@@ -6,11 +6,10 @@ namespace Swag\AgenticCommerce\Ucp\Command;
 
 use Shopware\Core\Framework\Log\Package;
 use Symfony\Component\Console\Attribute\AsCommand;
-use Ucp\Sdk\Repository\ManagedSigningKeyRepositoryInterface;
-use Ucp\Sdk\Symfony\Command\DeleteSigningKeyCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyDeleteCommand;
 
 /**
- * Sales-channel-aware variant of the SDK's signing-key delete command.
+ * Sales-channel-aware run of the SDK's {@see SigningKeyDeleteCommand}.
  *
  * @internal
  */
@@ -19,15 +18,10 @@ use Ucp\Sdk\Symfony\Command\DeleteSigningKeyCommand;
     description: 'Permanently delete a UCP signing key for a sales channel.',
 )]
 #[Package('framework')]
-final class UcpSigningKeyDeleteCommand extends DeleteSigningKeyCommand
+final class UcpSigningKeyDeleteCommand extends AbstractSalesChannelSigningKeyCommand
 {
-    use InteractsWithSalesChannelTenant;
-
-    public function __construct(
-        SalesChannelResolver $salesChannelResolver,
-        ManagedSigningKeyRepositoryInterface $repository,
-    ) {
-        parent::__construct($repository);
-        $this->salesChannelResolver = $salesChannelResolver;
+    public function __construct(SalesChannelResolver $salesChannelResolver, SigningKeyDeleteCommand $sdkCommand)
+    {
+        parent::__construct($salesChannelResolver, $sdkCommand);
     }
 }
