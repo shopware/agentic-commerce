@@ -10,47 +10,32 @@ use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Mcp\Attribute\McpToolGroup;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Symfony\Operation\ShoppingOperationExecutor;
-use Ucp\Sdk\Symfony\Operation\ShoppingOperationRequest;
 
 /**
- * @phpstan-import-type UcpMcpNestedJsonObject from UcpMcpToolContext
+ * The parameters advertise the UCP MCP binding's arguments; the SDK kernel reads the call from the
+ * signed request (see UcpMcpToolContext).
  *
  * @internal
  */
-#[McpTool(name: 'create_cart', title: 'UCP Cart Create', description: 'Create a cart through the shared UCP cart capability. The payload parameter is a JSON object matching the UCP cart.create request. Always use dryRun=true (the default) to validate the request without persisting it, then set dryRun=false to commit.')]
+#[McpTool(name: self::NAME, title: 'UCP Cart Create', description: 'Create a cart through the shared UCP cart capability. The cart parameter is the UCP create_cart request, for example {"line_items":[{"item":{"id":"product-id"},"quantity":1}]}. Always use dryRun=true (the default) to validate the request without persisting it, then set dryRun=false to commit; the commit is a different call, so give it its own idempotency key.')]
 #[McpToolGroup(UcpMcpToolset::NAME)]
 #[Package('checkout')]
 final class UcpCartCreateTool
 {
+    public const NAME = 'create_cart';
+
     public function __construct(
-        private readonly ShoppingOperationExecutor $operationExecutor,
         private readonly UcpMcpToolContext $toolContext,
     ) {
     }
 
     /**
-     * @param UcpMcpNestedJsonObject $payload
+     * @param array<string, mixed> $meta
+     * @param array<string, mixed> $cart
      */
-    #[Schema(properties: ['payload' => ['type' => 'object', 'default' => new \stdClass()]])]
-    public function __invoke(array $payload = [], bool $dryRun = true): McpToolResult|string
+    #[Schema(properties: ['meta' => UcpMcpToolset::META_SCHEMA, 'cart' => ['type' => 'object']])]
+    public function __invoke(array $meta, array $cart, bool $dryRun = true): McpToolResult|string
     {
-        try {
-            $requestPayload = $payload;
-
-            return $this->toolContext->executeMutating(
-                'cart.create',
-                $requestPayload,
-                fn (RequestContext $context) => $this->operationExecutor->execute(new ShoppingOperationRequest(
-                    'cart.create',
-                    $requestPayload,
-                    $context,
-                )),
-                $dryRun,
-            );
-        } catch (\Throwable $exception) {
-            return $this->toolContext->failure($exception);
-        }
+        return $this->toolContext->call(self::NAME, $dryRun);
     }
 }

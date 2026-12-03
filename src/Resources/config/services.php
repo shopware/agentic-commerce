@@ -112,6 +112,12 @@ use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTaskHandler;
 use Swag\AgenticCommerce\Ucp\Mcp\Api\UcpMcpProxyController;
 use Swag\AgenticCommerce\Ucp\Mcp\Routing\StoreApiMcpRouteScopeWhitelist;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCancelTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCreateTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartGetTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartUpdateTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCartProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCatalogProvider;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
@@ -306,6 +312,15 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(StoreApiMcpRouteScopeWhitelist::class)
         ->tag('shopware.route_scope_whitelist');
+
+    // Store API MCP tools. Each hands its tools/call to the SDK kernel; see UcpMcpToolContext.
+
+    $services->set(UcpCatalogSearchTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCatalogLookupTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCartCreateTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCartGetTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCartUpdateTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCartCancelTool::class)->tag('shopware.store_api_mcp.tool');
 
     // Public controllers.
 

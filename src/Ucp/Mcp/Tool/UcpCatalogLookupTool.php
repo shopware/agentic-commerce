@@ -5,35 +5,37 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Mcp\Tool;
 
 use Mcp\Capability\Attribute\McpTool;
+use Mcp\Capability\Attribute\Schema;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Mcp\Attribute\McpToolGroup;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
-use Ucp\Sdk\Symfony\Operation\ShoppingOperationExecutor;
-use Ucp\Sdk\Symfony\Operation\ShoppingOperationRequest;
 
-/** @internal */
-#[McpTool(name: 'lookup_catalog', title: 'UCP Catalog Lookup', description: 'Load products by id from the current Store API sales-channel catalog through the shared UCP catalog capability. The ids parameter is a string, NOT an array: pass a JSON array string such as ["id-a","id-b"], or a single id, or a comma-separated list of ids.')]
+/**
+ * The parameters advertise the UCP MCP binding's arguments; the SDK kernel reads the call from the
+ * signed request (see UcpMcpToolContext).
+ *
+ * @internal
+ */
+#[McpTool(name: self::NAME, title: 'UCP Catalog Lookup', description: 'Load products by id from the current Store API sales-channel catalog through the shared UCP catalog capability. The catalog parameter is the UCP lookup_catalog request, for example {"ids":["id-a","id-b"]}.')]
 #[McpToolGroup(UcpMcpToolset::NAME)]
 #[Package('inventory')]
 final class UcpCatalogLookupTool
 {
+    public const NAME = 'lookup_catalog';
+
     public function __construct(
-        private readonly ShoppingOperationExecutor $operationExecutor,
         private readonly UcpMcpToolContext $toolContext,
     ) {
     }
 
-    public function __invoke(string $ids = '[]'): McpToolResult|string
+    /**
+     * @param array<string, mixed> $meta
+     * @param array<string, mixed> $catalog
+     */
+    #[Schema(properties: ['meta' => UcpMcpToolset::META_SCHEMA, 'catalog' => ['type' => 'object']])]
+    public function __invoke(array $meta, array $catalog): McpToolResult|string
     {
-        try {
-            return $this->toolContext->success($this->operationExecutor->execute(new ShoppingOperationRequest(
-                'catalog.lookup',
-                ['ids' => $this->toolContext->decodeStringList($ids)],
-                $this->toolContext->requestContext(),
-            )));
-        } catch (\Throwable $exception) {
-            return $this->toolContext->failure($exception);
-        }
+        return $this->toolContext->call(self::NAME);
     }
 }

@@ -5,35 +5,37 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Mcp\Tool;
 
 use Mcp\Capability\Attribute\McpTool;
+use Mcp\Capability\Attribute\Schema;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Mcp\Attribute\McpToolGroup;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
-use Ucp\Sdk\Symfony\Operation\ShoppingOperationExecutor;
-use Ucp\Sdk\Symfony\Operation\ShoppingOperationRequest;
 
-/** @internal */
-#[McpTool(name: 'search_catalog', title: 'UCP Catalog Search', description: 'Search the current Store API sales-channel catalog through the same UCP catalog capability used by REST, A2A, and embedded flows.')]
+/**
+ * The parameters advertise the UCP MCP binding's arguments; the SDK kernel reads the call from the
+ * signed request (see UcpMcpToolContext).
+ *
+ * @internal
+ */
+#[McpTool(name: self::NAME, title: 'UCP Catalog Search', description: 'Search the current Store API sales-channel catalog through the same UCP catalog capability used by REST, A2A, and embedded flows. The catalog parameter is the UCP search_catalog request, for example {"query":"shoes","pagination":{"limit":10}}.')]
 #[McpToolGroup(UcpMcpToolset::NAME)]
 #[Package('inventory')]
 final class UcpCatalogSearchTool
 {
+    public const NAME = 'search_catalog';
+
     public function __construct(
-        private readonly ShoppingOperationExecutor $operationExecutor,
         private readonly UcpMcpToolContext $toolContext,
     ) {
     }
 
-    public function __invoke(string $query = '', int $limit = 10): McpToolResult|string
+    /**
+     * @param array<string, mixed> $meta
+     * @param array<string, mixed> $catalog
+     */
+    #[Schema(properties: ['meta' => UcpMcpToolset::META_SCHEMA, 'catalog' => ['type' => 'object']])]
+    public function __invoke(array $meta, array $catalog): McpToolResult|string
     {
-        try {
-            return $this->toolContext->success($this->operationExecutor->execute(new ShoppingOperationRequest(
-                'catalog.search',
-                ['query' => $query, 'limit' => $limit],
-                $this->toolContext->requestContext(),
-            )));
-        } catch (\Throwable $exception) {
-            return $this->toolContext->failure($exception);
-        }
+        return $this->toolContext->call(self::NAME);
     }
 }
