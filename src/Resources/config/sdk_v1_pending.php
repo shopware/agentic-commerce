@@ -26,7 +26,6 @@ return [
         'src/Ucp/Adapter/ShopwareDiscountAdapter.php',
         'src/Ucp/Adapter/ShopwareOrderAdapter.php',
         'src/Ucp/Admin/Api/UcpAdminController.php',
-        'src/Ucp/Admin/SigningKey/UcpSigningKeyService.php',
         'src/Ucp/Capability/CapabilityGuard.php',
         'src/Ucp/Capability/CartCapability.php',
         'src/Ucp/Capability/CatalogCapability.php',
@@ -156,7 +155,6 @@ return [
         'tests/Unit/UcpMcpToolOperationTest.php',
         'tests/Unit/UcpOAuthScopeRegistryTest.php',
         'tests/Unit/UcpResponseSchemaTest.php',
-        'tests/Unit/UcpSigningKeyServiceTest.php',
         'tests/Unit/VersionNegotiationCounterTest.php',
     ],
 ];

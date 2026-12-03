@@ -54,7 +54,6 @@
             <exclude>tests/Unit/UcpMcpToolOperationTest.php</exclude>
             <exclude>tests/Unit/UcpOAuthScopeRegistryTest.php</exclude>
             <exclude>tests/Unit/UcpResponseSchemaTest.php</exclude>
-            <exclude>tests/Unit/UcpSigningKeyServiceTest.php</exclude>
             <exclude>tests/Unit/VersionNegotiationCounterTest.php</exclude>
         </testsuite>
         <!-- DB-backed integration tests (real Doctrine connection via the kernel), e.g. the
@@ -94,7 +93,6 @@
             <file>src/Ucp/Adapter/ShopwareDiscountAdapter.php</file>
             <file>src/Ucp/Adapter/ShopwareOrderAdapter.php</file>
             <file>src/Ucp/Admin/Api/UcpAdminController.php</file>
-            <file>src/Ucp/Admin/SigningKey/UcpSigningKeyService.php</file>
             <file>src/Ucp/Capability/CapabilityGuard.php</file>
             <file>src/Ucp/Capability/CartCapability.php</file>
             <file>src/Ucp/Capability/CatalogCapability.php</file>
