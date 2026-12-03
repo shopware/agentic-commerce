@@ -8,7 +8,7 @@ use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextServiceInterface;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextServiceParameters;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /** @internal */
 final class SalesChannelContextResolver
@@ -43,18 +43,17 @@ final class SalesChannelContextResolver
 
     private function requireResolution(RequestContext $requestContext): SalesChannelResolution
     {
-        $baseUri = $requestContext->runtimeConfiguration?->baseUri;
-        if (null === $baseUri) {
-            $baseUri = 'https://'.$requestContext->host;
-        }
-
-        $resolution = $this->domainResolver->resolveByBaseUri($baseUri);
+        // The same lookup ShopwareRuntimeConfigResolver made for this request, on the same public
+        // URI, so the context is built for the channel the runtime config was. Not the base URI:
+        // a configured profile domain replaces it and need not be a sales channel domain.
+        $absoluteUri = $requestContext->request->absoluteUri;
+        $resolution = $this->domainResolver->resolveByAbsoluteUri($absoluteUri);
 
         if (null !== $resolution) {
             return $resolution;
         }
 
-        throw new \RuntimeException(\sprintf('Could not resolve a Shopware sales channel for host "%s".', $requestContext->host));
+        throw new \RuntimeException(\sprintf('Could not resolve a Shopware sales channel for "%s".', $absoluteUri));
     }
 
     private function storedCustomerId(string $token, string $salesChannelId): ?string

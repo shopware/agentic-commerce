@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice;
 use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTaxCollection;
 use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRuleCollection;
+use Shopware\Core\Content\Product\Exception\ProductNotFoundException;
 use Shopware\Core\Content\Product\ProductCollection;
 use Shopware\Core\Content\Product\SalesChannel\AbstractProductListRoute;
 use Shopware\Core\Content\Product\SalesChannel\Detail\AbstractProductDetailRoute;
@@ -20,6 +21,7 @@ use Shopware\Core\Content\Product\SalesChannel\Search\AbstractProductSearchRoute
 use Shopware\Core\Content\Product\SalesChannel\Search\ProductSearchRouteResponse;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
+use Shopware\Core\Framework\DataAbstractionLayer\FieldVisibility;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Grouping\FieldGrouping;
@@ -35,13 +37,19 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCatalogGateway;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareProductMapper;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Symfony\Component\HttpFoundation\Request;
-use Ucp\Sdk\Model\Catalog\Product as UcpProduct;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Config\RuntimeConfig;
+use Ucp\Sdk\Domain\Catalog\InputCorrelation;
+use Ucp\Sdk\Domain\Catalog\Product as UcpProduct;
+use Ucp\Sdk\Domain\Common\Money;
+use Ucp\Sdk\Domain\Http\HttpRequest;
+use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Error\ResourceNotFoundException;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /** @internal */
 final class ShopwareCatalogGatewayTest extends TestCase
@@ -67,7 +75,7 @@ final class ShopwareCatalogGatewayTest extends TestCase
         );
         $gateway = $this->gateway(2, searchRoute: $searchRoute);
 
-        $products = $gateway->search('speaker', 1000, new RequestContext('shop.test'));
+        $products = $gateway->search('speaker', 1000, self::requestContext());
 
         self::assertSame([2], $criteriaLimits);
         self::assertSame([2], $requestLimits);
@@ -104,12 +112,12 @@ final class ShopwareCatalogGatewayTest extends TestCase
         );
         $gateway = $this->gateway(2, listRoute: $listRoute);
 
-        $products = $gateway->lookup(['product-a', 'product-b', 'product-c'], new RequestContext('shop.test'));
+        $products = $gateway->lookup(['product-a', 'product-b', 'product-c'], self::requestContext());
 
         self::assertSame([['product-a', 'product-b']], $criteriaIds);
         self::assertSame(['product-a', 'product-b'], array_map(static fn (UcpProduct $product): string => $product->id, $products));
 
-        self::assertSame([['id' => 'product-a', 'match' => 'exact']], self::variantInputs($products[0]->extra));
+        self::assertEquals([new InputCorrelation('product-a', 'exact')], $products[0]->variants[0]->inputs);
     }
 
     #[Test]
@@ -124,14 +132,11 @@ final class ShopwareCatalogGatewayTest extends TestCase
         );
         $gateway = $this->gateway(10, listRoute: $listRoute);
 
-        $products = $gateway->lookup(['product-a'], new RequestContext('shop.test'));
+        $products = $gateway->lookup(['product-a'], self::requestContext());
 
         self::assertCount(1, $products);
-        self::assertSame('USD', $products[0]->currency);
-
-        $payload = $products[0]->toArray();
-        self::assertSame(['amount' => 1999, 'currency' => 'USD'], $payload['price_range']['min']);
-        self::assertSame(['amount' => 1999, 'currency' => 'USD'], $payload['variants'][0]['price'] ?? null);
+        self::assertEquals(new Money(1999, 'USD'), $products[0]->variants[0]->price);
+        self::assertEquals(new Money(1999, 'USD'), $products[0]->priceRange->min);
     }
 
     /**
@@ -158,7 +163,7 @@ final class ShopwareCatalogGatewayTest extends TestCase
         );
         $gateway = $this->gateway(50, searchRoute: $searchRoute, listRoute: $listRoute);
 
-        $listed = $gateway->search('   ', 2, new RequestContext('shop.test'));
+        $listed = $gateway->search('   ', 2, self::requestContext());
 
         self::assertSame(['product-a', 'product-b'], array_map(static fn (UcpProduct $product): string => $product->id, $listed));
         self::assertInstanceOf(Criteria::class, $criteriaSeen);
@@ -178,14 +183,11 @@ final class ShopwareCatalogGatewayTest extends TestCase
         );
         $gateway = $this->gateway(10, listRoute: $listRoute);
 
-        $products = $gateway->lookup(['product-a'], new RequestContext('shop.test'));
+        $products = $gateway->lookup(['product-a'], self::requestContext());
 
         self::assertCount(1, $products);
-        self::assertSame('A lightweight everyday shoe.', $products[0]->description);
-
-        $payload = $products[0]->toArray();
-        self::assertSame(['plain' => 'A lightweight everyday shoe.'], $payload['description']);
-        self::assertSame(['plain' => 'A lightweight everyday shoe.'], $payload['variants'][0]['description'] ?? null);
+        self::assertSame('A lightweight everyday shoe.', $products[0]->description->plain);
+        self::assertSame('A lightweight everyday shoe.', $products[0]->variants[0]->description->plain);
     }
 
     #[Test]
@@ -200,17 +202,17 @@ final class ShopwareCatalogGatewayTest extends TestCase
         );
         $gateway = $this->gateway(10, listRoute: $listRoute);
 
-        $products = $gateway->lookup(['product-a'], new RequestContext('shop.test'));
+        $products = $gateway->lookup(['product-a'], self::requestContext());
 
         self::assertCount(1, $products);
-        self::assertNull($products[0]->description);
-        self::assertSame(['plain' => 'Runner Pro'], $products[0]->toArray()['description']);
+        self::assertSame('Runner Pro', $products[0]->description->plain);
     }
 
     private function gateway(
         int $catalogResultLimit,
         ?AbstractProductSearchRoute $searchRoute = null,
         ?AbstractProductListRoute $listRoute = null,
+        ?AbstractProductDetailRoute $detailRoute = null,
     ): ShopwareCatalogGateway {
         $salesChannelContext = $this->createSalesChannelContext();
         $config = UcpConfig::fromArray(['catalogResultLimit' => $catalogResultLimit]);
@@ -226,27 +228,19 @@ final class ShopwareCatalogGatewayTest extends TestCase
             new UcpConfigService($configRepository, $legacyConfigStore),
             $searchRoute ?? $this->createMock(AbstractProductSearchRoute::class),
             $listRoute ?? $this->createMock(AbstractProductListRoute::class),
-            $this->createMock(AbstractProductDetailRoute::class),
-            new ShopwareDataMapper(),
+            $detailRoute ?? $this->createMock(AbstractProductDetailRoute::class),
+            new ShopwareProductMapper(),
         );
     }
 
-    /**
-     * @param array<string, mixed> $extra
-     */
-    private static function variantInputs(array $extra): mixed
+    private static function requestContext(): RequestContext
     {
-        $variants = $extra['variants'] ?? null;
-        if (!\is_array($variants)) {
-            return null;
-        }
-
-        $variant = $variants[0] ?? null;
-        if (!\is_array($variant)) {
-            return null;
-        }
-
-        return $variant['inputs'] ?? null;
+        return new RequestContext(
+            Transport::Rest,
+            new HttpRequest('POST', 'https://shop.test/ucp/2026-08-25/catalog/search'),
+            RuntimeConfig::builder('https://shop.test')->build(),
+            'request-id',
+        );
     }
 
     private function createSalesChannelContext(): SalesChannelContext
@@ -310,7 +304,7 @@ final class ShopwareCatalogGatewayTest extends TestCase
             },
         );
 
-        $this->gateway(10, listRoute: $listRoute)->search('', 10, new RequestContext('shop.test'));
+        $this->gateway(10, listRoute: $listRoute)->search('', 10, self::requestContext());
 
         self::assertInstanceOf(Criteria::class, $captured);
 
@@ -339,7 +333,7 @@ final class ShopwareCatalogGatewayTest extends TestCase
             fn (Criteria $criteria, SalesChannelContext $context): ProductListResponse => $this->listResponse([$variant], $criteria),
         );
 
-        $products = $this->gateway(10, listRoute: $listRoute)->lookup(['variant-a'], new RequestContext('shop.test'));
+        $products = $this->gateway(10, listRoute: $listRoute)->lookup(['variant-a'], self::requestContext());
 
         self::assertSame('Acoustic Guitar (Color: Yellow, Material: Spruce Top)', $products[0]->title);
     }
@@ -370,15 +364,96 @@ final class ShopwareCatalogGatewayTest extends TestCase
             },
         );
 
-        $products = $this->gateway(10, listRoute: $listRoute)->lookup(['parent-a'], new RequestContext('shop.test'));
+        $products = $this->gateway(10, listRoute: $listRoute)->lookup(['parent-a'], self::requestContext());
 
         self::assertCount(1, $products);
         self::assertSame('variant-a', $products[0]->id, 'the answer is something the agent can buy');
-        self::assertSame(
-            [['id' => 'parent-a', 'match' => 'exact']],
-            self::variantInputs($products[0]->extra),
+        self::assertEquals(
+            [new InputCorrelation('parent-a', 'exact')],
+            $products[0]->variants[0]->inputs,
             'the requested id stays the lookup input',
         );
+    }
+
+    /**
+     * A parent and its representative variant are the same answer. Listed twice, the agent would
+     * see one product as two; listed once, it carries both questions as its inputs.
+     */
+    #[Test]
+    public function testTwoIdsAnsweredByTheSameVariantBecomeOneProductWithBothInputs(): void
+    {
+        $parent = $this->product('parent-a', 'Acoustic Guitar', 25.08);
+        $parent->setChildCount(2);
+
+        $variant = $this->product('variant-a', 'Acoustic Guitar', 25.08);
+        $variant->setParentId('parent-a');
+
+        $listRoute = $this->createMock(AbstractProductListRoute::class);
+        $listRoute->method('load')->willReturnCallback(
+            function (Criteria $criteria, SalesChannelContext $context) use ($parent, $variant): ProductListResponse {
+                if (\in_array('parent-a', $criteria->getIds(), true)) {
+                    return $this->listResponse([$parent, $variant], $criteria);
+                }
+
+                return $this->listResponse([$variant], $criteria);
+            },
+        );
+
+        $products = $this->gateway(10, listRoute: $listRoute)->lookup(['parent-a', 'variant-a'], self::requestContext());
+
+        self::assertCount(1, $products);
+        self::assertSame('variant-a', $products[0]->id);
+        self::assertEquals(
+            [new InputCorrelation('parent-a', 'exact'), new InputCorrelation('variant-a', 'exact')],
+            $products[0]->variants[0]->inputs,
+        );
+    }
+
+    #[Test]
+    public function testAnIdAskedForTwiceIsAnsweredOnceWithOneInput(): void
+    {
+        $listRoute = $this->createMock(AbstractProductListRoute::class);
+        $listRoute->method('load')->willReturnCallback(
+            fn (Criteria $criteria, SalesChannelContext $context): ProductListResponse => $this->listResponse([$this->product('product-a', 'A', 10.0)], $criteria),
+        );
+
+        $products = $this->gateway(10, listRoute: $listRoute)->lookup(['product-a', 'product-a'], self::requestContext());
+
+        self::assertCount(1, $products);
+        self::assertEquals([new InputCorrelation('product-a', 'exact')], $products[0]->variants[0]->inputs);
+    }
+
+    #[Test]
+    public function testASearchWithoutAPageSizeAsksForTwenty(): void
+    {
+        $criteriaLimits = [];
+        $searchRoute = $this->createMock(AbstractProductSearchRoute::class);
+        $searchRoute->method('load')->willReturnCallback(
+            function (Request $request, SalesChannelContext $context, Criteria $criteria) use (&$criteriaLimits): ProductSearchRouteResponse {
+                $criteriaLimits[] = $criteria->getLimit();
+
+                return $this->searchResponse([], $criteria);
+            },
+        );
+
+        $this->gateway(50, searchRoute: $searchRoute)->search('speaker', null, self::requestContext());
+
+        self::assertSame([20], $criteriaLimits);
+    }
+
+    #[Test]
+    public function testAnUnknownProductIsAUcpNotFound(): void
+    {
+        $listRoute = $this->createMock(AbstractProductListRoute::class);
+        $listRoute->method('load')->willReturnCallback(
+            fn (Criteria $criteria, SalesChannelContext $context): ProductListResponse => $this->listResponse([], $criteria),
+        );
+        $detailRoute = $this->createMock(AbstractProductDetailRoute::class);
+        $detailRoute->method('load')->willThrowException(new ProductNotFoundException('missing-product'));
+
+        $this->expectException(ResourceNotFoundException::class);
+
+        $this->gateway(10, listRoute: $listRoute, detailRoute: $detailRoute)->getProduct('missing-product', self::requestContext());
     }
 
     /**
@@ -446,7 +521,7 @@ final class ShopwareCatalogGatewayTest extends TestCase
             },
         );
 
-        $products = $this->gateway(10, listRoute: $listRoute)->lookup(['parent-b'], new RequestContext('shop.test'));
+        $products = $this->gateway(10, listRoute: $listRoute)->lookup(['parent-b'], self::requestContext());
 
         self::assertCount(1, $products);
         self::assertSame('variant-b', $products[0]->id, 'the bound may cost a query, not an answer');
@@ -481,7 +556,7 @@ final class ShopwareCatalogGatewayTest extends TestCase
             },
         );
 
-        $this->gateway(10, listRoute: $listRoute)->lookup(['parent-a'], new RequestContext('shop.test'));
+        $this->gateway(10, listRoute: $listRoute)->lookup(['parent-a'], self::requestContext());
 
         self::assertInstanceOf(Criteria::class, $captured);
 
@@ -491,6 +566,8 @@ final class ShopwareCatalogGatewayTest extends TestCase
     private function product(string $id, string $name, float $price, ?string $description = null): SalesChannelProductEntity
     {
         $product = new SalesChannelProductEntity();
+        // What the hydrator sets; EntitySearchResult asserts it matches the result's entity name.
+        $product->internalSetEntityData('product', new FieldVisibility([]));
         $product->setId($id);
         $product->setName($name);
         $product->setProductNumber($id);
