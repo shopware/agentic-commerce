@@ -6,12 +6,10 @@ namespace Swag\AgenticCommerce\Ucp\Command;
 
 use Shopware\Core\Framework\Log\Package;
 use Symfony\Component\Console\Attribute\AsCommand;
-use Ucp\Sdk\Repository\ManagedSigningKeyRepositoryInterface;
-use Ucp\Sdk\Service\SigningKeyManagerInterface;
-use Ucp\Sdk\Symfony\Command\GenerateSigningKeyCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyGenerateCommand;
 
 /**
- * Sales-channel-aware variant of the SDK's signing-key generate command.
+ * Sales-channel-aware run of the SDK's {@see SigningKeyGenerateCommand}.
  *
  * @internal
  */
@@ -20,16 +18,10 @@ use Ucp\Sdk\Symfony\Command\GenerateSigningKeyCommand;
     description: 'Generate and store a UCP signing key for a sales channel.',
 )]
 #[Package('framework')]
-final class UcpSigningKeyGenerateCommand extends GenerateSigningKeyCommand
+final class UcpSigningKeyGenerateCommand extends AbstractSalesChannelSigningKeyCommand
 {
-    use InteractsWithSalesChannelTenant;
-
-    public function __construct(
-        SalesChannelResolver $salesChannelResolver,
-        SigningKeyManagerInterface $signingKeyManager,
-        ManagedSigningKeyRepositoryInterface $repository,
-    ) {
-        parent::__construct($signingKeyManager, $repository);
-        $this->salesChannelResolver = $salesChannelResolver;
+    public function __construct(SalesChannelResolver $salesChannelResolver, SigningKeyGenerateCommand $sdkCommand)
+    {
+        parent::__construct($salesChannelResolver, $sdkCommand);
     }
 }

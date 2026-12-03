@@ -6,12 +6,10 @@ namespace Swag\AgenticCommerce\Ucp\Command;
 
 use Shopware\Core\Framework\Log\Package;
 use Symfony\Component\Console\Attribute\AsCommand;
-use Ucp\Sdk\Repository\ManagedSigningKeyRepositoryInterface;
-use Ucp\Sdk\Service\SigningKeyManagerInterface;
-use Ucp\Sdk\Symfony\Command\ShowPublicSigningKeysCommand;
+use Ucp\Sdk\Symfony\Command\SigningKeyShowPublicCommand;
 
 /**
- * Sales-channel-aware variant of the SDK's public-signing-key command.
+ * Sales-channel-aware run of the SDK's {@see SigningKeyShowPublicCommand}.
  *
  * @internal
  */
@@ -20,16 +18,10 @@ use Ucp\Sdk\Symfony\Command\ShowPublicSigningKeysCommand;
     description: 'Show the public UCP signing keys published in discovery for a sales channel.',
 )]
 #[Package('framework')]
-final class UcpSigningKeyShowPublicCommand extends ShowPublicSigningKeysCommand
+final class UcpSigningKeyShowPublicCommand extends AbstractSalesChannelSigningKeyCommand
 {
-    use InteractsWithSalesChannelTenant;
-
-    public function __construct(
-        SalesChannelResolver $salesChannelResolver,
-        ManagedSigningKeyRepositoryInterface $repository,
-        SigningKeyManagerInterface $signingKeyManager,
-    ) {
-        parent::__construct($repository, $signingKeyManager);
-        $this->salesChannelResolver = $salesChannelResolver;
+    public function __construct(SalesChannelResolver $salesChannelResolver, SigningKeyShowPublicCommand $sdkCommand)
+    {
+        parent::__construct($salesChannelResolver, $sdkCommand);
     }
 }
