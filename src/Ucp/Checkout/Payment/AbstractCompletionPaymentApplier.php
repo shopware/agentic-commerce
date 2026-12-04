@@ -6,14 +6,14 @@ namespace Swag\AgenticCommerce\Ucp\Checkout\Payment;
 
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /**
  * The seam where an agent's payment instrument becomes a Shopware payment.
  *
  * Returns the context with the payment method switched, so switching the method and recalculating happen
- * in one call. Refusing is a first-class outcome: throw `Ucp\Sdk\Exception\ValidationException`
+ * in one call. Refusing is a first-class outcome: throw `Ucp\Sdk\Error\BusinessOutcomeException`
  * rather than falling back to the default silently.
  *
  * Runs on Create and Update Checkout, as the check on Update after a failed payment, on Complete Checkout

@@ -15,7 +15,9 @@ use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachineStateEntity;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
-use Ucp\Sdk\Enum\CheckoutStatus;
+use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
+use Ucp\Sdk\Domain\Common\MessageType;
+use Ucp\Sdk\Error\MessageSeverity;
 
 /** @internal */
 #[CoversClass(CompletionPaymentResult::class)]
@@ -289,8 +291,8 @@ final class CompletionPaymentResultTest extends TestCase
         $messages = CompletionPaymentResult::awaitsBuyer(self::REDIRECT_URL)->messages();
 
         self::assertCount(1, $messages);
-        self::assertSame('error', $messages[0]->type);
-        self::assertSame('requires_buyer_input', $messages[0]->severity);
+        self::assertSame(MessageType::Error, $messages[0]->type);
+        self::assertSame(MessageSeverity::RequiresBuyerInput, $messages[0]->severity);
         self::assertSame('payment_requires_buyer_input', $messages[0]->code);
         self::assertSame('$.payment', $messages[0]->path);
     }
@@ -301,8 +303,8 @@ final class CompletionPaymentResultTest extends TestCase
         $messages = CompletionPaymentResult::failed()->messages();
 
         self::assertCount(1, $messages);
-        self::assertSame('error', $messages[0]->type);
-        self::assertSame('recoverable', $messages[0]->severity);
+        self::assertSame(MessageType::Error, $messages[0]->type);
+        self::assertSame(MessageSeverity::Recoverable, $messages[0]->severity);
         self::assertSame('payment_failed', $messages[0]->code);
         self::assertSame('$.payment.instruments[0]', $messages[0]->path);
     }
@@ -313,8 +315,8 @@ final class CompletionPaymentResultTest extends TestCase
         $messages = CompletionPaymentResult::failed(false)->messages();
 
         self::assertCount(1, $messages);
-        self::assertSame('error', $messages[0]->type);
-        self::assertSame('unrecoverable', $messages[0]->severity);
+        self::assertSame(MessageType::Error, $messages[0]->type);
+        self::assertSame(MessageSeverity::Unrecoverable, $messages[0]->severity);
         self::assertSame('payment_failed', $messages[0]->code);
         self::assertSame('$.payment.instruments[0]', $messages[0]->path);
     }

@@ -8,7 +8,9 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\PaymentFailedMessage;
-use Ucp\Sdk\Exception\ValidationException;
+use Ucp\Sdk\Domain\Common\MessageType;
+use Ucp\Sdk\Error\BusinessOutcomeException;
+use Ucp\Sdk\Error\MessageSeverity;
 
 /** @internal */
 final class CompletionPaymentExceptionTest extends TestCase
@@ -82,13 +84,13 @@ final class CompletionPaymentExceptionTest extends TestCase
     #[Test]
     public function testTheMessageOfARefusalIsARecoverablePaymentFailure(): void
     {
-        self::assertSame([
-            'type' => 'error',
-            'content' => 'Refused.',
-            'severity' => 'recoverable',
-            'code' => 'payment_failed',
-            'path' => '$.payment.instruments[0]',
-        ], PaymentFailedMessage::recoverable('Refused.')->toArray());
+        $message = PaymentFailedMessage::recoverable('Refused.');
+
+        self::assertSame(MessageType::Error, $message->type);
+        self::assertSame('Refused.', $message->content);
+        self::assertSame(MessageSeverity::Recoverable, $message->severity);
+        self::assertSame('payment_failed', $message->code);
+        self::assertSame('$.payment.instruments[0]', $message->path);
         self::assertSame('$.payment.instruments', PaymentFailedMessage::recoverable('Refused.', '$.payment.instruments')->path);
     }
 
@@ -99,8 +101,8 @@ final class CompletionPaymentExceptionTest extends TestCase
             '$.payment.instruments[0]',
             PaymentFailedMessage::ofRefusal(CompletionPaymentException::paymentMethodUnavailable('com.shopware.invoice'))->path,
         );
-        self::assertSame('$.payment.instruments[0]', PaymentFailedMessage::ofRefusal(new ValidationException('Refused.'))->path);
-        self::assertSame('Refused.', PaymentFailedMessage::ofRefusal(new ValidationException('Refused.'))->content);
+        self::assertSame('$.payment.instruments[0]', PaymentFailedMessage::ofRefusal(new BusinessOutcomeException('payment_failed', 'Refused.'))->path);
+        self::assertSame('Refused.', PaymentFailedMessage::ofRefusal(new BusinessOutcomeException('payment_failed', 'Refused.'))->content);
         self::assertSame(
             '$.payment.instruments',
             PaymentFailedMessage::ofRefusal(CompletionPaymentException::paymentMethodNotChangeable())->path,
@@ -112,12 +114,13 @@ final class CompletionPaymentExceptionTest extends TestCase
     {
         $exception = CompletionPaymentException::orderCannotBePaidAgain();
 
-        self::assertSame([
-            'type' => 'error',
-            'content' => $exception->getMessage(),
-            'severity' => 'unrecoverable',
-            'code' => 'payment_failed',
-            'path' => '$.payment.instruments',
-        ], PaymentFailedMessage::ofRefusal($exception)->toArray());
+        $message = PaymentFailedMessage::ofRefusal($exception);
+
+        self::assertSame(MessageType::Error, $message->type);
+        self::assertSame($exception->getMessage(), $message->content);
+        self::assertSame(MessageSeverity::Unrecoverable, $message->severity);
+        self::assertTrue(PaymentFailedMessage::isUnrecoverable($message));
+        self::assertSame('payment_failed', $message->code);
+        self::assertSame('$.payment.instruments', $message->path);
     }
 }

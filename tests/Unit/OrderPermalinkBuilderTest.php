@@ -9,8 +9,10 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Checkout\Order\OrderEntity;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
-use Ucp\Sdk\Model\Config\RuntimeConfiguration;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Config\RuntimeConfig;
+use Ucp\Sdk\Domain\Http\HttpRequest;
+use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /** @internal */
 #[CoversClass(OrderPermalinkBuilder::class)]
@@ -24,20 +26,15 @@ final class OrderPermalinkBuilderTest extends TestCase
         // It is the one that works whether or not the recipient is logged in — a guest is
         // asked for email and postcode, a customer sees the order — and the sender cannot
         // know which they are.
-        $url = (new OrderPermalinkBuilder())->build($this->order('deep-link-code'), new RequestContext('shop.example'));
+        $url = (new OrderPermalinkBuilder())->build($this->order('deep-link-code'), $this->requestContext('https://shop.example'));
 
         self::assertSame('https://shop.example/account/order/deep-link-code', $url);
     }
 
     #[Test]
-    public function testPrefersTheConfiguredBaseUriOverTheRequestHost(): void
+    public function testUsesTheConfiguredBaseUriOfTheRequest(): void
     {
-        $context = new RequestContext('shop.example', runtimeConfiguration: new RuntimeConfiguration(
-            '2026-08-25',
-            'https://storefront.example/',
-        ));
-
-        $url = (new OrderPermalinkBuilder())->build($this->order('code-1'), $context);
+        $url = (new OrderPermalinkBuilder())->build($this->order('code-1'), $this->requestContext('https://storefront.example'));
 
         self::assertSame('https://storefront.example/account/order/code-1', $url);
     }
@@ -45,7 +42,7 @@ final class OrderPermalinkBuilderTest extends TestCase
     #[Test]
     public function testEncodesTheDeepLinkCode(): void
     {
-        $url = (new OrderPermalinkBuilder())->build($this->order('a b/c'), new RequestContext('shop.example'));
+        $url = (new OrderPermalinkBuilder())->build($this->order('a b/c'), $this->requestContext('https://shop.example'));
 
         self::assertSame('https://shop.example/account/order/a%20b%2Fc', $url);
     }
@@ -56,9 +53,19 @@ final class OrderPermalinkBuilderTest extends TestCase
         // `deep_link_code` is nullable in the DAL and `permalink_url` is required, so there
         // has to be an answer. The list is the truthful one — it beats a URL built from an
         // order id, which the deep-link route cannot resolve at all.
-        $url = (new OrderPermalinkBuilder())->build($this->order(null), new RequestContext('shop.example'));
+        $url = (new OrderPermalinkBuilder())->build($this->order(null), $this->requestContext('https://shop.example'));
 
         self::assertSame('https://shop.example/account/order', $url);
+    }
+
+    private function requestContext(string $baseUri): RequestContext
+    {
+        return new RequestContext(
+            Transport::Rest,
+            new HttpRequest('POST', 'https://shop.example/ucp/2026-08-25/checkout-sessions'),
+            RuntimeConfig::builder($baseUri)->build(),
+            'request-id',
+        );
     }
 
     private function order(?string $deepLinkCode): OrderEntity

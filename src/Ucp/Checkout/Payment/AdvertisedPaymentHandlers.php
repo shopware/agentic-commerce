@@ -5,14 +5,13 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Checkout\Payment;
 
 use Shopware\Core\Framework\Log\Package;
-use Swag\AgenticCommerce\Ucp\Config\UcpConfigException;
-use Ucp\Sdk\Model\Profile\PaymentHandlerDescriptor;
-use Ucp\Sdk\Model\Profile\ProfileBuildInput;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\ProfileBuilderInterface;
+use Ucp\Sdk\Kernel\RequestContext;
+use Ucp\Sdk\Provider\PaymentHandlerInterface;
 
 /**
- * The payment handlers the business profile advertises for the sales channel of a request.
+ * The payment handlers the business profile advertises for the sales channel of a request: the
+ * registered handlers whose `descriptor()` is not null for it. A handler that the channel does not
+ * offer answers null, so a handler the profile leaves out is not advertised on a checkout either.
  *
  * @internal
  */
@@ -20,37 +19,36 @@ use Ucp\Sdk\Service\ProfileBuilderInterface;
 final class AdvertisedPaymentHandlers
 {
     /**
-     * @param \Closure(): ProfileBuilderInterface $profileBuilder
+     * @param iterable<PaymentHandlerInterface> $handlers
      */
-    public function __construct(private readonly \Closure $profileBuilder)
+    public function __construct(private readonly iterable $handlers)
     {
     }
 
     /**
      * @return list<string>
-     *
-     * @throws UcpConfigException when the request carries no runtime configuration
      */
     public function ids(RequestContext $context): array
     {
-        $runtimeConfiguration = $context->runtimeConfiguration;
-        if (null === $runtimeConfiguration) {
-            throw UcpConfigException::runtimeConfigurationMissing();
+        return array_map(
+            static fn (PaymentHandlerInterface $handler): string => (string) $handler->descriptor($context)?->id,
+            $this->handlers($context),
+        );
+    }
+
+    /**
+     * @return list<PaymentHandlerInterface>
+     */
+    public function handlers(RequestContext $context): array
+    {
+        $advertised = [];
+
+        foreach ($this->handlers as $handler) {
+            if (null !== $handler->descriptor($context)) {
+                $advertised[] = $handler;
+            }
         }
 
-        $profile = ($this->profileBuilder)()->build(new ProfileBuildInput(
-            $runtimeConfiguration->version,
-            $runtimeConfiguration->baseUri,
-            $runtimeConfiguration->transports,
-            supportedVersions: $runtimeConfiguration->supportedVersions,
-            transportEndpoints: $runtimeConfiguration->transportEndpoints,
-            tenantIdentifier: $runtimeConfiguration->tenantIdentifier,
-            enabledCapabilities: $runtimeConfiguration->enabledCapabilities,
-        ));
-
-        return array_map(
-            static fn (PaymentHandlerDescriptor $descriptor): string => $descriptor->id,
-            array_merge(...array_values($profile->paymentHandlers)),
-        );
+        return $advertised;
     }
 }

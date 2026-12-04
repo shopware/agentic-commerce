@@ -11,21 +11,23 @@ use PHPUnit\Framework\TestCase;
 use Shopware\Core\Checkout\Payment\PaymentMethodEntity;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\AdvertisedPaymentHandlers;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CheckoutPaymentSelector;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentGate;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\Common\Message;
-use Ucp\Sdk\Model\Config\RuntimeConfiguration;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Error\BusinessOutcomeException;
+use Ucp\Sdk\Error\MessageSeverity;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /** @internal */
 #[CoversClass(CheckoutPaymentSelector::class)]
 final class CheckoutPaymentSelectorTest extends TestCase
 {
+    use ArrayifiesMessages;
+    use BuildsAdvertisedPaymentHandlers;
     use BuildsPlacedOrderPaymentMethodGate;
+    use BuildsUcpRequestContext;
 
     private const ADVERTISED_HANDLER_ID = 'com.shopware.invoice';
     private const SHOPWARE_VERSION_WITHOUT_PAYMENT_CHANGE_CHECK = '6.7.12.0';
@@ -41,7 +43,7 @@ final class CheckoutPaymentSelectorTest extends TestCase
     #[Test]
     public function testAnAdvertisedInstrumentIsAppliedToTheContext(): void
     {
-        $instrument = new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID);
+        $instrument = new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice');
         $context = $this->createMock(SalesChannelContext::class);
         $requestContext = $this->requestContext();
         $this->applier->expects(static::once())->method('apply')->with($instrument, $context, $requestContext)->willReturn($context);
@@ -52,7 +54,7 @@ final class CheckoutPaymentSelectorTest extends TestCase
     #[Test]
     public function testTheContextTheApplierReturnsIsTheSelectedOne(): void
     {
-        $instrument = new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID);
+        $instrument = new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice');
         $switchedContext = $this->createMock(SalesChannelContext::class);
         $this->applier->method('apply')->willReturn($switchedContext);
 
@@ -64,7 +66,7 @@ final class CheckoutPaymentSelectorTest extends TestCase
     {
         $this->applier->expects(static::never())->method('apply');
 
-        $refusal = $this->selector()->select(new PaymentInstrument('invoice', 'com.example.deactivated'), $this->createMock(SalesChannelContext::class), $this->requestContext());
+        $refusal = $this->selector()->select(new PaymentInstrument('instrument-1', 'com.example.deactivated', 'invoice'), $this->createMock(SalesChannelContext::class), $this->requestContext());
 
         self::assertInstanceOf(Message::class, $refusal);
         self::assertSame('$.payment.instruments[0].handler_id', $refusal->path);
@@ -76,7 +78,7 @@ final class CheckoutPaymentSelectorTest extends TestCase
     {
         $this->applier->method('apply')->willThrowException(CompletionPaymentException::paymentMethodUnavailable(self::ADVERTISED_HANDLER_ID));
 
-        $refusal = $this->selector()->select(new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID), $this->createMock(SalesChannelContext::class), $this->requestContext());
+        $refusal = $this->selector()->select(new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice'), $this->createMock(SalesChannelContext::class), $this->requestContext());
 
         self::assertSame([
             'type' => 'error',
@@ -88,11 +90,11 @@ final class CheckoutPaymentSelectorTest extends TestCase
     }
 
     #[Test]
-    public function testTheValidationExceptionOfAReplacementApplierIsAnsweredLikeTheInternalRefusal(): void
+    public function testTheBusinessOutcomeExceptionOfAReplacementApplierIsAnsweredLikeTheInternalRefusal(): void
     {
-        $this->applier->method('apply')->willThrowException(new ValidationException('The instrument is not accepted for this buyer.'));
+        $this->applier->method('apply')->willThrowException(new BusinessOutcomeException('payment_failed', 'The instrument is not accepted for this buyer.'));
 
-        $refusal = $this->selector()->select(new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID), $this->createMock(SalesChannelContext::class), $this->requestContext());
+        $refusal = $this->selector()->select(new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice'), $this->createMock(SalesChannelContext::class), $this->requestContext());
 
         self::assertSame([
             'type' => 'error',
@@ -110,20 +112,20 @@ final class CheckoutPaymentSelectorTest extends TestCase
 
         $this->expectExceptionObject(new \RuntimeException('The applier is broken.'));
 
-        $this->selector()->select(new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID), $this->createMock(SalesChannelContext::class), $this->requestContext());
+        $this->selector()->select(new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice'), $this->createMock(SalesChannelContext::class), $this->requestContext());
     }
 
     #[Test]
     public function testTheRefusalOfAMissingInstrumentIsTheGatesRefusal(): void
     {
         self::assertSame('$.payment.instruments', $this->selector()->refusal(null, $this->requestContext())?->path);
-        self::assertNull($this->selector()->refusal(new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID), $this->requestContext()));
+        self::assertNull($this->selector()->refusal(new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice'), $this->requestContext()));
     }
 
     #[Test]
     public function testAPlacedOrderIsAcceptedWhenTheApplierAcceptsTheInstrument(): void
     {
-        $instrument = new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID);
+        $instrument = new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice');
         $context = $this->createMock(SalesChannelContext::class);
         $requestContext = $this->requestContext();
         $this->applier->expects(static::once())->method('apply')->with($instrument, $context, $requestContext)->willReturn($context);
@@ -142,7 +144,7 @@ final class CheckoutPaymentSelectorTest extends TestCase
             'severity' => 'recoverable',
             'code' => 'payment_failed',
             'path' => '$.payment.instruments',
-        ], $refusal?->toArray());
+        ], self::messageArray($refusal));
     }
 
     #[Test]
@@ -151,7 +153,7 @@ final class CheckoutPaymentSelectorTest extends TestCase
         $this->applier->expects(static::never())->method('apply');
 
         $refusal = $this->selector()->refusalForPlacedOrder(
-            new PaymentInstrument('invoice', 'com.example.deactivated'),
+            new PaymentInstrument('instrument-1', 'com.example.deactivated', 'invoice'),
             $this->createMock(SalesChannelContext::class),
             $this->requestContext(),
         );
@@ -167,7 +169,7 @@ final class CheckoutPaymentSelectorTest extends TestCase
         $this->applier->method('apply')->willThrowException(CompletionPaymentException::paymentMethodUnavailable(self::ADVERTISED_HANDLER_ID));
 
         $refusal = $this->selector()->refusalForPlacedOrder(
-            new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID),
+            new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice'),
             $this->createMock(SalesChannelContext::class),
             $this->requestContext(),
         );
@@ -178,16 +180,16 @@ final class CheckoutPaymentSelectorTest extends TestCase
             'severity' => 'recoverable',
             'code' => 'payment_failed',
             'path' => '$.payment.instruments[0]',
-        ], $refusal?->toArray());
+        ], self::messageArray($refusal));
     }
 
     #[Test]
     public function testAPlacedOrderRefusesAnInstrumentTheApplierRejects(): void
     {
-        $this->applier->method('apply')->willThrowException(new ValidationException('The instrument is not accepted for this buyer.'));
+        $this->applier->method('apply')->willThrowException(new BusinessOutcomeException('payment_failed', 'The instrument is not accepted for this buyer.'));
 
         $refusal = $this->selector()->refusalForPlacedOrder(
-            new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID),
+            new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice'),
             $this->createMock(SalesChannelContext::class),
             $this->requestContext(),
         );
@@ -200,7 +202,7 @@ final class CheckoutPaymentSelectorTest extends TestCase
     #[Test]
     public function testAPlacedOrderRefusesAPaymentMethodWithoutPaymentChangeAfterCheckoutWhereCoreEnforcesIt(): void
     {
-        $instrument = new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID);
+        $instrument = new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice');
         $this->applier->method('apply')->willReturn($this->contextWithAfterOrderEnabled(false));
 
         $refusal = $this->selector(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK)->refusalForPlacedOrder($instrument, $this->createMock(SalesChannelContext::class), $this->requestContext());
@@ -211,7 +213,7 @@ final class CheckoutPaymentSelectorTest extends TestCase
             'severity' => 'recoverable',
             'code' => 'payment_failed',
             'path' => '$.payment.instruments',
-        ], $refusal?->toArray());
+        ], self::messageArray($refusal));
     }
 
     #[Test]
@@ -220,13 +222,13 @@ final class CheckoutPaymentSelectorTest extends TestCase
         $this->applier->method('apply')->willReturn($this->contextWithAfterOrderEnabled(false));
 
         $refusal = $this->selector(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK, canBePaidAgain: false)->refusalForPlacedOrder(
-            new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID),
+            new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice'),
             $this->createMock(SalesChannelContext::class),
             $this->requestContext(),
         );
 
         self::assertInstanceOf(Message::class, $refusal);
-        self::assertSame('unrecoverable', $refusal->severity);
+        self::assertSame(MessageSeverity::Unrecoverable, $refusal->severity);
         self::assertSame('payment_failed', $refusal->code);
         self::assertSame('$.payment.instruments', $refusal->path);
     }
@@ -237,7 +239,7 @@ final class CheckoutPaymentSelectorTest extends TestCase
         $this->applier->method('apply')->willReturn($this->contextWithAfterOrderEnabled(true));
 
         self::assertNull($this->selector(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK)->refusalForPlacedOrder(
-            new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID),
+            new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice'),
             $this->createMock(SalesChannelContext::class),
             $this->requestContext(),
         ));
@@ -249,7 +251,7 @@ final class CheckoutPaymentSelectorTest extends TestCase
         $this->applier->method('apply')->willReturn($this->contextWithAfterOrderEnabled(false));
 
         self::assertNull($this->selector(self::SHOPWARE_VERSION_WITHOUT_PAYMENT_CHANGE_CHECK)->refusalForPlacedOrder(
-            new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID),
+            new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice'),
             $this->createMock(SalesChannelContext::class),
             $this->requestContext(),
         ));
@@ -262,28 +264,26 @@ final class CheckoutPaymentSelectorTest extends TestCase
         $this->applier->method('apply')->willReturn($switchedContext);
 
         self::assertSame($switchedContext, $this->selector(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK)->select(
-            new PaymentInstrument('invoice', self::ADVERTISED_HANDLER_ID),
+            new PaymentInstrument('instrument-1', self::ADVERTISED_HANDLER_ID, 'invoice'),
             $this->createMock(SalesChannelContext::class),
             $this->requestContext(),
         ));
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<string, string>
      */
     private function refusalOf(SalesChannelContext|Message $refusal): array
     {
         self::assertInstanceOf(Message::class, $refusal);
 
-        return $refusal->toArray();
+        return (array) self::messageArray($refusal);
     }
 
     private function selector(string $shopwareVersion = self::SHOPWARE_VERSION_WITHOUT_PAYMENT_CHANGE_CHECK, bool $canBePaidAgain = true): CheckoutPaymentSelector
     {
-        $profileBuilder = RecordingProfileBuilder::advertising(self::ADVERTISED_HANDLER_ID);
-
         return new CheckoutPaymentSelector(
-            new CompletionPaymentGate(new AdvertisedPaymentHandlers(static fn (): RecordingProfileBuilder => $profileBuilder)),
+            new CompletionPaymentGate($this->advertisedHandlers(self::ADVERTISED_HANDLER_ID)),
             $this->applier,
             $this->placedOrderGateOnShopware($shopwareVersion, $canBePaidAgain),
         );
@@ -302,6 +302,6 @@ final class CheckoutPaymentSelectorTest extends TestCase
 
     private function requestContext(): RequestContext
     {
-        return new RequestContext('shop.example', runtimeConfiguration: new RuntimeConfiguration('2026-08-25', 'https://shop.example'));
+        return self::ucpRequestContext();
     }
 }

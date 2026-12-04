@@ -6,10 +6,10 @@ namespace Swag\AgenticCommerce\Ucp\Checkout\Payment;
 
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\Common\Message;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Error\BusinessOutcomeException;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /**
  * Checks the instrument of a checkout request against the profile, and switches the payment method of the
@@ -46,7 +46,7 @@ final class CheckoutPaymentSelector
         try {
             $appliedContext = $this->applier->apply($instrument, $context, $requestContext);
             $this->placedOrderGate->assertAllowed($appliedContext->getPaymentMethod(), $appliedContext->getSalesChannelId(), $requestContext);
-        } catch (CompletionPaymentException|ValidationException $exception) {
+        } catch (CompletionPaymentException|BusinessOutcomeException $exception) {
             return PaymentFailedMessage::ofRefusal($exception);
         }
 
@@ -62,7 +62,7 @@ final class CheckoutPaymentSelector
 
         try {
             return $this->applier->apply($instrument, $context, $requestContext);
-        } catch (CompletionPaymentException|ValidationException $exception) {
+        } catch (CompletionPaymentException|BusinessOutcomeException $exception) {
             return PaymentFailedMessage::recoverable($exception->getMessage());
         }
     }

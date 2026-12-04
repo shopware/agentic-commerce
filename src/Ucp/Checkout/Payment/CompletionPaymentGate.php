@@ -6,14 +6,11 @@ namespace Swag\AgenticCommerce\Ucp\Checkout\Payment;
 
 use Psr\Log\LoggerInterface;
 use Shopware\Core\Framework\Log\Package;
-use Swag\AgenticCommerce\Ucp\Config\UcpConfigException;
-use Ucp\Sdk\Model\Common\Message;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /**
  * Refuses an instrument naming a handler that the business profile does not advertise for the sales channel.
- *
- * The SDK has already refused a completion without exactly one instrument.
  *
  * @internal
  */
@@ -30,8 +27,6 @@ final class CompletionPaymentGate
      * @param string|null $handlerId the `handler_id` of the instrument, null when the entry point carries none
      *
      * @return Message|null the refusal, or null when the instrument may go on
-     *
-     * @throws UcpConfigException when the request carries no runtime configuration
      */
     public function refusal(?string $handlerId, RequestContext $context): ?Message
     {
@@ -49,7 +44,7 @@ final class CompletionPaymentGate
                 [
                     'handler_id' => $handlerId,
                     'advertised_handler_ids' => $advertisedHandlerIds,
-                    'tenant_identifier' => $context->runtimeConfiguration?->tenantIdentifier,
+                    'tenant_id' => $context->config->tenantId,
                 ],
             );
 
