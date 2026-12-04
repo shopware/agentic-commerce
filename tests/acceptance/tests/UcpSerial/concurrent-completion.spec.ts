@@ -5,14 +5,15 @@ import { completionWithAdvertisedHandler, createCompletableCheckout } from '@ser
 
 const PARALLEL_COMPLETIONS = 4;
 
-// The shop refuses a completion while another completion of the same checkout holds its lock.
+// The shop refuses a completion while another completion of the same checkout holds its lock, as the protocol
+// error invalid_request (a flat `{code, content}` body, shopping/cart/rest.md, Error Responses).
 async function isRefusedWhileInFlight(completion: APIResponse): Promise<boolean> {
     if (completion.status() !== 422) {
         return false;
     }
-    const { messages = [] } = (await completion.json()) as { messages?: { code?: string, content?: string }[] };
+    const { code, content = '' } = (await completion.json()) as { code?: string, content?: string };
 
-    return messages.some(message => message.code === 'invalid_request' && (message.content ?? '').startsWith('Checkout completion is already processing'));
+    return code === 'invalid_request' && content.startsWith('Checkout completion is already processing');
 }
 
 test.describe('Concurrent completion @UcpSerial', () => {

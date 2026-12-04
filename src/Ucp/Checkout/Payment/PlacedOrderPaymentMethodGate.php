@@ -7,11 +7,9 @@ namespace Swag\AgenticCommerce\Ucp\Checkout\Payment;
 use Shopware\Core\Checkout\Payment\PaymentMethodEntity;
 use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
-use Swag\AgenticCommerce\Ucp\Config\UcpConfigException;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\PaymentHandlerRegistryInterface;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /**
  * Refuses a payment method without "Allow payment change after checkout" for a placed order, as far as core does.
@@ -27,14 +25,12 @@ final class PlacedOrderPaymentMethodGate
     public function __construct(
         private readonly ShopwareVersionDetector $versionDetector,
         private readonly AdvertisedPaymentHandlers $advertisedHandlers,
-        private readonly PaymentHandlerRegistryInterface $handlerRegistry,
         private readonly SalesChannelPaymentMethods $paymentMethods,
     ) {
     }
 
     /**
      * @throws CompletionPaymentException
-     * @throws UcpConfigException
      */
     public function assertAllowed(PaymentMethodEntity $paymentMethod, string $salesChannelId, RequestContext $requestContext): void
     {
@@ -49,23 +45,13 @@ final class PlacedOrderPaymentMethodGate
         throw CompletionPaymentException::orderCannotBePaidAgain();
     }
 
-    /**
-     * @throws UcpConfigException
-     */
     public function canBePaidByAdvertisedHandler(string $salesChannelId, RequestContext $requestContext): bool
     {
         if (!$this->versionDetector->enforcesPaymentChangeAfterOrder()) {
             return true;
         }
 
-        $advertisedHandlers = [];
-        foreach ($this->advertisedHandlers->ids($requestContext) as $handlerId) {
-            $handler = $this->handlerRegistry->find($handlerId);
-            if (null !== $handler) {
-                $advertisedHandlers[] = $handler;
-            }
-        }
-
+        $advertisedHandlers = $this->advertisedHandlers->handlers($requestContext);
         if ([] === $advertisedHandlers) {
             return false;
         }

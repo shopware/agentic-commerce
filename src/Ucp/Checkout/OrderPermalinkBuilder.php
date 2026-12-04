@@ -6,7 +6,7 @@ namespace Swag\AgenticCommerce\Ucp\Checkout;
 
 use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Framework\Log\Package;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /**
  * Builds the absolute permalink to a placed order.
@@ -47,12 +47,8 @@ final class OrderPermalinkBuilder
 {
     public function build(OrderEntity $order, RequestContext $context): string
     {
-        $baseUri = $context->runtimeConfiguration?->baseUri;
-        if (null === $baseUri || '' === $baseUri) {
-            $baseUri = 'https://'.$context->host;
-        }
-
-        $baseUri = rtrim($baseUri, '/');
+        // The SDK keeps the base URI free of a trailing slash.
+        $baseUri = $context->config->protocol->baseUri;
         $deepLinkCode = $order->getDeepLinkCode();
 
         // `deep_link_code` is nullable in the DAL and a permalink is required, so there has

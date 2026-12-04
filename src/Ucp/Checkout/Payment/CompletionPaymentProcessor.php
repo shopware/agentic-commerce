@@ -13,9 +13,9 @@ use Shopware\Core\System\SalesChannel\SalesChannel\AbstractContextSwitchRoute;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
 use Symfony\Component\HttpFoundation\Request;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Error\BusinessOutcomeException;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /**
  * Runs Shopware's payment handling for the order of a completion.
@@ -39,7 +39,7 @@ final class CompletionPaymentProcessor
 
     /**
      * @throws CompletionPaymentException when the applier refuses, or when its payment method changes the total the agent last saw
-     * @throws ValidationException
+     * @throws BusinessOutcomeException
      */
     public function apply(?PaymentInstrument $instrument, SalesChannelContext $context, RequestContext $requestContext): SalesChannelContext
     {
@@ -83,7 +83,7 @@ final class CompletionPaymentProcessor
      * Pays an order again whose payment failed, with the payment method the applier picks for the new instrument.
      *
      * @throws CompletionPaymentException when the applier refuses, or when core would refuse its payment method for a placed order
-     * @throws ValidationException
+     * @throws BusinessOutcomeException
      */
     public function retry(string $orderId, ?PaymentInstrument $instrument, SalesChannelContext $context, RequestContext $requestContext, string $finishUrl, string $errorUrl): CompletionPaymentResult
     {

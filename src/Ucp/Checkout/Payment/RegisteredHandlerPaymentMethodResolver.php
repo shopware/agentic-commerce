@@ -8,10 +8,9 @@ use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\PaymentHandlerRegistryInterface;
+use Swag\AgenticCommerce\Ucp\Payment\ShopwarePaymentHandlerInterface;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Provider\PaymentHandlerInterface;
 
 /**
  * Reads the payment method the registered handler of an instrument resolves, without switching anything.
@@ -22,8 +21,11 @@ use Ucp\Sdk\Service\PaymentHandlerRegistryInterface;
 #[Package('checkout')]
 final class RegisteredHandlerPaymentMethodResolver
 {
+    /**
+     * @param iterable<PaymentHandlerInterface> $handlers
+     */
     public function __construct(
-        private readonly PaymentHandlerRegistryInterface $handlerRegistry,
+        private readonly iterable $handlers,
         private readonly SalesChannelPaymentMethods $paymentMethods,
     ) {
     }
@@ -31,31 +33,31 @@ final class RegisteredHandlerPaymentMethodResolver
     /**
      * @return string the id of the payment method that the buyer of the context may use
      *
-     * @throws CompletionPaymentException when no handler is registered for the instrument, or its payment method is not available
-     * @throws ValidationException        when the payment handler refuses the instrument
+     * @throws CompletionPaymentException when no handler that stands for a Shopware payment method accepts the instrument, or its payment method is not available
      */
-    public function resolve(?PaymentInstrument $instrument, SalesChannelContext $context, RequestContext $requestContext): string
+    public function resolve(?PaymentInstrument $instrument, SalesChannelContext $context): string
     {
-        $paymentHandler = null === $instrument ? null : $this->handlerRegistry->find($instrument->handlerId);
+        $paymentHandler = null === $instrument ? null : $this->handlerFor($instrument);
         if (null === $instrument || null === $paymentHandler) {
             throw CompletionPaymentException::handlerNotRegistered($instrument?->handlerId);
         }
 
-        $paymentMethodId = self::paymentMethodId($paymentHandler->prepareInstrument($instrument, $requestContext));
-        if (null === $paymentMethodId || !$this->paymentMethods->isAvailable($paymentMethodId, $context)) {
+        $paymentMethodId = $paymentHandler->paymentMethodId($context->getSalesChannelId());
+        if (null === $paymentMethodId || !Uuid::isValid($paymentMethodId) || !$this->paymentMethods->isAvailable($paymentMethodId, $context)) {
             throw CompletionPaymentException::paymentMethodUnavailable($instrument->handlerId);
         }
 
         return $paymentMethodId;
     }
 
-    /**
-     * @param array<mixed> $preparedInstrument
-     */
-    private static function paymentMethodId(array $preparedInstrument): ?string
+    private function handlerFor(PaymentInstrument $instrument): ?ShopwarePaymentHandlerInterface
     {
-        $paymentMethodId = $preparedInstrument['paymentMethodId'] ?? null;
+        foreach ($this->handlers as $handler) {
+            if ($handler instanceof ShopwarePaymentHandlerInterface && $handler->supports($instrument)) {
+                return $handler;
+            }
+        }
 
-        return \is_string($paymentMethodId) && Uuid::isValid($paymentMethodId) ? $paymentMethodId : null;
+        return null;
     }
 }

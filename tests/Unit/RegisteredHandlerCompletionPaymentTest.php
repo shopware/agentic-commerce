@@ -27,16 +27,16 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\RegisteredHandlerCompletionPayment;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\RegisteredHandlerPaymentMethodResolver;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
+use Swag\AgenticCommerce\Ucp\Payment\ShopwarePaymentHandlerInterface;
 use Symfony\Component\HttpFoundation\Request;
-use Ucp\Sdk\Contract\PaymentHandlerInterface;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\PaymentHandlerRegistryInterface;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
 
 /** @internal */
 #[CoversClass(RegisteredHandlerCompletionPayment::class)]
 final class RegisteredHandlerCompletionPaymentTest extends TestCase
 {
+    use BuildsUcpRequestContext;
+
     private const HANDLER_ID = 'com.shopware.invoice';
     private const PAYMENT_METHOD_ID = '00000000000000000000000000000001';
     private const SALES_CHANNEL_ID = '00000000000000000000000000000002';
@@ -46,9 +46,7 @@ final class RegisteredHandlerCompletionPaymentTest extends TestCase
     private const CUSTOMER_ID = '00000000000000000000000000000006';
     private const CONTEXT_TOKEN = 'context-token';
 
-    private PaymentHandlerRegistryInterface&MockObject $handlerRegistry;
-
-    private PaymentHandlerInterface&MockObject $handler;
+    private ShopwarePaymentHandlerInterface&MockObject $handler;
 
     private AbstractPaymentMethodRoute&MockObject $paymentMethodRoute;
 
@@ -60,14 +58,14 @@ final class RegisteredHandlerCompletionPaymentTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->handlerRegistry = $this->createMock(PaymentHandlerRegistryInterface::class);
-        $this->handler = $this->createMock(PaymentHandlerInterface::class);
+        $this->handler = $this->createMock(ShopwarePaymentHandlerInterface::class);
+        $this->handler->method('supports')->willReturnCallback(static fn (PaymentInstrument $instrument): bool => self::HANDLER_ID === $instrument->handlerId);
         $this->paymentMethodRoute = $this->createMock(AbstractPaymentMethodRoute::class);
         $this->contextSwitchRoute = $this->createMock(AbstractContextSwitchRoute::class);
         $this->contextService = $this->createMock(SalesChannelContextServiceInterface::class);
         $this->applier = new RegisteredHandlerCompletionPayment(
             new RegisteredHandlerPaymentMethodResolver(
-                $this->handlerRegistry,
+                [$this->handler],
                 new SalesChannelPaymentMethods($this->createMock(EntityRepository::class), $this->paymentMethodRoute),
             ),
             $this->contextSwitchRoute,
@@ -78,13 +76,11 @@ final class RegisteredHandlerCompletionPaymentTest extends TestCase
     #[Test]
     public function testThePaymentMethodOfTheHandlerIsSwitchedToAndTheSwitchedContextReturned(): void
     {
-        $instrument = new PaymentInstrument('invoice', self::HANDLER_ID);
+        $instrument = new PaymentInstrument('instrument-1', self::HANDLER_ID, 'invoice');
         $context = $this->salesChannelContext();
-        $requestContext = new RequestContext('shop.example');
+        $requestContext = self::ucpRequestContext();
         $switchedContext = $this->createMock(SalesChannelContext::class);
-        $this->handlerRegistry->method('find')->with(self::HANDLER_ID)->willReturn($this->handler);
-        $this->handler->expects(static::once())->method('prepareInstrument')->with($instrument, $requestContext)
-            ->willReturn(['paymentMethodId' => self::PAYMENT_METHOD_ID, 'token' => '']);
+        $this->handler->expects(static::once())->method('paymentMethodId')->with(self::SALES_CHANNEL_ID)->willReturn(self::PAYMENT_METHOD_ID);
         $this->paymentMethodAvailable(true);
         $this->contextSwitchRoute->expects(static::once())
             ->method('switchContext')
@@ -113,12 +109,11 @@ final class RegisteredHandlerCompletionPaymentTest extends TestCase
     #[Test]
     public function testAnInstrumentTheResolverRefusesSwitchesNothing(): void
     {
-        $this->handlerRegistry->method('find')->with('com.example.unknown')->willReturn(null);
         $this->contextSwitchRoute->expects(static::never())->method('switchContext');
 
         $this->expectExceptionObject(CompletionPaymentException::handlerNotRegistered('com.example.unknown'));
 
-        $this->applier->apply(new PaymentInstrument('invoice', 'com.example.unknown'), $this->salesChannelContext(), new RequestContext('shop.example'));
+        $this->applier->apply(new PaymentInstrument('instrument-1', 'com.example.unknown', 'invoice'), $this->salesChannelContext(), self::ucpRequestContext());
     }
 
     #[Test]

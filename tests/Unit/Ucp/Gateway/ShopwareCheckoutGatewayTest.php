@@ -19,10 +19,20 @@ use Shopware\Core\Checkout\Cart\Delivery\Struct\ShippingCostCollection;
 use Shopware\Core\Checkout\Cart\Delivery\Struct\ShippingLocation;
 use Shopware\Core\Checkout\Cart\LineItem\LineItem;
 use Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice;
+use Shopware\Core\Checkout\Cart\Price\Struct\CartPrice;
+use Shopware\Core\Checkout\Cart\SalesChannel\AbstractCartLoadRoute;
 use Shopware\Core\Checkout\Cart\SalesChannel\AbstractShippingCostRoute;
 use Shopware\Core\Checkout\Cart\SalesChannel\ShippingCostRouteResponse;
 use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTaxCollection;
 use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRuleCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderCustomer\OrderCustomerEntity;
+use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemEntity;
+use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionEntity;
+use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
+use Shopware\Core\Checkout\Order\OrderEntity;
+use Shopware\Core\Checkout\Payment\SalesChannel\AbstractPaymentMethodRoute;
 use Shopware\Core\Checkout\Shipping\ShippingMethodEntity;
 use Shopware\Core\Content\Product\SalesChannel\AbstractProductListRoute;
 use Shopware\Core\Framework\Context;
@@ -39,9 +49,11 @@ use Shopware\Core\System\SalesChannel\ContextTokenResponse;
 use Shopware\Core\System\SalesChannel\SalesChannel\AbstractContextSwitchRoute;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
+use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachineStateEntity;
 use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Swag\AgenticCommerce\AgenticFiles\SalesChannelBaseUrlResolver;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
+use Swag\AgenticCommerce\Tests\Unit\BuildsAdvertisedPaymentHandlers;
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\RecordingCartDeleteRoute;
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\RecordingCartItemAddRoute;
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\RecordingCartItemRemoveRoute;
@@ -49,19 +61,34 @@ use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\RecordingCartItemUpdate
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\RecordingCartLoadRoute;
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\StaticSalesChannelContextService;
 use Swag\AgenticCommerce\Ucp\Cart\CartSessionStore;
+use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompleter;
+use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutGuestAddressPayloadResolver;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
+use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CheckoutPaymentSelector;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentGate;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentProcessor;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\PlacedOrderPaymentMethodGate;
+use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
+use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
+use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareFulfillmentMapper;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareShippingOptions;
+use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\SharedLockInterface;
 use Symfony\Component\Routing\RouterInterface;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Checkout\CheckoutCompleteCommand;
@@ -69,6 +96,7 @@ use Ucp\Sdk\Domain\Checkout\CheckoutCreateCommand;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
 use Ucp\Sdk\Domain\Checkout\CheckoutUpdateCommand;
 use Ucp\Sdk\Domain\Checkout\Payment;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
 use Ucp\Sdk\Domain\Common\Buyer;
 use Ucp\Sdk\Domain\Common\Item;
 use Ucp\Sdk\Domain\Common\LineItem as UcpLineItem;
@@ -85,6 +113,10 @@ use Ucp\Sdk\Kernel\RequestContext;
 #[CoversClass(ShopwareCheckoutGateway::class)]
 final class ShopwareCheckoutGatewayTest extends TestCase
 {
+    use BuildsAdvertisedPaymentHandlers;
+
+    private const ORDER_ID = '00000000000000000000000000000001';
+
     private const DESTINATION = [
         'street_address' => '1 Test Street',
         'address_locality' => 'London',
@@ -108,12 +140,27 @@ final class ShopwareCheckoutGatewayTest extends TestCase
 
     private ShopwareCheckoutGateway $gateway;
 
+    private bool $lockAcquirable = true;
+
+    private OrderGatewayInterface&MockObject $orderGateway;
+
+    private CheckoutCompletionStoreInterface&MockObject $completionStore;
+
+    private AbstractCompletionPaymentApplier&MockObject $applier;
+
+    private OrderPaymentGatewayInterface&MockObject $paymentGateway;
+
     protected function setUp(): void
     {
         $this->persisted = [];
         $this->switchedShippingMethods = [];
+        $this->lockAcquirable = true;
         $this->cart = new Cart('cart-token');
         $this->deleteRoute = new RecordingCartDeleteRoute();
+        $this->orderGateway = $this->createMock(OrderGatewayInterface::class);
+        $this->completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
+        $this->applier = $this->createMock(AbstractCompletionPaymentApplier::class);
+        $this->paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
         $this->gateway = $this->buildGateway();
     }
 
@@ -178,6 +225,35 @@ final class ShopwareCheckoutGatewayTest extends TestCase
 
         self::assertSame('cart-token', $repeated->id);
         self::assertSame('ada@example.com', $repeated->buyer?->email);
+    }
+
+    #[Test]
+    public function testConvertingACartWhoseCheckoutIsCompletedAnswersTheCompletedCheckout(): void
+    {
+        $this->cart->add($this->productLineItem('line-a', 'product-a', 1));
+        $this->persisted['cart-token'] = ['swagAgenticCommerce' => ['ucpCart' => ['registered' => true]]];
+        $this->placeOrderForCheckout();
+
+        $checkout = $this->gateway->create(new CheckoutCreateCommand(cartId: 'cart-token'), self::requestContext());
+
+        self::assertSame(CheckoutStatus::Completed, $checkout->status);
+        self::assertSame(self::ORDER_ID, $checkout->order['id'] ?? null);
+    }
+
+    #[Test]
+    public function testConvertingACartReadsTheCheckoutUnderTheTokenItWasMovedTo(): void
+    {
+        $this->cart->add($this->productLineItem('line-a', 'product-a', 1));
+        $this->persisted['cart-token'] = ['swagAgenticCommerce' => ['ucpCart' => ['registered' => true]]];
+        $this->createReadyCheckout();
+        $this->persisted['cart-token']['swagAgenticCommerce']['ucpCheckout']['shopwareContextToken'] = 'rotated-token';
+        $this->persisted['rotated-token'] = ['swagAgenticCommerce' => ['ucpCheckout' => $this->persisted['cart-token']['swagAgenticCommerce']['ucpCheckout']]];
+
+        $checkout = $this->gateway->create(new CheckoutCreateCommand(cartId: 'cart-token'), self::requestContext());
+
+        self::assertSame('cart-token', $checkout->id);
+        self::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
+        self::assertSame(1, $checkout->lineItems[0]->quantity);
     }
 
     #[Test]
@@ -295,20 +371,167 @@ final class ShopwareCheckoutGatewayTest extends TestCase
     }
 
     #[Test]
-    public function testCompleteAnswersWithTheOpenCheckoutAndARecoverablePaymentError(): void
+    public function testACheckoutThatIsNotReadyAnswersAsItStandsWithWhatIsMissingAndPlacesNoOrder(): void
     {
-        $this->gateway->create(new CheckoutCreateCommand(
-            [$this->ucpLineItem('product-a', 1)],
-            buyer: new Buyer(email: 'ada@example.com'),
-            extensions: ['fulfillment' => ['methods' => [['type' => 'shipping', 'destinations' => [self::DESTINATION]]]]],
-        ), self::requestContext());
+        $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::requestContext());
+        $this->orderGateway->expects(static::never())->method('placeOrder');
+
+        $checkout = $this->gateway->complete(new CheckoutCompleteCommand('cart-token', new Payment([$this->invoiceInstrument()])), self::requestContext());
+
+        self::assertSame(CheckoutStatus::Incomplete, $checkout->status);
+        self::assertSame(['field_required', 'field_required'], array_map(static fn (Message $message): ?string => $message->code, $checkout->messages));
+    }
+
+    #[Test]
+    public function testAnInstrumentNamingAHandlerTheProfileDoesNotAdvertiseIsRefusedAndTheCheckoutStaysReady(): void
+    {
+        $this->createReadyCheckout();
+        $this->orderGateway->expects(static::never())->method('placeOrder');
+
+        $checkout = $this->gateway->complete(new CheckoutCompleteCommand('cart-token', new Payment([new PaymentInstrument('instrument-1', 'com.example.unadvertised', 'card')])), self::requestContext());
+
+        self::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
+        self::assertSame(['payment_failed'], array_map(static fn (Message $message): ?string => $message->code, $checkout->messages));
+        self::assertSame('$.payment.instruments[0].handler_id', $checkout->messages[0]->path);
+    }
+
+    #[Test]
+    public function testACompletionWithoutAnInstrumentIsRefusedAsPaymentFailed(): void
+    {
+        $this->createReadyCheckout();
+        $this->orderGateway->expects(static::never())->method('placeOrder');
 
         $checkout = $this->gateway->complete(new CheckoutCompleteCommand('cart-token', new Payment()), self::requestContext());
 
-        self::assertSame(CheckoutStatus::Incomplete, $checkout->status);
-        self::assertSame('payment_required', $checkout->messages[0]->code);
-        self::assertSame('$.payment', $checkout->messages[0]->path);
+        self::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
+        self::assertSame('payment_failed', $checkout->messages[0]->code);
         self::assertSame(MessageSeverity::Recoverable, $checkout->messages[0]->severity);
+        self::assertSame('$.payment.instruments', $checkout->messages[0]->path);
+    }
+
+    #[Test]
+    public function testACheckoutThatACompletionIsRunningForIsBusyRatherThanMissing(): void
+    {
+        $this->lockAcquirable = false;
+        $this->gateway = $this->buildGateway();
+
+        $this->expectException(UcpProtocolException::class);
+        $this->expectExceptionMessage('Checkout completion is already processing');
+
+        $this->gateway->get('cart-token', self::requestContext());
+    }
+
+    #[Test]
+    public function testAnUpdateWithAnInstrumentTheProfileDoesNotAdvertiseKeepsTheCheckoutAndAddsThePaymentRefusal(): void
+    {
+        $this->createReadyCheckout();
+
+        $checkout = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], new Buyer(email: 'ada@example.com'), payment: new Payment([new PaymentInstrument('instrument-1', 'com.example.unadvertised', 'card')]), extensions: ['fulfillment' => ['methods' => [['type' => 'shipping', 'destinations' => [self::DESTINATION]]]]]), self::requestContext());
+
+        self::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
+        self::assertSame(['payment_failed'], array_map(static fn (Message $message): ?string => $message->code, $checkout->messages));
+    }
+
+    #[Test]
+    public function testAnUpdateWithAnAdvertisedInstrumentFollowsTheTotalsOfItsPaymentMethod(): void
+    {
+        $this->createReadyCheckout();
+        $this->applier->expects(static::once())->method('apply')->willReturnArgument(1);
+
+        $checkout = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], new Buyer(email: 'ada@example.com'), payment: new Payment([$this->invoiceInstrument()]), extensions: ['fulfillment' => ['methods' => [['type' => 'shipping', 'destinations' => [self::DESTINATION]]]]]), self::requestContext());
+
+        self::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
+        self::assertSame([], $checkout->messages);
+    }
+
+    #[Test]
+    public function testACompletedCheckoutIsReadFromItsOrder(): void
+    {
+        $this->placeOrderForCheckout();
+
+        $checkout = $this->gateway->get('cart-token', self::requestContext());
+
+        self::assertSame(CheckoutStatus::Completed, $checkout->status);
+        self::assertSame(['id' => self::ORDER_ID, 'permalink_url' => 'https://shop.test/account/order/deep-link-code'], $checkout->order);
+        self::assertSame('ada@example.com', $checkout->buyer?->email);
+    }
+
+    #[Test]
+    public function testCompletingACompletedCheckoutAnswersWithItsOrderAndPaysNothing(): void
+    {
+        $this->placeOrderForCheckout();
+        $this->orderGateway->expects(static::never())->method('placeOrder');
+
+        $checkout = $this->gateway->complete(new CheckoutCompleteCommand('cart-token', new Payment([$this->invoiceInstrument()])), self::requestContext());
+
+        self::assertSame(CheckoutStatus::Completed, $checkout->status);
+        self::assertSame(self::ORDER_ID, $checkout->order['id'] ?? null);
+    }
+
+    #[Test]
+    public function testACompletedCheckoutCannotBeUpdated(): void
+    {
+        $this->placeOrderForCheckout();
+
+        $this->expectException(BusinessOutcomeException::class);
+        $this->expectExceptionMessage('Completed checkout sessions cannot be updated.');
+
+        $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 2)]), self::requestContext());
+    }
+
+    #[Test]
+    public function testACheckoutWithAPlacedOrderCannotBeCanceled(): void
+    {
+        $this->placeOrderForCheckout();
+
+        $this->expectException(BusinessOutcomeException::class);
+        $this->expectExceptionMessage('Checkout sessions with a placed order cannot be canceled.');
+
+        $this->gateway->cancel('cart-token', self::requestContext());
+    }
+
+    #[Test]
+    public function testACheckoutWhosePaymentFailedIsPaidAgainWithTheInstrumentOfAnotherCompletion(): void
+    {
+        $this->placeOrderForCheckout(OrderTransactionStates::STATE_FAILED);
+        $this->paymentGateway->expects(static::once())->method('pay')->willReturn(null);
+
+        $checkout = $this->gateway->complete(new CheckoutCompleteCommand('cart-token', new Payment([$this->invoiceInstrument()])), self::requestContext());
+
+        self::assertSame(CheckoutStatus::Completed, $checkout->status);
+    }
+
+    #[Test]
+    public function testAFailedPaymentIsNotPaidAgainWithAnInstrumentTheProfileDoesNotAdvertise(): void
+    {
+        $this->placeOrderForCheckout(OrderTransactionStates::STATE_FAILED);
+        $this->paymentGateway->expects(static::never())->method('pay');
+
+        $checkout = $this->gateway->complete(new CheckoutCompleteCommand('cart-token', new Payment([new PaymentInstrument('instrument-1', 'com.example.unadvertised', 'card')])), self::requestContext());
+
+        self::assertSame(CheckoutStatus::Incomplete, $checkout->status);
+        self::assertSame(['payment_failed'], array_map(static fn (Message $message): ?string => $message->code, $checkout->messages));
+        self::assertSame('$.payment.instruments[0].handler_id', $checkout->messages[0]->path);
+    }
+
+    #[Test]
+    public function testAnUpdateOfACheckoutWhosePaymentFailedMarksItReadyToPayAgain(): void
+    {
+        $this->placeOrderForCheckout(OrderTransactionStates::STATE_FAILED);
+
+        $checkout = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [], payment: new Payment([$this->invoiceInstrument()])), self::requestContext());
+
+        self::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
+    }
+
+    #[Test]
+    public function testAnUpdateOfACheckoutWhosePaymentFailedRefusesOtherLineItems(): void
+    {
+        $this->placeOrderForCheckout(OrderTransactionStates::STATE_FAILED);
+
+        $checkout = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 9)], payment: new Payment([$this->invoiceInstrument()])), self::requestContext());
+
+        self::assertSame(['order_placed'], array_map(static fn (Message $message): ?string => $message->code, $checkout->messages));
     }
 
     #[Test]
@@ -474,9 +697,10 @@ final class ShopwareCheckoutGatewayTest extends TestCase
         $context = $this->salesChannelContext();
         $cartSessions = new CartSessionStore($persister);
         $sessionStore = new CheckoutSessionStore($persister);
+        $contextResolver = $this->contextResolver($context);
 
         $cartGateway = new ShopwareCartGateway(
-            $this->contextResolver($context),
+            $contextResolver,
             new RecordingCartLoadRoute($this->cart),
             new RecordingCartItemAddRoute(),
             new RecordingCartItemUpdateRoute(),
@@ -490,21 +714,65 @@ final class ShopwareCheckoutGatewayTest extends TestCase
 
         $continueUrls = $this->createMock(CheckoutContinueUrlBuilderInterface::class);
         $continueUrls->method('build')->willReturnCallback(static fn (string $id): string => 'https://shop.test/checkout/'.$id);
+        $legalLinks = new CheckoutLegalLinkBuilder(
+            $this->createMock(RouterInterface::class),
+            $this->createMock(SystemConfigService::class),
+            new SalesChannelBaseUrlResolver($this->createMock(EntityRepository::class)),
+            $this->createMock(EntityRepository::class),
+        );
+        $mapper = new ShopwareCheckoutMapper(new ShopwareCartMapper(), new ShopwareOrderMapper());
+        $permalinks = new OrderPermalinkBuilder();
+        $paymentSelector = new CheckoutPaymentSelector(
+            new CompletionPaymentGate($this->advertisedHandlers('com.shopware.invoice')),
+            $this->applier,
+            new PlacedOrderPaymentMethodGate(
+                new ShopwareVersionDetector(versionOverride: '6.6.0.0'),
+                $this->advertisedHandlers('com.shopware.invoice'),
+                new SalesChannelPaymentMethods($this->createMock(EntityRepository::class), $this->createMock(AbstractPaymentMethodRoute::class)),
+            ),
+        );
+        $lock = $this->createMock(SharedLockInterface::class);
+        $lock->method('acquire')->willReturn($this->lockAcquirable);
+        $lockFactory = $this->createMock(LockFactory::class);
+        $lockFactory->method('createLock')->willReturn($lock);
+        $completer = new CheckoutCompleter(
+            $this->orderGateway,
+            $mapper,
+            $this->createMock(GuestCustomerContextProvisionerInterface::class),
+            $sessionStore,
+            $this->completionStore,
+            $lockFactory,
+            $continueUrls,
+            $permalinks,
+            new CompletionPaymentProcessor(
+                $this->applier,
+                $this->paymentGateway,
+                $this->createMock(AbstractCartLoadRoute::class),
+                $this->createMock(AbstractContextSwitchRoute::class),
+                new PlacedOrderPaymentMethodGate(
+                    new ShopwareVersionDetector(versionOverride: '6.6.0.0'),
+                    $this->advertisedHandlers('com.shopware.invoice'),
+                    new SalesChannelPaymentMethods($this->createMock(EntityRepository::class), $this->createMock(AbstractPaymentMethodRoute::class)),
+                ),
+            ),
+            $legalLinks,
+        );
 
         return new ShopwareCheckoutGateway(
             $cartGateway,
-            new ShopwareCheckoutMapper(new ShopwareCartMapper()),
+            $mapper,
             $sessionStore,
             $cartSessions,
             new CheckoutGuestAddressPayloadResolver($sessionStore),
             $continueUrls,
-            new CheckoutLegalLinkBuilder(
-                $this->createMock(RouterInterface::class),
-                $this->createMock(SystemConfigService::class),
-                new SalesChannelBaseUrlResolver($this->createMock(EntityRepository::class)),
-                $this->createMock(EntityRepository::class),
-            ),
+            $legalLinks,
             new ContextTokenGenerator(),
+            $contextResolver,
+            $this->completionStore,
+            $this->orderGateway,
+            $permalinks,
+            $paymentSelector,
+            $completer,
             new ShopwareShippingOptions($this->contextSwitchRoute(), class_exists(AbstractShippingCostRoute::class) ? $this->shippingCostRoute() : null),
             new ShopwareFulfillmentMapper(),
         );
@@ -578,6 +846,72 @@ final class ShopwareCheckoutGatewayTest extends TestCase
     private static function price(float $total): CalculatedPrice
     {
         return new CalculatedPrice($total, $total, new CalculatedTaxCollection(), new TaxRuleCollection());
+    }
+
+    private function createReadyCheckout(): void
+    {
+        $this->gateway->create(new CheckoutCreateCommand(
+            [$this->ucpLineItem('product-a', 1)],
+            buyer: new Buyer(email: 'ada@example.com'),
+            extensions: ['fulfillment' => ['methods' => [['type' => 'shipping', 'destinations' => [self::DESTINATION]]]]],
+        ), self::requestContext());
+    }
+
+    /**
+     * Leaves the checkout as completing it leaves it: its session names the order and how its payment
+     * stands, and the completion store knows the order.
+     */
+    private function placeOrderForCheckout(?string $transactionState = null): void
+    {
+        $this->createReadyCheckout();
+        $this->completionStore->method('completedOrderId')->willReturn(self::ORDER_ID);
+        $this->persisted['cart-token']['swagAgenticCommerce']['ucpCheckout'] = [
+            ...$this->persisted['cart-token']['swagAgenticCommerce']['ucpCheckout'],
+            'status' => null === $transactionState ? 'completed' : 'incomplete',
+            'orderId' => self::ORDER_ID,
+            'orderDeepLinkCode' => 'deep-link-code',
+        ];
+
+        $currency = new CurrencyEntity();
+        $currency->setIsoCode('EUR');
+        $order = new OrderEntity();
+        $order->setId(self::ORDER_ID);
+        $order->setDeepLinkCode('deep-link-code');
+        $order->setCurrency($currency);
+        $order->setPrice(new CartPrice(10.0, 10.0, 10.0, new CalculatedTaxCollection(), new TaxRuleCollection(), CartPrice::TAX_STATE_GROSS));
+        $order->setShippingCosts(new CalculatedPrice(0.0, 0.0, new CalculatedTaxCollection(), new TaxRuleCollection()));
+        $orderCustomer = new OrderCustomerEntity();
+        $orderCustomer->setId('order-customer-1');
+        $orderCustomer->setEmail('ada@example.com');
+        $orderCustomer->setFirstName('Ada');
+        $orderCustomer->setLastName('Lovelace');
+        $order->setOrderCustomer($orderCustomer);
+        $lineItem = new OrderLineItemEntity();
+        $lineItem->setId('line-a');
+        $lineItem->setIdentifier('product-a');
+        $lineItem->setReferencedId('product-a');
+        $lineItem->setLabel('Product A');
+        $lineItem->setType(LineItem::PRODUCT_LINE_ITEM_TYPE);
+        $lineItem->setQuantity(1);
+        $lineItem->setPrice(new CalculatedPrice(10.0, 10.0, new CalculatedTaxCollection(), new TaxRuleCollection()));
+        $order->setLineItems(new OrderLineItemCollection([$lineItem]));
+
+        if (null !== $transactionState) {
+            $state = new StateMachineStateEntity();
+            $state->setTechnicalName($transactionState);
+            $transaction = new OrderTransactionEntity();
+            $transaction->setId('transaction-1');
+            $transaction->setStateMachineState($state);
+            $transaction->setCreatedAt(new \DateTimeImmutable());
+            $order->setTransactions(new OrderTransactionCollection([$transaction]));
+        }
+
+        $this->orderGateway->method('getOrderForSalesChannelContext')->willReturn($order);
+    }
+
+    private function invoiceInstrument(): PaymentInstrument
+    {
+        return new PaymentInstrument('instrument-1', 'com.shopware.invoice', 'invoice');
     }
 
     private function salesChannelContext(): SalesChannelContext

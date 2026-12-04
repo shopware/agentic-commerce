@@ -8,8 +8,10 @@ use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionEnti
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Framework\Log\Package;
-use Ucp\Sdk\Enum\CheckoutStatus;
-use Ucp\Sdk\Model\Common\Message;
+use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
+use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Domain\Common\MessageType;
+use Ucp\Sdk\Error\MessageSeverity;
 
 /**
  * What the payment of a placed order means for its checkout.
@@ -138,26 +140,22 @@ final class CompletionPaymentResult
     {
         return match ($this->status) {
             CheckoutStatus::RequiresEscalation => [new Message(
-                'error',
+                MessageType::Error,
                 'The buyer has to confirm the payment. Hand the buyer over to continue_url.',
-                'requires_buyer_input',
                 'payment_requires_buyer_input',
                 '$.payment',
+                'plain',
+                MessageSeverity::RequiresBuyerInput,
             )],
             CheckoutStatus::Incomplete => [$this->retryable
-                ? new Message(
-                    'error',
-                    'The payment failed. The order is kept. Complete the checkout again with a payment instrument to pay it.',
-                    'recoverable',
-                    'payment_failed',
-                    '$.payment.instruments[0]',
-                )
+                ? PaymentFailedMessage::recoverable('The payment failed. The order is kept. Complete the checkout again with a payment instrument to pay it.')
                 : new Message(
-                    'error',
+                    MessageType::Error,
                     'The payment failed and the order cannot be paid again through this checkout. The order is kept, and the shop has to settle it with the buyer.',
-                    'unrecoverable',
-                    'payment_failed',
+                    PaymentFailedMessage::CODE,
                     '$.payment.instruments[0]',
+                    'plain',
+                    MessageSeverity::Unrecoverable,
                 )],
             default => [],
         };

@@ -16,1555 +16,529 @@ use Shopware\Core\Checkout\Cart\SalesChannel\AbstractCartLoadRoute;
 use Shopware\Core\Checkout\Cart\SalesChannel\CartResponse;
 use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTaxCollection;
 use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRuleCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderCustomer\OrderCustomerEntity;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionCollection;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionEntity;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Checkout\Payment\PaymentMethodEntity;
-use Shopware\Core\Defaults;
-use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
-use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
-use Shopware\Core\Framework\DataAbstractionLayer\Search\IdSearchResult;
 use Shopware\Core\System\Currency\CurrencyEntity;
-use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
-use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
+use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
 use Shopware\Core\System\SalesChannel\SalesChannel\AbstractContextSwitchRoute;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachineStateEntity;
 use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Swag\AgenticCommerce\AgenticFiles\SalesChannelBaseUrlResolver;
-use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\RecordingCartLoadRoute;
+use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompleter;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManagerInterface;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
+use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\AdvertisedPaymentHandlers;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentProcessor;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\PaymentFailedMessage;
-use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
-use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
-use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
-use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\PlacedOrderPaymentMethodGate;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
-use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartMapper;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutMapper;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
+use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Lock\SharedLockInterface;
 use Symfony\Component\Routing\RouterInterface;
-use Ucp\Sdk\Enum\CheckoutStatus;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Checkout\Checkout;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\Common\Buyer;
-use Ucp\Sdk\Model\Common\Link;
-use Ucp\Sdk\Model\Common\Message;
-use Ucp\Sdk\Model\Config\RuntimeConfiguration;
-use Ucp\Sdk\Model\Order\OrderView;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
+use Ucp\Sdk\Domain\Checkout\Checkout;
+use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Error\BusinessOutcomeException;
+use Ucp\Sdk\Error\MessageSeverity;
+use Ucp\Sdk\Error\ProtocolErrorCode;
+use Ucp\Sdk\Error\UcpProtocolException;
 
-/**
- * @internal
- */
+/** @internal */
 #[CoversClass(CheckoutCompleter::class)]
 final class CheckoutCompleterTest extends TestCase
 {
-    use BuildsPlacedOrderPaymentMethodGate;
+    use BuildsUcpRequestContext;
 
     private const CHECKOUT_ID = 'checkout-token';
-    private const SALES_CHANNEL_ID = '00000000000000000000000000000001';
-    private const ORDER_ID = '00000000000000000000000000000002';
-    private const ROTATED_CONTEXT_TOKEN = 'rotated-context-token';
-    private const LOCK_KEY = 'ucp.checkout.completion.'.self::CHECKOUT_ID.'.'.self::SALES_CHANNEL_ID;
-    private const DOMAIN_ID = '00000000000000000000000000000003';
-    private const TOS_PAGE_ID = '00000000000000000000000000000004';
-    private const PRIVACY_PAGE_ID = '00000000000000000000000000000005';
-    private const PAYMENT_METHOD_ID = '00000000000000000000000000000006';
-    private const DEEP_LINK_CODE = 'deep-link-code';
-    private const PERMALINK_URL = 'https://shop.example/account/order/'.self::DEEP_LINK_CODE;
-    private const PAYMENT_REDIRECT_URL = 'https://psp.example/pay/1';
-    private const CONTINUE_URL = 'https://example.com/continue';
-    private const SHOPWARE_VERSION_WITHOUT_PAYMENT_CHANGE_CHECK = '6.6.10.20';
-    private const SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK = '6.7.13.0';
+    private const CUSTOMER_TOKEN = 'customer-token';
+    private const ORDER_ID = '00000000000000000000000000000001';
+    private const PAYMENT_METHOD_ID = '00000000000000000000000000000003';
+    private const REDIRECT_URL = 'https://psp.example/pay/1';
 
-    #[Test]
-    public function testAlreadyCompletedBeforeLockAcquireLeavesTheReplayToTheCaller(): void
+    /** @var list<array{string, array<string, mixed>}> the payload written per context token, in order */
+    private array $saves = [];
+
+    /** @var list<string> */
+    private array $calls = [];
+
+    private OrderGatewayInterface&MockObject $orderGateway;
+
+    private GuestCustomerContextProvisionerInterface&MockObject $provisioner;
+
+    private CheckoutCompletionStoreInterface&MockObject $completionStore;
+
+    private LockFactory&MockObject $lockFactory;
+
+    private SharedLockInterface&MockObject $lock;
+
+    private AbstractCompletionPaymentApplier&MockObject $applier;
+
+    private OrderPaymentGatewayInterface&MockObject $paymentGateway;
+
+    private AbstractCartLoadRoute&MockObject $cartLoadRoute;
+
+    private SalesChannelContext&MockObject $customerContext;
+
+    private CheckoutCompleter $completer;
+
+    protected function setUp(): void
     {
-        $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
-        $completionStore->method('completedOrderId')->willReturn(self::ORDER_ID);
-        $completionStore->expects(static::never())->method('complete');
+        $this->saves = [];
+        $this->calls = [];
 
-        $lockFactory = new LockFactory(new InMemoryStore());
+        $this->customerContext = $this->context(self::CUSTOMER_TOKEN);
+        $this->orderGateway = $this->createMock(OrderGatewayInterface::class);
+        $this->provisioner = $this->createMock(GuestCustomerContextProvisionerInterface::class);
+        $this->provisioner->method('ensureGuestCustomer')->willReturn($this->customerContext);
+        $this->completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
+        $this->completionStore->method('complete')->willReturnCallback(function (): void {
+            $this->calls[] = 'completion-row';
+        });
+        $this->lock = $this->createMock(SharedLockInterface::class);
+        $this->lock->method('acquire')->willReturn(true);
+        $this->lockFactory = $this->createMock(LockFactory::class);
+        $this->lockFactory->method('createLock')->willReturn($this->lock);
+        $this->applier = $this->createMock(AbstractCompletionPaymentApplier::class);
+        $this->applier->method('apply')->willReturnArgument(1);
+        $this->paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
+        $this->cartLoadRoute = $this->createMock(AbstractCartLoadRoute::class);
+        $this->cartLoadRoute->method('load')->willReturn($this->cartResponse(10.0));
 
-        $result = $this->completerThatPlacesNoOrder($completionStore, $lockFactory)
-            ->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::Incomplete);
-
-        static::assertNull($result);
-        static::assertTrue($lockFactory->createLock(self::LOCK_KEY)->acquire(false), 'The lock must not be taken for a completed checkout');
+        $this->completer = $this->buildCompleter();
     }
 
     #[Test]
-    public function testCompletedWhileWaitingForTheLockLeavesTheReplayToTheCaller(): void
+    public function testACheckoutThatIsAlreadyCompletedIsLeftToTheCallerToReplayWithoutTakingTheLock(): void
     {
-        $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
-        $completionStore->method('completedOrderId')->willReturnOnConsecutiveCalls(null, self::ORDER_ID);
-        $completionStore->expects(static::never())->method('complete');
+        $this->completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
+        $this->completionStore->method('completedOrderId')->willReturn(self::ORDER_ID);
+        $this->lockFactory->expects(static::never())->method('createLock');
 
-        $lockFactory = new LockFactory(new InMemoryStore());
-
-        $result = $this->completerThatPlacesNoOrder($completionStore, $lockFactory)
-            ->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::Incomplete);
-
-        static::assertNull($result);
-        static::assertTrue($lockFactory->createLock(self::LOCK_KEY)->acquire(false), 'The lock must be released');
-    }
-
-    private function completerThatPlacesNoOrder(CheckoutCompletionStoreInterface $completionStore, LockFactory $lockFactory): CheckoutCompleter
-    {
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->expects(static::never())->method('placeOrder');
-        $orderGateway->expects(static::never())->method('getOrder');
-
-        return new CheckoutCompleter(
-            $orderGateway,
-            $this->uninitialized(ShopwareDataMapper::class),
-            $this->nullProvisioner(),
-            $this->uninitialized(UcpConfigService::class),
-            $this->nullSessionManager(),
-            $completionStore,
-            $lockFactory,
-            $this->uninitialized(CheckoutContinueUrlBuilder::class),
-            $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
-            new OrderPermalinkBuilder(),
-            $this->completionPayment(),
-            $this->legalLinkBuilder(),
-        );
-    }
-
-    private function salesChannelContext(): SalesChannelContext
-    {
-        $salesChannelContext = $this->createMock(SalesChannelContext::class);
-        $salesChannelContext->method('getSalesChannelId')->willReturn(self::SALES_CHANNEL_ID);
-
-        return $salesChannelContext;
+        self::assertNull($this->buildCompleter()->complete(self::CHECKOUT_ID, [], new Cart('cart'), $this->context('cart'), self::ucpRequestContext(), CheckoutStatus::ReadyForComplete));
     }
 
     #[Test]
-    public function testConcurrentRequestThrowsValidationException(): void
+    public function testACheckoutCompletedWhileWaitingForTheLockIsLeftToTheCallerToReplay(): void
     {
-        $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
-        $completionStore->method('completedOrderId')->willReturn(null);
+        $this->completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
+        $this->completionStore->method('completedOrderId')->willReturnOnConsecutiveCalls(null, self::ORDER_ID);
+        $this->lock->expects(static::once())->method('release');
+        $this->orderGateway->expects(static::never())->method('placeOrder');
 
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->expects(static::never())->method('placeOrder');
-        $orderGateway->expects(static::never())->method('getOrder');
-
-        $salesChannelContext = $this->createMock(SalesChannelContext::class);
-        $salesChannelContext->method('getSalesChannelId')->willReturn(self::SALES_CHANNEL_ID);
-
-        $store = new InMemoryStore();
-        $lockFactory = new LockFactory($store);
-
-        // Simulate a concurrent request holding the lock
-        $heldLock = $lockFactory->createLock(self::LOCK_KEY);
-        $heldLock->acquire(false);
-
-        $completer = new CheckoutCompleter(
-            $orderGateway,
-            $this->uninitialized(ShopwareDataMapper::class),
-            $this->nullProvisioner(),
-            $this->uninitialized(UcpConfigService::class),
-            $this->nullSessionManager(),
-            $completionStore,
-            $lockFactory,
-            $this->uninitialized(CheckoutContinueUrlBuilder::class),
-            $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
-            new OrderPermalinkBuilder(),
-            $this->completionPayment(),
-            $this->legalLinkBuilder(),
-        );
-
-        $this->expectExceptionObject(new ValidationException('Checkout completion is already processing; retry the same checkout id after the in-flight request finishes.'));
-
-        $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $salesChannelContext, new RequestContext('shop.example'), CheckoutStatus::Incomplete);
+        self::assertNull($this->buildCompleter()->complete(self::CHECKOUT_ID, [], new Cart('cart'), $this->context('cart'), self::ucpRequestContext(), CheckoutStatus::ReadyForComplete));
     }
 
     #[Test]
-    public function testAcquiredLockPlacesOrderAndCompletesStore(): void
+    public function testACompletionWhileAnotherOneIsProcessingIsRefusedAsAnInvalidRequest(): void
     {
-        $saveCount = 0;
-        $saveCountAtCompletionRow = null;
-        $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
-        $completionStore->method('completedOrderId')->willReturn(null);
-        $completionStore->expects(static::once())
-            ->method('complete')
-            ->with(self::CHECKOUT_ID, self::ORDER_ID)
-            ->willReturnCallback(static function () use (&$saveCount, &$saveCountAtCompletionRow): void {
-                $saveCountAtCompletionRow = $saveCount;
-            });
-
-        $currency = new CurrencyEntity();
-        $currency->setIsoCode('EUR');
-
-        $customerContext = $this->createMock(SalesChannelContext::class);
-        $customerContext->method('getSalesChannelId')->willReturn(self::SALES_CHANNEL_ID);
-        $customerContext->method('getCurrency')->willReturn($currency);
-        $this->withLegalLinkDomain($customerContext);
-
-        $order = new OrderEntity();
-        $order->setId(self::ORDER_ID);
-
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->expects(static::once())->method('placeOrder')->willReturn($order);
-        $orderGateway->expects(static::never())->method('getOrder');
-
-        $sessionManager = new class($saveCount) implements CheckoutSessionManagerInterface {
-            public function __construct(private int &$saveCount)
-            {
-            }
-
-            public function load(string $checkoutId, string $salesChannelId): array
-            {
-                return [];
-            }
-
-            public function buyer(array $metadata): ?Buyer
-            {
-                return null;
-            }
-
-            public function guestShippingAddress(array $metadata): ?array
-            {
-                return null;
-            }
-
-            public function guestAddress(array $metadata): ?array
-            {
-                return null;
-            }
-
-            public function save(SalesChannelContext $salesChannelContext, string $status, ?Buyer $buyer, array $discountCodes = [], ?string $orderId = null, ?string $orderDeepLinkCode = null, ?array $guestAddress = null, ?array $guestShippingAddress = null): void
-            {
-            }
-
-            public function saveForCheckoutId(string $checkoutId, SalesChannelContext $salesChannelContext, string $status, ?Buyer $buyer, array $discountCodes = [], ?string $orderId = null, ?string $orderDeepLinkCode = null, ?array $guestAddress = null, ?array $guestShippingAddress = null, ?CompletionPaymentResult $payment = null): void
-            {
-                ++$this->saveCount;
-            }
-        };
-
-        $expectedCheckout = $this->uninitialized(Checkout::class);
-
-        $mapper = new class($expectedCheckout) implements ShopwareDataMapperInterface {
-            /** @var list<Link>|null */
-            public ?array $legalLinks = null;
-
-            public function __construct(private readonly Checkout $checkout)
-            {
-            }
-
-            public function toCompletedCheckout(OrderEntity $order, string $checkoutId, string $currencyCode, ?string $continueUrl = null, ?string $orderPermalinkUrl = null, array $legalLinks = [], ?CompletionPaymentResult $payment = null, ?array $messages = null): Checkout
-            {
-                $this->legalLinks = $legalLinks;
-
-                return $this->checkout;
-            }
-
-            public function toCheckout(Cart $cart, SalesChannelContext $context, CheckoutStatus $status, ?Buyer $buyer = null, ?string $continueUrl = null, ?OrderEntity $order = null, array $legalLinks = [], array $messages = []): Checkout
-            {
-                throw new \BadMethodCallException('Not called in this test.');
-            }
-
-            public function toOrderView(OrderEntity $order, ?string $permalinkUrl = null, ?string $checkoutId = null): OrderView
-            {
-                throw new \BadMethodCallException('Not called in this test.');
-            }
-        };
-
-        $provisioner = new class($customerContext) implements GuestCustomerContextProvisionerInterface {
-            public function __construct(private readonly SalesChannelContext $customerContext)
-            {
-            }
-
-            public function ensureGuestCustomer(SalesChannelContext $context, ?Buyer $buyer, ?array $guestAddress = null, ?array $guestShippingAddress = null): SalesChannelContext
-            {
-                return $this->customerContext;
-            }
-        };
-
-        $configService = $this->nullConfigService();
-
-        $continueUrlBuilder = new class implements CheckoutContinueUrlBuilderInterface {
-            public function build(string $checkoutId, string $salesChannelId): string
-            {
-                return 'https://example.com/continue';
-            }
-        };
-
-        $orderWebhookPublisher = $this->createMock(OrderWebhookPublisherInterface::class);
-        $orderWebhookPublisher->expects(static::never())->method('publish');
-
-        $salesChannelContext = $this->createMock(SalesChannelContext::class);
-        $salesChannelContext->method('getSalesChannelId')->willReturn(self::SALES_CHANNEL_ID);
-
-        $store = new InMemoryStore();
-        $lockFactory = new LockFactory($store);
-
-        $completer = new CheckoutCompleter(
-            $orderGateway,
-            $mapper,
-            $provisioner,
-            $configService,
-            $sessionManager,
-            $completionStore,
-            $lockFactory,
-            $continueUrlBuilder,
-            $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $orderWebhookPublisher,
-            new OrderPermalinkBuilder(),
-            $this->completionPayment(),
-            $this->legalLinkBuilder(),
-        );
-
-        $checkout = $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $salesChannelContext, new RequestContext('shop.example'), CheckoutStatus::Incomplete);
-
-        static::assertSame($expectedCheckout, $checkout);
-        static::assertEquals($this->legalLinks(), $mapper->legalLinks);
-        static::assertSame(2, $saveCount, 'The session is saved before the payment and again with its result');
-        static::assertSame(1, $saveCountAtCompletionRow, 'The session must carry the rotated context token before the completion row exists');
-
-        // Lock released via finally — a new acquire must succeed
-        static::assertTrue($lockFactory->createLock(self::LOCK_KEY)->acquire(false), 'Lock must be released after successful completion');
-    }
-
-    #[Test]
-    public function testOrderPlacementExceptionReleasesLock(): void
-    {
-        $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
-        $completionStore->method('completedOrderId')->willReturn(null);
-        $completionStore->expects(static::never())->method('complete');
-
-        $customerContext = $this->createMock(SalesChannelContext::class);
-        $customerContext->method('getSalesChannelId')->willReturn(self::SALES_CHANNEL_ID);
-
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->method('placeOrder')->willThrowException(new \RuntimeException('Order placement failed.'));
-        $orderGateway->expects(static::never())->method('getOrder');
-
-        $provisioner = new class($customerContext) implements GuestCustomerContextProvisionerInterface {
-            public function __construct(private readonly SalesChannelContext $customerContext)
-            {
-            }
-
-            public function ensureGuestCustomer(SalesChannelContext $context, ?Buyer $buyer, ?array $guestAddress = null, ?array $guestShippingAddress = null): SalesChannelContext
-            {
-                return $this->customerContext;
-            }
-        };
-
-        $salesChannelContext = $this->createMock(SalesChannelContext::class);
-        $salesChannelContext->method('getSalesChannelId')->willReturn(self::SALES_CHANNEL_ID);
-
-        $store = new InMemoryStore();
-        $lockFactory = new LockFactory($store);
-
-        $completer = new CheckoutCompleter(
-            $orderGateway,
-            $this->uninitialized(ShopwareDataMapper::class),
-            $provisioner,
-            $this->nullConfigService(),
-            $this->nullSessionManager(),
-            $completionStore,
-            $lockFactory,
-            $this->uninitialized(CheckoutContinueUrlBuilder::class),
-            $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
-            new OrderPermalinkBuilder(),
-            $this->completionPayment(),
-            $this->legalLinkBuilder(),
-        );
+        $lock = $this->createMock(SharedLockInterface::class);
+        $lock->method('acquire')->willReturn(false);
+        $this->lockFactory = $this->createMock(LockFactory::class);
+        $this->lockFactory->method('createLock')->willReturn($lock);
+        $this->orderGateway->expects(static::never())->method('placeOrder');
 
         try {
-            $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $salesChannelContext, new RequestContext('shop.example'), CheckoutStatus::Incomplete);
-            static::fail('Expected RuntimeException was not thrown.');
-        } catch (\RuntimeException $e) {
-            static::assertSame('Order placement failed.', $e->getMessage());
+            $this->buildCompleter()->complete(self::CHECKOUT_ID, [], new Cart('cart'), $this->context('cart'), self::ucpRequestContext(), CheckoutStatus::ReadyForComplete);
+            self::fail('A completion that finds the checkout locked must be refused.');
+        } catch (UcpProtocolException $exception) {
+            self::assertSame(ProtocolErrorCode::InvalidRequest, $exception->errorCode);
+            self::assertStringStartsWith('Checkout completion is already processing', $exception->getMessage());
         }
-
-        // Lock released via finally — a new acquire must succeed
-        static::assertTrue($lockFactory->createLock(self::LOCK_KEY)->acquire(false), 'Lock must be released after order placement failure');
     }
 
     #[Test]
-    public function testCartIsRetokenizedToTheProvisionedCustomerContext(): void
+    public function testThePlacedOrderIsTiedToTheCheckoutBeforeItsPaymentRunsAndTheCheckoutIsCompleted(): void
     {
-        $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
-        $completionStore->method('completedOrderId')->willReturn(null);
+        $this->orderGateway->method('placeOrder')->willReturn($this->order());
+        $this->paymentGateway->expects(static::once())->method('pay')->willReturnCallback(function (): ?string {
+            $this->calls[] = 'payment';
 
-        $currency = new CurrencyEntity();
-        $currency->setIsoCode('EUR');
+            return null;
+        });
 
-        // Guest registration rotates the Shopware context token and migrates the persisted cart to it.
-        $customerContext = $this->createMock(SalesChannelContext::class);
-        $customerContext->method('getSalesChannelId')->willReturn(self::SALES_CHANNEL_ID);
-        $customerContext->method('getCurrency')->willReturn($currency);
-        $customerContext->method('getToken')->willReturn(self::ROTATED_CONTEXT_TOKEN);
+        $checkout = $this->complete();
 
-        $order = new OrderEntity();
-        $order->setId(self::ORDER_ID);
-
-        $orderedCart = null;
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->expects(static::once())
-            ->method('placeOrder')
-            ->willReturnCallback(static function (Cart $cart) use (&$orderedCart, $order): OrderEntity {
-                $orderedCart = $cart;
-
-                return $order;
-            });
-
-        $provisioner = new class($customerContext) implements GuestCustomerContextProvisionerInterface {
-            public function __construct(private readonly SalesChannelContext $customerContext)
-            {
-            }
-
-            public function ensureGuestCustomer(SalesChannelContext $context, ?Buyer $buyer, ?array $guestAddress = null, ?array $guestShippingAddress = null): SalesChannelContext
-            {
-                return $this->customerContext;
-            }
-        };
-
-        $mapper = new class($this->uninitialized(Checkout::class)) implements ShopwareDataMapperInterface {
-            public function __construct(private readonly Checkout $checkout)
-            {
-            }
-
-            public function toCompletedCheckout(OrderEntity $order, string $checkoutId, string $currencyCode, ?string $continueUrl = null, ?string $orderPermalinkUrl = null, array $legalLinks = [], ?CompletionPaymentResult $payment = null, ?array $messages = null): Checkout
-            {
-                return $this->checkout;
-            }
-
-            public function toCheckout(Cart $cart, SalesChannelContext $context, CheckoutStatus $status, ?Buyer $buyer = null, ?string $continueUrl = null, ?OrderEntity $order = null, array $legalLinks = [], array $messages = []): Checkout
-            {
-                throw new \BadMethodCallException('Not called in this test.');
-            }
-
-            public function toOrderView(OrderEntity $order, ?string $permalinkUrl = null, ?string $checkoutId = null): OrderView
-            {
-                throw new \BadMethodCallException('Not called in this test.');
-            }
-        };
-
-        $continueUrlBuilder = new class implements CheckoutContinueUrlBuilderInterface {
-            public function build(string $checkoutId, string $salesChannelId): string
-            {
-                return 'https://example.com/continue';
-            }
-        };
-
-        $salesChannelContext = $this->createMock(SalesChannelContext::class);
-        $salesChannelContext->method('getSalesChannelId')->willReturn(self::SALES_CHANNEL_ID);
-        $salesChannelContext->method('getToken')->willReturn(self::CHECKOUT_ID);
-
-        $completer = new CheckoutCompleter(
-            $orderGateway,
-            $mapper,
-            $provisioner,
-            $this->nullConfigService(),
-            $this->nullSessionManager(),
-            $completionStore,
-            new LockFactory(new InMemoryStore()),
-            $continueUrlBuilder,
-            $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
-            new OrderPermalinkBuilder(),
-            $this->completionPayment(),
-            $this->legalLinkBuilder(),
-        );
-
-        $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $salesChannelContext, new RequestContext('shop.example'), CheckoutStatus::Incomplete);
-
-        static::assertInstanceOf(Cart::class, $orderedCart);
-        static::assertSame(
-            self::ROTATED_CONTEXT_TOKEN,
-            $orderedCart->getToken(),
-            'The ordered cart must carry the post-registration context token, otherwise the order route cannot find its storage entry',
-        );
+        self::assertSame(['completion-row', 'payment'], $this->calls);
+        self::assertSame(CheckoutStatus::Completed, $checkout->status);
+        self::assertSame(self::CHECKOUT_ID, $checkout->id);
+        self::assertSame(['id' => self::ORDER_ID, 'permalink_url' => 'https://shop.test/account/order/deep-link-code'], $checkout->order);
+        self::assertSame('ada@example.com', $checkout->buyer?->email);
     }
 
     #[Test]
-    public function testThePaymentRunsAfterTheOrderIsTiedToTheCheckoutAndARedirectAnswersRequiresEscalation(): void
+    public function testTheSessionIsWrittenUnderTheRotatedTokenAndUnderTheCheckoutIdWithTheOrderAndItsPayment(): void
     {
-        $instrument = new PaymentInstrument('card', 'com.example.psp');
-        $customerContext = $this->customerContext();
-        $calls = [];
+        $this->orderGateway->method('placeOrder')->willReturn($this->order());
 
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::once())
-            ->method('pay')
-            ->with(self::ORDER_ID, $customerContext, $instrument, self::PERMALINK_URL, self::CONTINUE_URL)
-            ->willReturnCallback(static function () use (&$calls): string {
-                $calls[] = ['pay'];
+        $this->complete();
 
-                return self::PAYMENT_REDIRECT_URL;
-            });
-
-        $completer = $this->placingCompleter($this->orderGatewayPlacing($this->placedOrder()), $this->recordingSessionManager($calls), $this->recordingCompletionStore($calls), $paymentGateway, $customerContext);
-
-        $checkout = $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::Incomplete, $instrument);
-
-        static::assertInstanceOf(Checkout::class, $checkout);
-        static::assertSame(CheckoutStatus::RequiresEscalation, $checkout->status);
-        static::assertSame(self::PAYMENT_REDIRECT_URL, $checkout->continueUrl);
-        static::assertNull($checkout->order);
-        static::assertSame([
-            ['session', CheckoutStatus::CompleteInProgress->value, []],
-            ['completion row', self::ORDER_ID],
-            ['pay'],
-            ['session', CheckoutStatus::RequiresEscalation->value, [CompletionPaymentResult::SESSION_REDIRECT_URL_KEY => self::PAYMENT_REDIRECT_URL]],
-        ], $calls);
+        $placedSessions = array_values(array_filter($this->saves, static fn (array $save): bool => 'completed' === ($save[1]['swagAgenticCommerce']['ucpCheckout']['status'] ?? null)));
+        self::assertSame([self::CUSTOMER_TOKEN, self::CHECKOUT_ID], array_column($placedSessions, 0));
+        $session = $placedSessions[0][1]['swagAgenticCommerce']['ucpCheckout'];
+        self::assertSame(self::ORDER_ID, $session['orderId']);
+        self::assertSame('deep-link-code', $session['orderDeepLinkCode']);
+        self::assertSame(self::CUSTOMER_TOKEN, $session['shopwareContextToken']);
     }
 
     #[Test]
-    public function testAFailedPaymentAnswersIncompleteAndKeepsTheCompletion(): void
+    public function testTheCartIsRetokenizedToTheContextOfTheRegisteredGuest(): void
     {
-        $calls = [];
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->method('pay')->willThrowException(new \RuntimeException('Card declined.'));
+        $cart = new Cart('stale-token');
+        $this->orderGateway->expects(static::once())->method('placeOrder')->willReturnCallback(
+            function (Cart $orderedCart) use ($cart): OrderEntity {
+                self::assertSame($cart, $orderedCart);
+                self::assertSame(self::CUSTOMER_TOKEN, $orderedCart->getToken());
 
-        $completer = $this->placingCompleter($this->orderGatewayPlacing($this->placedOrder()), $this->recordingSessionManager($calls), $this->recordingCompletionStore($calls), $paymentGateway, $this->customerContext());
-
-        $checkout = $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::Incomplete, new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertInstanceOf(Checkout::class, $checkout);
-        static::assertSame(CheckoutStatus::Incomplete, $checkout->status);
-        static::assertSame([['payment_failed', 'recoverable']], $this->messageCodes($checkout));
-        static::assertNull($checkout->order);
-        static::assertSame([
-            ['session', CheckoutStatus::CompleteInProgress->value, []],
-            ['completion row', self::ORDER_ID],
-            ['session', CheckoutStatus::Incomplete->value, []],
-        ], $calls);
-    }
-
-    #[Test]
-    public function testAnOrderShopwareStoredDespiteAFailedPaymentIsKeptAndCannotBePaidAgain(): void
-    {
-        $calls = [];
-        $customerContext = $this->customerContext();
-
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->method('placeOrder')->willThrowException(CartException::invalidPaymentButOrderStored(self::ORDER_ID));
-        $orderGateway->expects(static::once())
-            ->method('getOrderForSalesChannelContext')
-            ->with(self::ORDER_ID, $customerContext)
-            ->willReturn($this->placedOrder());
-
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::never())->method('pay');
-
-        $completer = $this->placingCompleter($orderGateway, $this->recordingSessionManager($calls), $this->recordingCompletionStore($calls), $paymentGateway, $customerContext);
-
-        $checkout = $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::Incomplete, new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertInstanceOf(Checkout::class, $checkout);
-        static::assertSame(CheckoutStatus::Incomplete, $checkout->status);
-        static::assertSame([['payment_failed', 'unrecoverable']], $this->messageCodes($checkout));
-        static::assertSame([
-            ['session', CheckoutStatus::Incomplete->value, [CompletionPaymentResult::SESSION_RETRYABLE_KEY => false]],
-            ['completion row', self::ORDER_ID],
-        ], $calls);
-    }
-
-    #[Test]
-    public function testAnyOtherCartExceptionFromTheOrderPlacementPropagates(): void
-    {
-        $calls = [];
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->method('placeOrder')->willThrowException(CartException::invalidPaymentOrderNotStored(self::ORDER_ID));
-        $orderGateway->expects(static::never())->method('getOrderForSalesChannelContext');
-
-        $completer = $this->placingCompleter($orderGateway, $this->recordingSessionManager($calls), $this->recordingCompletionStore($calls), $this->createMock(OrderPaymentGatewayInterface::class), $this->customerContext());
-
-        try {
-            $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::Incomplete, new PaymentInstrument('card', 'com.example.psp'));
-            static::fail('The cart exception must propagate.');
-        } catch (CartException $exception) {
-            static::assertSame(CartException::CART_PAYMENT_INVALID_ORDER_CODE, $exception->getErrorCode());
-        }
-
-        static::assertSame([['session', CheckoutStatus::Incomplete->value, null]], $calls);
-    }
-
-    #[Test]
-    public function testAFailedOrderPlacementSavesTheSessionWithTheRotatedContextTokenAndRethrows(): void
-    {
-        $savedContextTokens = [];
-        $orderPlacementFailure = new \RuntimeException('The product is out of stock.');
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->method('placeOrder')->willThrowException($orderPlacementFailure);
-        $completionStore = $this->openCompletionStore();
-        $completionStore->expects(static::never())->method('complete');
-        $sessionManager = $this->createMock(CheckoutSessionManagerInterface::class);
-        $sessionManager->method('saveForCheckoutId')->willReturnCallback(
-            static function (string $checkoutId, SalesChannelContext $context, string $status) use (&$savedContextTokens): void {
-                $savedContextTokens[] = [$checkoutId, $context->getToken(), $status];
+                return $this->order();
             },
         );
 
-        $completer = $this->placingCompleter($orderGateway, $sessionManager, $completionStore, $this->createMock(OrderPaymentGatewayInterface::class), $this->customerContext());
-
-        try {
-            $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::ReadyForComplete);
-            static::fail('The order placement failure must propagate.');
-        } catch (\RuntimeException $exception) {
-            static::assertSame($orderPlacementFailure, $exception);
-        }
-
-        static::assertSame([[self::CHECKOUT_ID, self::ROTATED_CONTEXT_TOKEN, CheckoutStatus::ReadyForComplete->value]], $savedContextTokens);
-    }
-
-    #[Test]
-    public function testAnApplierThatThrowsAnythingElseSavesTheSessionWithTheRotatedContextTokenAndRethrows(): void
-    {
-        $calls = [];
-        $applierFailure = new \RuntimeException('The payment extension is broken.');
-        $failingApplier = $this->createMock(AbstractCompletionPaymentApplier::class);
-        $failingApplier->method('apply')->willThrowException($applierFailure);
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->expects(static::never())->method('placeOrder');
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-
-        $completer = $this->placingCompleter($orderGateway, $this->recordingSessionManager($calls), $this->recordingCompletionStore($calls), $paymentGateway, $this->customerContext(), null, $this->completionPayment($paymentGateway, $failingApplier));
-
-        try {
-            $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::ReadyForComplete, new PaymentInstrument('card', 'com.example.psp'));
-            static::fail('The failure of the applier must propagate.');
-        } catch (\RuntimeException $exception) {
-            static::assertSame($applierFailure, $exception);
-        }
-
-        static::assertSame([['session', CheckoutStatus::ReadyForComplete->value, null]], $calls);
-    }
-
-    #[Test]
-    public function testAWebhookUrlTheGuardRefusesSavesTheSessionWithTheRotatedContextTokenAndRethrows(): void
-    {
-        $calls = [];
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->expects(static::never())->method('placeOrder');
-        $configService = $this->configService(new UcpConfig(webhookUrlOverride: 'http://hooks.example/orders'));
-        $webhookUrlGuard = new CheckoutWebhookUrlGuard($this->uninitialized(SalesChannelViewProvider::class));
-
-        $completer = $this->placingCompleter($orderGateway, $this->recordingSessionManager($calls), $this->recordingCompletionStore($calls), $this->createMock(OrderPaymentGatewayInterface::class), $this->customerContext(), null, null, self::CONTINUE_URL, $configService, $webhookUrlGuard);
-
-        try {
-            $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::ReadyForComplete);
-            static::fail('The refusal of the webhook URL must propagate.');
-        } catch (ValidationException $exception) {
-            static::assertSame('Webhook override URLs must use https and include a host.', $exception->getMessage());
-        }
-
-        static::assertSame([['session', CheckoutStatus::ReadyForComplete->value, null]], $calls);
-    }
-
-    #[Test]
-    public function testRetryPaymentPaysAFailedOrderAgainAndSavesTheNewStatus(): void
-    {
-        $instrument = new PaymentInstrument('card', 'com.example.psp');
-        $context = $this->customerContext();
-        $calls = [];
-
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::once())->method('changePaymentMethod')->with(self::ORDER_ID, $context);
-        $paymentGateway->expects(static::once())->method('pay')->with(self::ORDER_ID, $context, $instrument, self::PERMALINK_URL, self::CONTINUE_URL)->willReturn(null);
-
-        $completionStore = $this->recordingCompletionStore($calls);
-        $completionStore->expects(static::never())->method('complete');
-
-        $lockFactory = new LockFactory(new InMemoryStore());
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $context),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Incomplete->value]),
-            $completionStore,
-            $paymentGateway,
-            $context,
-            $lockFactory,
-        );
-
-        $checkout = $completer->retryPayment(self::CHECKOUT_ID, self::ORDER_ID, $context, new RequestContext('shop.example'), $instrument);
-
-        static::assertSame(CheckoutStatus::Completed, $checkout->status);
-        static::assertSame(self::ORDER_ID, $checkout->order?->id);
-        static::assertSame([['session', CheckoutStatus::Completed->value, []]], $calls);
-        static::assertTrue($lockFactory->createLock(self::LOCK_KEY)->acquire(false), 'Lock must be released after the retry');
-    }
-
-    #[Test]
-    public function testRetryPaymentDoesNotPayAgainWhenAnotherRequestPaidTheOrderInTheMeantime(): void
-    {
-        $context = $this->customerContext();
-        $calls = [];
-
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::never())->method('changePaymentMethod');
-        $paymentGateway->expects(static::never())->method('pay');
-
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_PAID), $context),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Completed->value]),
-            $this->recordingCompletionStore($calls),
-            $paymentGateway,
-            $context,
-        );
-
-        $checkout = $completer->retryPayment(self::CHECKOUT_ID, self::ORDER_ID, $context, new RequestContext('shop.example'), new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertSame(CheckoutStatus::Completed, $checkout->status);
-        static::assertSame(self::ORDER_ID, $checkout->order?->id);
-        static::assertSame([], $calls, 'Nothing is saved when the payment is not retried');
-    }
-
-    #[Test]
-    public function testRetryPaymentReplaysAFailureThatCannotBePaidAgain(): void
-    {
-        $context = $this->customerContext();
-        $calls = [];
-
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::never())->method('changePaymentMethod');
-        $paymentGateway->expects(static::never())->method('pay');
-
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $context),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Incomplete->value, CompletionPaymentResult::SESSION_RETRYABLE_KEY => false]),
-            $this->recordingCompletionStore($calls),
-            $paymentGateway,
-            $context,
-        );
-
-        $checkout = $completer->retryPayment(self::CHECKOUT_ID, self::ORDER_ID, $context, new RequestContext('shop.example'), new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertSame(CheckoutStatus::Incomplete, $checkout->status);
-        static::assertSame([['payment_failed', 'unrecoverable']], $this->messageCodes($checkout));
-        static::assertSame([], $calls);
-    }
-
-    #[Test]
-    public function testMarkingAFailedOrderReadyToPayAgainSavesReadyForCompleteWithoutPaying(): void
-    {
-        $customerContext = $this->customerContext();
-        $calls = [];
-
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::never())->method('changePaymentMethod');
-        $paymentGateway->expects(static::never())->method('pay');
-
-        $lockFactory = new LockFactory(new InMemoryStore());
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Incomplete->value]),
-            $this->recordingCompletionStore($calls),
-            $paymentGateway,
-            $customerContext,
-            $lockFactory,
-        );
-
-        $checkout = $completer->markReadyToPayAgain(self::CHECKOUT_ID, self::ORDER_ID, $customerContext, new RequestContext('shop.example'));
-
-        static::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
-        static::assertSame([], $checkout->messages);
-        static::assertNull($checkout->order);
-        static::assertSame([['session', CheckoutStatus::ReadyForComplete->value, []]], $calls);
-        static::assertTrue($lockFactory->createLock(self::LOCK_KEY)->acquire(false), 'Lock must be released after the update');
-    }
-
-    #[Test]
-    public function testMarkingAnOrderThatAnotherRequestPaidSavesNothingAndReplaysItAsCompleted(): void
-    {
-        $customerContext = $this->customerContext();
-        $calls = [];
-
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_PAID), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Completed->value]),
-            $this->recordingCompletionStore($calls),
-            $this->createMock(OrderPaymentGatewayInterface::class),
-            $customerContext,
-        );
-
-        $checkout = $completer->markReadyToPayAgain(self::CHECKOUT_ID, self::ORDER_ID, $customerContext, new RequestContext('shop.example'));
-
-        static::assertSame(CheckoutStatus::Completed, $checkout->status);
-        static::assertSame([], $calls);
-    }
-
-    #[Test]
-    public function testMarkingAnOrderThatCannotBePaidAgainSavesNothingAndReplaysTheFailure(): void
-    {
-        $customerContext = $this->customerContext();
-        $calls = [];
-
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Incomplete->value, CompletionPaymentResult::SESSION_RETRYABLE_KEY => false]),
-            $this->recordingCompletionStore($calls),
-            $this->createMock(OrderPaymentGatewayInterface::class),
-            $customerContext,
-        );
-
-        $checkout = $completer->markReadyToPayAgain(self::CHECKOUT_ID, self::ORDER_ID, $customerContext, new RequestContext('shop.example'));
-
-        static::assertSame(CheckoutStatus::Incomplete, $checkout->status);
-        static::assertSame([['payment_failed', 'unrecoverable']], $this->messageCodes($checkout));
-        static::assertSame([], $calls);
-    }
-
-    #[Test]
-    public function testMarkingAnOrderWhileACompletionIsRunningIsRefused(): void
-    {
-        $customerContext = $this->customerContext();
-        $calls = [];
-        $lockFactory = new LockFactory(new InMemoryStore());
-        $runningCompletion = $lockFactory->createLock(self::LOCK_KEY);
-        $runningCompletion->acquire();
-
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Incomplete->value]),
-            $this->recordingCompletionStore($calls),
-            $this->createMock(OrderPaymentGatewayInterface::class),
-            $customerContext,
-            $lockFactory,
-        );
-
-        $this->expectException(ValidationException::class);
-
-        $completer->markReadyToPayAgain(self::CHECKOUT_ID, self::ORDER_ID, $customerContext, new RequestContext('shop.example'));
-    }
-
-    #[Test]
-    public function testRetryPaymentOfAnOrderMarkedReadyPaysItAgain(): void
-    {
-        $instrument = new PaymentInstrument('card', 'com.example.psp');
-        $customerContext = $this->customerContext();
-        $calls = [];
-
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::once())->method('changePaymentMethod')->with(self::ORDER_ID, $customerContext);
-        $paymentGateway->expects(static::once())->method('pay')->willReturn(null);
-
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::ReadyForComplete->value]),
-            $this->recordingCompletionStore($calls),
-            $paymentGateway,
-            $customerContext,
-        );
-
-        $checkout = $completer->retryPayment(self::CHECKOUT_ID, self::ORDER_ID, $customerContext, new RequestContext('shop.example'), $instrument);
-
-        static::assertSame(CheckoutStatus::Completed, $checkout->status);
-        static::assertSame([['session', CheckoutStatus::Completed->value, []]], $calls);
-    }
-
-    #[Test]
-    public function testAnApplierRefusalKeepsTheStatusWithOneRecoverablePaymentFailedAndPlacesNoOrder(): void
-    {
-        $calls = [];
-        $refusingApplier = $this->createMock(AbstractCompletionPaymentApplier::class);
-        $refusingApplier->method('apply')->willThrowException(CompletionPaymentException::paymentMethodUnavailable('com.example.psp'));
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->expects(static::never())->method('placeOrder');
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::never())->method('pay');
-        $customerContext = $this->customerContext();
-        $this->withLegalLinkDomain($customerContext);
-
-        $completer = $this->placingCompleter($orderGateway, $this->recordingSessionManager($calls), $this->recordingCompletionStore($calls), $paymentGateway, $customerContext, null, $this->completionPayment($paymentGateway, $refusingApplier));
-
-        $checkout = $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::ReadyForComplete, new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertInstanceOf(Checkout::class, $checkout);
-        static::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
-        static::assertSame(self::CHECKOUT_ID, $checkout->id);
-        static::assertNull($checkout->order);
-        static::assertSame([[
-            'type' => 'error',
-            'content' => 'The payment handler "com.example.psp" has no payment method that is available to this checkout.',
-            'severity' => 'recoverable',
-            'code' => 'payment_failed',
-            'path' => '$.payment.instruments[0]',
-        ]], array_map(static fn (Message $message): array => $message->toArray(), $checkout->messages));
-        static::assertSame([['session', CheckoutStatus::ReadyForComplete->value, null]], $calls, 'The session follows the rotated context token, and no completion row is written');
-    }
-
-    #[Test]
-    public function testTheValidationExceptionOfAReplacementApplierIsRefusedLikeTheInternalOne(): void
-    {
-        $calls = [];
-        $refusingApplier = $this->createMock(AbstractCompletionPaymentApplier::class);
-        $refusingApplier->method('apply')->willThrowException(new ValidationException('The instrument is not accepted for this buyer.'));
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->expects(static::never())->method('placeOrder');
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $customerContext = $this->customerContext();
-        $this->withLegalLinkDomain($customerContext);
-
-        $completer = $this->placingCompleter($orderGateway, $this->recordingSessionManager($calls), $this->recordingCompletionStore($calls), $paymentGateway, $customerContext, null, $this->completionPayment($paymentGateway, $refusingApplier));
-
-        $checkout = $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::ReadyForComplete, new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertInstanceOf(Checkout::class, $checkout);
-        static::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
-        static::assertSame([['payment_failed', 'recoverable']], $this->messageCodes($checkout));
-        static::assertSame('The instrument is not accepted for this buyer.', $checkout->messages[0]->content);
-        static::assertSame([['session', CheckoutStatus::ReadyForComplete->value, null]], $calls, 'The session follows the rotated context token');
-    }
-
-    #[Test]
-    public function testAPaymentMethodThatChangesTheTotalIsRefusedWithoutPlacingAnOrder(): void
-    {
-        $calls = [];
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->expects(static::never())->method('placeOrder');
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::never())->method('pay');
-        $customerContext = $this->customerContext();
-        $this->withLegalLinkDomain($customerContext);
-        $applier = $this->createMock(AbstractCompletionPaymentApplier::class);
-        $applier->method('apply')->willReturnArgument(1);
-
-        $completer = $this->placingCompleter($orderGateway, $this->recordingSessionManager($calls), $this->recordingCompletionStore($calls), $paymentGateway, $customerContext, null, $this->completionPayment($paymentGateway, $applier, $this->cartLoadRouteWithTotals(10.0, 11.5)));
-
-        $checkout = $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::ReadyForComplete, new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertInstanceOf(Checkout::class, $checkout);
-        static::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
-        static::assertSame([['payment_failed', 'recoverable']], $this->messageCodes($checkout));
-        static::assertStringContainsString('Update the checkout with this instrument first', $checkout->messages[0]->content);
-        static::assertSame('$.payment.instruments[0]', $checkout->messages[0]->path);
-        static::assertSame([['session', CheckoutStatus::ReadyForComplete->value, null]], $calls);
-    }
-
-    #[Test]
-    public function testAPaymentMethodThatKeepsTheTotalLetsTheCompletionGoOn(): void
-    {
-        $calls = [];
-        $customerContext = $this->customerContext();
-        $applier = $this->createMock(AbstractCompletionPaymentApplier::class);
-        $applier->method('apply')->willReturnArgument(1);
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->method('pay')->willReturn(null);
-
-        $completer = $this->placingCompleter($this->orderGatewayPlacing($this->placedOrder()), $this->recordingSessionManager($calls), $this->recordingCompletionStore($calls), $paymentGateway, $customerContext, null, $this->completionPayment($paymentGateway, $applier, $this->cartLoadRouteWithTotals(10.0, 10.0)));
-
-        $checkout = $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::Incomplete, new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertSame(CheckoutStatus::Completed, $checkout?->status);
-    }
-
-    #[Test]
-    public function testTheErrorUrlFallsBackToTheOrderPermalinkWithoutAContinueUrl(): void
-    {
-        $instrument = new PaymentInstrument('card', 'com.example.psp');
-        $customerContext = $this->customerContext();
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::once())
-            ->method('pay')
-            ->with(self::ORDER_ID, $customerContext, $instrument, self::PERMALINK_URL, self::PERMALINK_URL)
-            ->willReturn(null);
-
-        $completer = $this->placingCompleter($this->orderGatewayPlacing($this->placedOrder()), $this->nullSessionManager(), $this->openCompletionStore(), $paymentGateway, $customerContext, null, null, null);
-
-        $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::Incomplete, $instrument);
-    }
-
-    #[Test]
-    public function testRetryPaymentWhoseInstrumentTheApplierRefusesKeepsThePaymentStateAndAddsTheRefusal(): void
-    {
-        $customerContext = $this->customerContext();
-        $calls = [];
-        $refusingApplier = $this->createMock(AbstractCompletionPaymentApplier::class);
-        $refusingApplier->method('apply')->willThrowException(CompletionPaymentException::handlerNotRegistered('com.example.psp'));
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::never())->method('changePaymentMethod');
-        $paymentGateway->expects(static::never())->method('pay');
-
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Incomplete->value]),
-            $this->recordingCompletionStore($calls),
-            $paymentGateway,
-            $customerContext,
-            null,
-            $this->completionPayment($paymentGateway, $refusingApplier),
-        );
-
-        $checkout = $completer->retryPayment(self::CHECKOUT_ID, self::ORDER_ID, $customerContext, new RequestContext('shop.example'), new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertSame(CheckoutStatus::Incomplete, $checkout->status);
-        static::assertSame([['payment_failed', 'recoverable']], $this->messageCodes($checkout));
-        static::assertSame('No payment handler "com.example.psp" is registered.', $checkout->messages[0]->content);
-        static::assertSame([], $calls);
-    }
-
-    #[Test]
-    public function testRetryPaymentWithAPaymentMethodThatCannotPayAPlacedOrderAddsTheRefusalWithoutAskingShopware(): void
-    {
-        $customerContext = $this->customerContext();
-        $calls = [];
-        $passThroughApplier = $this->createMock(AbstractCompletionPaymentApplier::class);
-        $passThroughApplier->method('apply')->willReturnArgument(1);
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::never())->method('changePaymentMethod');
-        $paymentGateway->expects(static::never())->method('pay');
-
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Incomplete->value]),
-            $this->recordingCompletionStore($calls),
-            $paymentGateway,
-            $customerContext,
-            null,
-            $this->completionPayment($paymentGateway, $passThroughApplier, null, self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK),
-        );
-
-        $checkout = $completer->retryPayment(self::CHECKOUT_ID, self::ORDER_ID, $customerContext, $this->runtimeRequestContext(), new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertSame(CheckoutStatus::Incomplete, $checkout->status);
-        static::assertSame([[
-            'type' => 'error',
-            'content' => 'This payment method cannot pay an order that is already placed.',
-            'severity' => 'recoverable',
-            'code' => 'payment_failed',
-            'path' => '$.payment.instruments',
-        ]], array_map(static fn (Message $message): array => $message->toArray(), $checkout->messages));
-        static::assertSame([], $calls);
-    }
-
-    #[Test]
-    public function testRetryPaymentWithAPaymentMethodThatCannotPayAPlacedOrderRefusesUnrecoverablyAndSavesItWhenNoAdvertisedHandlerCan(): void
-    {
-        $customerContext = $this->customerContext();
-        $calls = [];
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::never())->method('changePaymentMethod');
-        $paymentGateway->expects(static::never())->method('pay');
-
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Incomplete->value]),
-            $this->recordingCompletionStore($calls),
-            $paymentGateway,
-            $customerContext,
-            null,
-            $this->completionPayment($paymentGateway, null, null, self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK, canBePaidAgain: false),
-        );
-
-        $checkout = $completer->retryPayment(self::CHECKOUT_ID, self::ORDER_ID, $customerContext, $this->runtimeRequestContext(), new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertSame(CheckoutStatus::Incomplete, $checkout->status);
-        static::assertSame([['payment_failed', 'unrecoverable']], $this->messageCodes($checkout));
-        static::assertSame([['session', CheckoutStatus::Incomplete->value, [CompletionPaymentResult::SESSION_RETRYABLE_KEY => false]]], $calls);
-    }
-
-    #[Test]
-    public function testMarkingAnOrderThatCannotBePaidAgainSavesTheFailureAsUnrecoverable(): void
-    {
-        $customerContext = $this->customerContext();
-        $calls = [];
-        $lockFactory = new LockFactory(new InMemoryStore());
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Incomplete->value]),
-            $this->recordingCompletionStore($calls),
-            $this->createMock(OrderPaymentGatewayInterface::class),
-            $customerContext,
-            $lockFactory,
-        );
-        $refusal = PaymentFailedMessage::ofRefusal(CompletionPaymentException::orderCannotBePaidAgain());
-
-        $checkout = $completer->markCannotBePaidAgain(self::CHECKOUT_ID, self::ORDER_ID, $customerContext, new RequestContext('shop.example'), $refusal);
-
-        static::assertSame(CheckoutStatus::Incomplete, $checkout->status);
-        static::assertSame([['payment_failed', 'unrecoverable']], $this->messageCodes($checkout));
-        static::assertSame($refusal->content, $checkout->messages[0]->content);
-        static::assertSame([['session', CheckoutStatus::Incomplete->value, [CompletionPaymentResult::SESSION_RETRYABLE_KEY => false]]], $calls);
-        static::assertTrue($lockFactory->createLock(self::LOCK_KEY)->acquire(false), 'Lock must be released after the update');
-    }
-
-    #[Test]
-    public function testMarkingAnOrderThatAnotherRequestPaidAsUnrecoverableSavesNothingAndReplaysItAsCompleted(): void
-    {
-        $customerContext = $this->customerContext();
-        $calls = [];
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_PAID), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Completed->value]),
-            $this->recordingCompletionStore($calls),
-            $this->createMock(OrderPaymentGatewayInterface::class),
-            $customerContext,
-        );
-
-        $checkout = $completer->markCannotBePaidAgain(
-            self::CHECKOUT_ID,
-            self::ORDER_ID,
-            $customerContext,
-            new RequestContext('shop.example'),
-            PaymentFailedMessage::ofRefusal(CompletionPaymentException::orderCannotBePaidAgain()),
-        );
-
-        static::assertSame(CheckoutStatus::Completed, $checkout->status);
-        static::assertSame([], $calls);
-    }
-
-    #[Test]
-    public function testMarkingAnOrderAsUnrecoverableWhileACompletionIsRunningIsRefused(): void
-    {
-        $customerContext = $this->customerContext();
-        $calls = [];
-        $lockFactory = new LockFactory(new InMemoryStore());
-        $runningCompletion = $lockFactory->createLock(self::LOCK_KEY);
-        $runningCompletion->acquire();
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Incomplete->value]),
-            $this->recordingCompletionStore($calls),
-            $this->createMock(OrderPaymentGatewayInterface::class),
-            $customerContext,
-            $lockFactory,
-        );
-
-        $this->expectException(ValidationException::class);
-
-        $completer->markCannotBePaidAgain(
-            self::CHECKOUT_ID,
-            self::ORDER_ID,
-            $customerContext,
-            new RequestContext('shop.example'),
-            PaymentFailedMessage::ofRefusal(CompletionPaymentException::orderCannotBePaidAgain()),
-        );
-    }
-
-    #[Test]
-    public function testAFailedPaymentIsSavedAsUnrecoverableWhereNoAdvertisedHandlerCanPayTheOrderAgain(): void
-    {
-        $calls = [];
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->method('pay')->willThrowException(new \RuntimeException('Card declined.'));
-
-        $completer = $this->placingCompleter(
-            $this->orderGatewayPlacing($this->placedOrder()),
-            $this->recordingSessionManager($calls),
-            $this->recordingCompletionStore($calls),
-            $paymentGateway,
-            $this->customerContext(),
-            null,
-            $this->completionPayment($paymentGateway, null, null, self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK, canBePaidAgain: false),
-        );
-
-        $checkout = $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), $this->runtimeRequestContext(), CheckoutStatus::Incomplete, new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertInstanceOf(Checkout::class, $checkout);
-        static::assertSame(CheckoutStatus::Incomplete, $checkout->status);
-        static::assertSame([['payment_failed', 'unrecoverable']], $this->messageCodes($checkout));
-        static::assertSame([
-            ['session', CheckoutStatus::CompleteInProgress->value, []],
-            ['completion row', self::ORDER_ID],
-            ['session', CheckoutStatus::Incomplete->value, [CompletionPaymentResult::SESSION_RETRYABLE_KEY => false]],
-        ], $calls);
-    }
-
-    #[Test]
-    public function testRetryPaymentWhoseInstrumentAReplacementApplierRefusesWithAValidationExceptionAddsTheRefusal(): void
-    {
-        $customerContext = $this->customerContext();
-        $calls = [];
-        $refusingApplier = $this->createMock(AbstractCompletionPaymentApplier::class);
-        $refusingApplier->method('apply')->willThrowException(new ValidationException('The instrument is not accepted for this buyer.'));
-        $paymentGateway = $this->createMock(OrderPaymentGatewayInterface::class);
-        $paymentGateway->expects(static::never())->method('changePaymentMethod');
-        $paymentGateway->expects(static::never())->method('pay');
-
-        $completer = $this->placingCompleter(
-            $this->orderGatewayReading($this->placedOrder(OrderTransactionStates::STATE_FAILED), $customerContext),
-            $this->recordingSessionManager($calls, ['status' => CheckoutStatus::Incomplete->value]),
-            $this->recordingCompletionStore($calls),
-            $paymentGateway,
-            $customerContext,
-            null,
-            $this->completionPayment($paymentGateway, $refusingApplier),
-        );
-
-        $checkout = $completer->retryPayment(self::CHECKOUT_ID, self::ORDER_ID, $customerContext, new RequestContext('shop.example'), new PaymentInstrument('card', 'com.example.psp'));
-
-        static::assertSame([['payment_failed', 'recoverable']], $this->messageCodes($checkout));
-        static::assertSame('The instrument is not accepted for this buyer.', $checkout->messages[0]->content);
-        static::assertSame([], $calls);
+        $this->completer->complete(self::CHECKOUT_ID, $this->session(), $cart, $this->context('stale-token'), self::ucpRequestContext(), CheckoutStatus::ReadyForComplete, $this->instrument());
     }
 
     #[Test]
     public function testThePresentedInstrumentReachesTheOrderPlacement(): void
     {
-        $instrument = new PaymentInstrument('card', 'com.example.psp', ['token' => 'tok_1']);
-        $customerContext = $this->customerContext();
+        $instrument = $this->instrument();
+        $this->orderGateway->expects(static::once())->method('placeOrder')->with(static::anything(), static::anything(), $instrument)->willReturn($this->order());
 
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->expects(static::once())
-            ->method('placeOrder')
-            ->with(static::isInstanceOf(Cart::class), $customerContext, $instrument)
-            ->willReturn($this->placedOrder());
-
-        $completer = $this->placingCompleter($orderGateway, $this->nullSessionManager(), $this->openCompletionStore(), $this->createMock(OrderPaymentGatewayInterface::class), $customerContext);
-
-        $completer->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::Incomplete, $instrument);
+        $this->completer->complete(self::CHECKOUT_ID, $this->session(), new Cart('cart'), $this->context('cart'), self::ucpRequestContext(), CheckoutStatus::ReadyForComplete, $instrument);
     }
 
-    private function placingCompleter(
-        OrderGatewayInterface $orderGateway,
-        CheckoutSessionManagerInterface $sessionManager,
-        CheckoutCompletionStoreInterface $completionStore,
-        OrderPaymentGatewayInterface $paymentGateway,
-        SalesChannelContext $customerContext,
-        ?LockFactory $lockFactory = null,
-        ?CompletionPaymentProcessor $completionPayment = null,
-        ?string $continueUrl = self::CONTINUE_URL,
-        ?UcpConfigService $configService = null,
-        ?CheckoutWebhookUrlGuard $webhookUrlGuard = null,
-    ): CheckoutCompleter {
-        $provisioner = $this->createMock(GuestCustomerContextProvisionerInterface::class);
-        $provisioner->method('ensureGuestCustomer')->willReturn($customerContext);
-
-        $continueUrlBuilder = $this->createMock(CheckoutContinueUrlBuilderInterface::class);
-        $continueUrlBuilder->method('build')->willReturn($continueUrl);
-
-        return new CheckoutCompleter(
-            $orderGateway,
-            new ShopwareDataMapper(),
-            $provisioner,
-            $configService ?? $this->nullConfigService(),
-            $sessionManager,
-            $completionStore,
-            $lockFactory ?? new LockFactory(new InMemoryStore()),
-            $continueUrlBuilder,
-            $webhookUrlGuard ?? $this->uninitialized(CheckoutWebhookUrlGuard::class),
-            $this->createMock(OrderWebhookPublisherInterface::class),
-            new OrderPermalinkBuilder(),
-            $completionPayment ?? $this->completionPayment($paymentGateway),
-            $this->legalLinkBuilder(),
-        );
-    }
-
-    private function completionPayment(?OrderPaymentGatewayInterface $paymentGateway = null, ?AbstractCompletionPaymentApplier $applier = null, ?AbstractCartLoadRoute $cartLoadRoute = null, string $shopwareVersion = self::SHOPWARE_VERSION_WITHOUT_PAYMENT_CHANGE_CHECK, bool $canBePaidAgain = true): CompletionPaymentProcessor
+    #[Test]
+    public function testAPaymentThatRedirectsTheBuyerAnswersRequiresEscalationAtTheRedirectAndConfirmsNoOrder(): void
     {
-        if (null === $applier) {
-            $applier = $this->createMock(AbstractCompletionPaymentApplier::class);
-            $applier->method('apply')->willReturnArgument(1);
+        $this->orderGateway->method('placeOrder')->willReturn($this->order());
+        $this->paymentGateway->method('pay')->willReturn(self::REDIRECT_URL);
+
+        $checkout = $this->complete();
+
+        self::assertSame(CheckoutStatus::RequiresEscalation, $checkout->status);
+        self::assertSame(self::REDIRECT_URL, $checkout->continueUrl);
+        self::assertNull($checkout->order);
+        self::assertSame(['payment_requires_buyer_input'], $this->messageCodes($checkout));
+    }
+
+    #[Test]
+    public function testAFailedPaymentAnswersIncompleteAndKeepsTheOrderAndItsCompletion(): void
+    {
+        $this->orderGateway->method('placeOrder')->willReturn($this->order());
+        $this->paymentGateway->method('pay')->willThrowException(new \RuntimeException('Card declined.'));
+
+        $checkout = $this->complete();
+
+        self::assertSame(CheckoutStatus::Incomplete, $checkout->status);
+        self::assertNull($checkout->order);
+        self::assertSame(['payment_failed'], $this->messageCodes($checkout));
+        self::assertSame(MessageSeverity::Recoverable, $checkout->messages[0]->severity);
+        self::assertContains('completion-row', $this->calls);
+    }
+
+    #[Test]
+    public function testAnOrderShopwareStoredDespiteAFailedPaymentIsKeptAndCannotBePaidAgain(): void
+    {
+        $this->orderGateway->method('placeOrder')->willThrowException(CartException::invalidPaymentButOrderStored(self::ORDER_ID));
+        $this->orderGateway->method('getOrderForSalesChannelContext')->with(self::ORDER_ID)->willReturn($this->order());
+        $this->paymentGateway->expects(static::never())->method('pay');
+
+        $checkout = $this->complete();
+
+        self::assertSame(CheckoutStatus::Incomplete, $checkout->status);
+        self::assertSame(MessageSeverity::Unrecoverable, $checkout->messages[0]->severity);
+        self::assertContains('completion-row', $this->calls);
+    }
+
+    #[Test]
+    public function testAnyOtherFailureOfTheOrderPlacementPropagatesAfterSavingTheSessionWithTheRotatedToken(): void
+    {
+        $this->orderGateway->method('placeOrder')->willThrowException(new \RuntimeException('The order route is broken.'));
+        $this->lock->expects(static::once())->method('release');
+
+        try {
+            $this->complete();
+            self::fail('The failure must reach the caller.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('The order route is broken.', $exception->getMessage());
         }
 
-        return new CompletionPaymentProcessor(
-            $applier,
-            $paymentGateway ?? $this->createMock(OrderPaymentGatewayInterface::class),
-            $cartLoadRoute ?? new RecordingCartLoadRoute(new Cart(self::CHECKOUT_ID)),
-            $this->createMock(AbstractContextSwitchRoute::class),
-            $this->placedOrderGateOnShopware($shopwareVersion, $canBePaidAgain),
-        );
+        self::assertSame([self::CUSTOMER_TOKEN, self::CHECKOUT_ID], array_column($this->saves, 0));
+        self::assertSame('open', $this->saves[0][1]['swagAgenticCommerce']['ucpCheckout']['status']);
+        self::assertNotContains('completion-row', $this->calls);
     }
 
-    private function cartLoadRouteWithTotals(float ...$totals): AbstractCartLoadRoute
+    #[Test]
+    public function testAnInstrumentTheApplierRefusesKeepsTheStatusWithOneRecoverablePaymentFailedAndPlacesNoOrder(): void
     {
-        $responses = array_map(static function (float $total): CartResponse {
-            $cart = new Cart(self::CHECKOUT_ID);
-            $cart->setPrice(new CartPrice($total, $total, $total, new CalculatedTaxCollection(), new TaxRuleCollection(), CartPrice::TAX_STATE_GROSS));
+        $this->applier = $this->createMock(AbstractCompletionPaymentApplier::class);
+        $this->applier->method('apply')->willThrowException(CompletionPaymentException::paymentMethodUnavailable('com.shopware.invoice'));
+        $this->completer = $this->buildCompleter();
+        $this->orderGateway->expects(static::never())->method('placeOrder');
 
-            return new CartResponse($cart);
-        }, $totals);
+        $checkout = $this->complete();
 
-        $cartLoadRoute = $this->createMock(AbstractCartLoadRoute::class);
-        $cartLoadRoute->method('load')->willReturnOnConsecutiveCalls(...array_values($responses));
-
-        return $cartLoadRoute;
+        self::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
+        self::assertSame(['payment_failed'], $this->messageCodes($checkout));
+        self::assertSame('$.payment.instruments[0]', $checkout->messages[0]->path);
+        self::assertSame(MessageSeverity::Recoverable, $checkout->messages[0]->severity);
+        self::assertSame('open', $this->saves[0][1]['swagAgenticCommerce']['ucpCheckout']['status']);
     }
 
-    private function orderGatewayPlacing(OrderEntity $order): OrderGatewayInterface
+    #[Test]
+    public function testTheBusinessOutcomeExceptionOfAReplacementApplierIsRefusedLikeTheInternalOne(): void
     {
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->method('placeOrder')->willReturn($order);
+        $this->applier = $this->createMock(AbstractCompletionPaymentApplier::class);
+        $this->applier->method('apply')->willThrowException(new BusinessOutcomeException('payment_failed', 'The instrument is not accepted for this buyer.'));
+        $this->completer = $this->buildCompleter();
+        $this->orderGateway->expects(static::never())->method('placeOrder');
 
-        return $orderGateway;
+        $checkout = $this->complete();
+
+        self::assertSame('The instrument is not accepted for this buyer.', $checkout->messages[0]->content);
     }
 
-    private function orderGatewayReading(OrderEntity $order, SalesChannelContext $context): OrderGatewayInterface
+    #[Test]
+    public function testAPaymentMethodThatChangesTheTotalIsRefusedWithoutPlacingAnOrder(): void
     {
-        $orderGateway = $this->createMock(OrderGatewayInterface::class);
-        $orderGateway->expects(static::never())->method('placeOrder');
-        $orderGateway->method('getOrderForSalesChannelContext')->with(self::ORDER_ID, $context)->willReturn($order);
+        $this->cartLoadRoute = $this->createMock(AbstractCartLoadRoute::class);
+        $this->cartLoadRoute->method('load')->willReturnOnConsecutiveCalls($this->cartResponse(10.0), $this->cartResponse(12.5));
+        $this->completer = $this->buildCompleter();
+        $this->orderGateway->expects(static::never())->method('placeOrder');
 
-        return $orderGateway;
+        $checkout = $this->complete();
+
+        self::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
+        self::assertStringContainsString('changes the total', $checkout->messages[0]->content);
     }
 
-    private function openCompletionStore(): CheckoutCompletionStoreInterface&MockObject
+    #[Test]
+    public function testAnOrderWhosePaymentFailedIsPaidAgainAndTheNewStatusSaved(): void
     {
-        $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
-        $completionStore->method('completedOrderId')->willReturn(null);
+        $this->orderGateway->method('getOrderForSalesChannelContext')->willReturn($this->order(OrderTransactionStates::STATE_FAILED));
+        $this->paymentGateway->expects(static::once())->method('pay')->willReturn(null);
+        $this->paymentGateway->expects(static::once())->method('changePaymentMethod');
 
-        return $completionStore;
+        $checkout = $this->completer->retryPayment(self::CHECKOUT_ID, self::ORDER_ID, $this->customerContext, self::ucpRequestContext(), $this->instrument());
+
+        self::assertSame(CheckoutStatus::Completed, $checkout->status);
+        self::assertSame('completed', $this->saves[0][1]['swagAgenticCommerce']['ucpCheckout']['status']);
+    }
+
+    #[Test]
+    public function testAnOrderThatAnotherRequestPaidInTheMeantimeIsNotPaidAgain(): void
+    {
+        $this->orderGateway->method('getOrderForSalesChannelContext')->willReturn($this->order(OrderTransactionStates::STATE_PAID));
+        $this->paymentGateway->expects(static::never())->method('pay');
+        $this->lock->expects(static::once())->method('release');
+
+        $checkout = $this->completer->retryPayment(self::CHECKOUT_ID, self::ORDER_ID, $this->customerContext, self::ucpRequestContext(), $this->instrument());
+
+        self::assertSame(CheckoutStatus::Completed, $checkout->status);
+        self::assertSame([], $this->saves);
+    }
+
+    #[Test]
+    public function testAFailedOrderIsMarkedReadyToPayAgainWithoutPaying(): void
+    {
+        $this->orderGateway->method('getOrderForSalesChannelContext')->willReturn($this->order(OrderTransactionStates::STATE_FAILED));
+        $this->paymentGateway->expects(static::never())->method('pay');
+
+        $checkout = $this->completer->markReadyToPayAgain(self::CHECKOUT_ID, self::ORDER_ID, $this->customerContext, self::ucpRequestContext());
+
+        self::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
+        self::assertSame('ready_for_complete', $this->saves[0][1]['swagAgenticCommerce']['ucpCheckout']['status']);
+    }
+
+    #[Test]
+    public function testAFailedOrderThatCannotBePaidAgainIsSavedAsUnrecoverableWithTheRefusal(): void
+    {
+        $this->orderGateway->method('getOrderForSalesChannelContext')->willReturn($this->order(OrderTransactionStates::STATE_FAILED));
+        $refusal = new Message(\Ucp\Sdk\Domain\Common\MessageType::Error, 'No advertised handler can pay this order.', 'payment_failed', '$.payment.instruments', 'plain', MessageSeverity::Unrecoverable);
+
+        $checkout = $this->completer->markCannotBePaidAgain(self::CHECKOUT_ID, self::ORDER_ID, $this->customerContext, self::ucpRequestContext(), $refusal);
+
+        self::assertSame(CheckoutStatus::Incomplete, $checkout->status);
+        self::assertSame([$refusal], $checkout->messages);
+        self::assertFalse($this->saves[0][1]['swagAgenticCommerce']['ucpCheckout']['paymentRetryable']);
+    }
+
+    #[Test]
+    public function testMarkingAnOrderWhileACompletionIsRunningIsRefused(): void
+    {
+        $lock = $this->createMock(SharedLockInterface::class);
+        $lock->method('acquire')->willReturn(false);
+        $this->lockFactory = $this->createMock(LockFactory::class);
+        $this->lockFactory->method('createLock')->willReturn($lock);
+
+        $this->expectException(UcpProtocolException::class);
+
+        $this->buildCompleter()->markReadyToPayAgain(self::CHECKOUT_ID, self::ORDER_ID, $this->customerContext, self::ucpRequestContext());
+    }
+
+    #[Test]
+    public function testAProbeOfACheckoutNoCompletionIsRunningForTakesAndReleasesTheLock(): void
+    {
+        $this->lock->expects(static::once())->method('release');
+
+        $this->completer->assertNotCompleting(self::CHECKOUT_ID, 'sales-channel-id');
+    }
+
+    #[Test]
+    public function testAProbeOfACheckoutACompletionIsRunningForIsRefused(): void
+    {
+        $lock = $this->createMock(SharedLockInterface::class);
+        $lock->method('acquire')->willReturn(false);
+        $this->lockFactory = $this->createMock(LockFactory::class);
+        $this->lockFactory->method('createLock')->willReturn($lock);
+
+        $this->expectException(UcpProtocolException::class);
+
+        $this->buildCompleter()->assertNotCompleting(self::CHECKOUT_ID, 'sales-channel-id');
+    }
+
+    private function complete(): Checkout
+    {
+        $checkout = $this->completer->complete(self::CHECKOUT_ID, $this->session(), new Cart('cart'), $this->context('cart'), self::ucpRequestContext(), CheckoutStatus::ReadyForComplete, $this->instrument());
+        self::assertNotNull($checkout);
+
+        return $checkout;
     }
 
     /**
-     * @param list<list<mixed>> $calls
+     * @return array<string, mixed>
      */
-    private function recordingCompletionStore(array &$calls): CheckoutCompletionStoreInterface&MockObject
+    private function session(): array
     {
-        $completionStore = $this->openCompletionStore();
-        $completionStore->method('complete')->willReturnCallback(static function (string $checkoutId, string $orderId) use (&$calls): void {
-            $calls[] = ['completion row', $orderId];
-        });
+        return [
+            'status' => 'open',
+            'buyer' => ['email' => 'ada@example.com', 'firstName' => 'Ada', 'lastName' => 'Lovelace', 'phoneNumber' => null],
+            'guestAddress' => ['street' => '1 Test Street', 'zipcode' => 'SW1A 1AA', 'city' => 'London'],
+        ];
+    }
 
-        return $completionStore;
+    private function instrument(): PaymentInstrument
+    {
+        return new PaymentInstrument('instrument-1', 'com.shopware.invoice', 'invoice');
     }
 
     /**
-     * Records every save as `['session', status, what the payment adds to the session]`.
-     *
-     * @param list<list<mixed>>    $calls
-     * @param array<string, mixed> $storedSession what `load()` answers
-     */
-    private function recordingSessionManager(array &$calls, array $storedSession = []): CheckoutSessionManagerInterface
-    {
-        $sessionManager = $this->createMock(CheckoutSessionManagerInterface::class);
-        $sessionManager->method('load')->with(self::CHECKOUT_ID, self::SALES_CHANNEL_ID)->willReturn($storedSession);
-        $sessionManager->method('saveForCheckoutId')->willReturnCallback(
-            static function (string $checkoutId, SalesChannelContext $context, string $status, ?Buyer $buyer, array $discountCodes = [], ?string $orderId = null, ?string $orderDeepLinkCode = null, ?array $guestAddress = null, ?array $guestShippingAddress = null, ?CompletionPaymentResult $payment = null) use (&$calls): void {
-                $calls[] = ['session', $status, $payment?->sessionData()];
-            },
-        );
-
-        return $sessionManager;
-    }
-
-    /**
-     * @return list<array{0: string|null, 1: string|null}>
+     * @return list<string|null>
      */
     private function messageCodes(Checkout $checkout): array
     {
-        return array_map(static fn (Message $message): array => [$message->code, $message->severity], $checkout->messages);
+        return array_map(static fn (Message $message): ?string => $message->code, $checkout->messages);
     }
 
-    private function runtimeRequestContext(): RequestContext
+    private function buildCompleter(): CheckoutCompleter
     {
-        return new RequestContext('shop.example', runtimeConfiguration: new RuntimeConfiguration('2026-08-25', 'https://shop.example'));
+        $persister = $this->createMock(SalesChannelContextPersister::class);
+        $persister->method('load')->willReturn([]);
+        $persister->method('save')->willReturnCallback(function (string $token, array $parameters): void {
+            $this->saves[] = [$token, $parameters];
+        });
+        $paymentMethods = new SalesChannelPaymentMethods($this->createMock(EntityRepository::class), $this->createMock(\Shopware\Core\Checkout\Payment\SalesChannel\AbstractPaymentMethodRoute::class));
+        $continueUrls = $this->createMock(CheckoutContinueUrlBuilderInterface::class);
+        $continueUrls->method('build')->willReturnCallback(static fn (string $id): string => 'https://shop.test/checkout/'.$id);
+
+        return new CheckoutCompleter(
+            $this->orderGateway,
+            new ShopwareCheckoutMapper(new ShopwareCartMapper(), new ShopwareOrderMapper()),
+            $this->provisioner,
+            new CheckoutSessionStore($persister),
+            $this->completionStore,
+            $this->lockFactory,
+            $continueUrls,
+            new OrderPermalinkBuilder(),
+            new CompletionPaymentProcessor(
+                $this->applier,
+                $this->paymentGateway,
+                $this->cartLoadRoute,
+                $this->createMock(AbstractContextSwitchRoute::class),
+                new PlacedOrderPaymentMethodGate(new ShopwareVersionDetector(versionOverride: '6.6.0.0'), new AdvertisedPaymentHandlers([]), $paymentMethods),
+            ),
+            new CheckoutLegalLinkBuilder(
+                $this->createMock(RouterInterface::class),
+                $this->createMock(SystemConfigService::class),
+                new SalesChannelBaseUrlResolver($this->createMock(EntityRepository::class)),
+                $this->createMock(EntityRepository::class),
+            ),
+        );
     }
 
-    private function customerContext(): SalesChannelContext&MockObject
+    private function context(string $token): SalesChannelContext&MockObject
+    {
+        $currency = new CurrencyEntity();
+        $currency->setIsoCode('EUR');
+        // A headless channel has no storefront pages to link, so the legal links stay empty.
+        $salesChannel = new SalesChannelEntity();
+        $salesChannel->setTypeId('f183ee5650cf4bdb8a774337575067a6');
+        $paymentMethod = new PaymentMethodEntity();
+        $paymentMethod->setId(self::PAYMENT_METHOD_ID);
+
+        $context = $this->createMock(SalesChannelContext::class);
+        $context->method('getToken')->willReturn($token);
+        $context->method('getCurrency')->willReturn($currency);
+        $context->method('getSalesChannelId')->willReturn('sales-channel-id');
+        $context->method('getSalesChannel')->willReturn($salesChannel);
+        $context->method('getPaymentMethod')->willReturn($paymentMethod);
+
+        return $context;
+    }
+
+    private function cartResponse(float $total): CartResponse
+    {
+        $cart = new Cart('cart');
+        $cart->setPrice(new CartPrice($total, $total, $total, new CalculatedTaxCollection(), new TaxRuleCollection(), CartPrice::TAX_STATE_GROSS));
+
+        return new CartResponse($cart);
+    }
+
+    private function order(?string $transactionState = null): OrderEntity
     {
         $currency = new CurrencyEntity();
         $currency->setIsoCode('EUR');
 
-        $paymentMethod = new PaymentMethodEntity();
-        $paymentMethod->setId(self::PAYMENT_METHOD_ID);
-        $paymentMethod->setAfterOrderEnabled(false);
-
-        $customerContext = $this->createMock(SalesChannelContext::class);
-        $customerContext->method('getSalesChannelId')->willReturn(self::SALES_CHANNEL_ID);
-        $customerContext->method('getCurrency')->willReturn($currency);
-        $customerContext->method('getToken')->willReturn(self::ROTATED_CONTEXT_TOKEN);
-        $customerContext->method('getPaymentMethod')->willReturn($paymentMethod);
-
-        return $customerContext;
-    }
-
-    private function placedOrder(?string $transactionState = null): OrderEntity
-    {
-        $taxes = new CalculatedTaxCollection();
-        $taxRules = new TaxRuleCollection();
-
         $order = new OrderEntity();
         $order->setId(self::ORDER_ID);
-        $order->setDeepLinkCode(self::DEEP_LINK_CODE);
-        $order->setPrice(new CartPrice(10.0, 10.0, 10.0, $taxes, $taxRules, CartPrice::TAX_STATE_GROSS));
-        $order->setShippingCosts(new CalculatedPrice(0.0, 0.0, $taxes, $taxRules));
+        $order->setDeepLinkCode('deep-link-code');
+        $order->setCurrency($currency);
+        $order->setPrice(new CartPrice(10.0, 10.0, 10.0, new CalculatedTaxCollection(), new TaxRuleCollection(), CartPrice::TAX_STATE_GROSS));
+        $order->setShippingCosts(new CalculatedPrice(0.0, 0.0, new CalculatedTaxCollection(), new TaxRuleCollection()));
+        $orderCustomer = new OrderCustomerEntity();
+        $orderCustomer->setId('order-customer-1');
+        $orderCustomer->setEmail('ada@example.com');
+        $orderCustomer->setFirstName('Ada');
+        $orderCustomer->setLastName('Lovelace');
+        $order->setOrderCustomer($orderCustomer);
 
         if (null !== $transactionState) {
             $state = new StateMachineStateEntity();
-            $state->setId('00000000000000000000000000000007');
             $state->setTechnicalName($transactionState);
-
             $transaction = new OrderTransactionEntity();
-            $transaction->setId('00000000000000000000000000000008');
-            $transaction->setCreatedAt(new \DateTimeImmutable('2026-11-01 10:00:00'));
+            $transaction->setId('transaction-1');
             $transaction->setStateMachineState($state);
+            $transaction->setCreatedAt(new \DateTimeImmutable());
             $order->setTransactions(new OrderTransactionCollection([$transaction]));
         }
 
         return $order;
-    }
-
-    /**
-     * @return list<Link>
-     */
-    private function legalLinks(): array
-    {
-        return [
-            new Link('terms_of_service', 'https://shop.example/page/cms/'.self::TOS_PAGE_ID),
-            new Link('privacy_policy', 'https://shop.example/page/cms/'.self::PRIVACY_PAGE_ID),
-        ];
-    }
-
-    private function legalLinkBuilder(): CheckoutLegalLinkBuilder
-    {
-        $systemConfigService = $this->createMock(SystemConfigService::class);
-        $systemConfigService->method('get')->willReturnMap([
-            ['core.basicInformation.tosPage', self::SALES_CHANNEL_ID, self::TOS_PAGE_ID],
-            ['core.basicInformation.privacyPage', self::SALES_CHANNEL_ID, self::PRIVACY_PAGE_ID],
-        ]);
-
-        $router = $this->createMock(RouterInterface::class);
-        $router->method('generate')->willReturnCallback(static fn (string $name, array $parameters): string => '/page/cms/'.$parameters['id']);
-
-        $cmsPageRepository = $this->createMock(EntityRepository::class);
-        $cmsPageRepository->method('searchIds')->willReturnCallback(static function (Criteria $criteria, Context $context): IdSearchResult {
-            /** @var list<string> $ids */
-            $ids = $criteria->getIds();
-            $found = [];
-            foreach ($ids as $id) {
-                $found[$id] = ['primaryKey' => $id, 'data' => ['id' => $id]];
-            }
-
-            return new IdSearchResult(\count($found), $found, $criteria, $context);
-        });
-
-        return new CheckoutLegalLinkBuilder(
-            $router,
-            $systemConfigService,
-            new SalesChannelBaseUrlResolver($this->createMock(EntityRepository::class)),
-            $cmsPageRepository,
-        );
-    }
-
-    /**
-     * Only a context with a storefront domain gets legal links, which proves which context the completer used.
-     */
-    private function withLegalLinkDomain(SalesChannelContext&MockObject $context): void
-    {
-        $domain = new SalesChannelDomainEntity();
-        $domain->setId(self::DOMAIN_ID);
-        $domain->setUrl('https://shop.example');
-
-        $salesChannel = new SalesChannelEntity();
-        $salesChannel->setTypeId(Defaults::SALES_CHANNEL_TYPE_STOREFRONT);
-        $salesChannel->setDomains(new SalesChannelDomainCollection([$domain]));
-
-        $context->method('getDomainId')->willReturn(self::DOMAIN_ID);
-        $context->method('getSalesChannel')->willReturn($salesChannel);
-        $context->method('getContext')->willReturn(Context::createDefaultContext());
-    }
-
-    private function nullProvisioner(): GuestCustomerContextProvisionerInterface
-    {
-        return new class implements GuestCustomerContextProvisionerInterface {
-            public function ensureGuestCustomer(SalesChannelContext $context, ?Buyer $buyer, ?array $guestAddress = null, ?array $guestShippingAddress = null): SalesChannelContext
-            {
-                throw new \BadMethodCallException('Not called in this test.');
-            }
-        };
-    }
-
-    private function nullSessionManager(): CheckoutSessionManagerInterface
-    {
-        return new class implements CheckoutSessionManagerInterface {
-            public function load(string $checkoutId, string $salesChannelId): array
-            {
-                return [];
-            }
-
-            public function buyer(array $metadata): ?Buyer
-            {
-                return null;
-            }
-
-            public function guestShippingAddress(array $metadata): ?array
-            {
-                return null;
-            }
-
-            public function guestAddress(array $metadata): ?array
-            {
-                return null;
-            }
-
-            public function save(SalesChannelContext $salesChannelContext, string $status, ?Buyer $buyer, array $discountCodes = [], ?string $orderId = null, ?string $orderDeepLinkCode = null, ?array $guestAddress = null, ?array $guestShippingAddress = null): void
-            {
-            }
-
-            public function saveForCheckoutId(string $checkoutId, SalesChannelContext $salesChannelContext, string $status, ?Buyer $buyer, array $discountCodes = [], ?string $orderId = null, ?string $orderDeepLinkCode = null, ?array $guestAddress = null, ?array $guestShippingAddress = null, ?CompletionPaymentResult $payment = null): void
-            {
-            }
-        };
-    }
-
-    private function configService(UcpConfig $ucpConfig): UcpConfigService
-    {
-        $repository = $this->createMock(UcpConfigRepositoryInterface::class);
-        $repository->method('find')->willReturn($ucpConfig);
-
-        return new UcpConfigService($repository, $this->createMock(LegacyConfigStoreInterface::class));
-    }
-
-    private function nullConfigService(): UcpConfigService
-    {
-        return new UcpConfigService(
-            new class implements UcpConfigRepositoryInterface {
-                public function find(string $salesChannelId): ?UcpConfig
-                {
-                    return null;
-                }
-
-                public function findMany(array $salesChannelIds): array
-                {
-                    return [];
-                }
-
-                public function save(string $salesChannelId, UcpConfig $config): void
-                {
-                }
-            },
-            new class implements LegacyConfigStoreInterface {
-                public function get(string $key, ?string $salesChannelId): mixed
-                {
-                    return null;
-                }
-
-                public function set(string $key, mixed $value, ?string $salesChannelId): void
-                {
-                }
-            },
-        );
-    }
-
-    /**
-     * @template T of object
-     *
-     * @param class-string<T> $class
-     *
-     * @return T
-     */
-    private function uninitialized(string $class): object
-    {
-        return (new \ReflectionClass($class))->newInstanceWithoutConstructor();
     }
 }

@@ -8,26 +8,10 @@
             <directory>tests/Unit</directory>
             <!-- Pending the SDK v1 migration; keep in step with the 'tests' list in
                  src/Resources/config/sdk_v1_pending.php. -->
-            <exclude>tests/Unit/AdvertisedPaymentHandlerNegotiatorTest.php</exclude>
-            <exclude>tests/Unit/AdvertisedPaymentHandlersTest.php</exclude>
-            <exclude>tests/Unit/CheckoutCompleterTest.php</exclude>
-            <exclude>tests/Unit/CheckoutPaymentSelectorTest.php</exclude>
             <exclude>tests/Unit/CheckoutWebhookUrlGuardTest.php</exclude>
-            <exclude>tests/Unit/CompletionPaymentExceptionTest.php</exclude>
-            <exclude>tests/Unit/CompletionPaymentGateTest.php</exclude>
-            <exclude>tests/Unit/CompletionPaymentProcessorTest.php</exclude>
-            <exclude>tests/Unit/CompletionPaymentResultTest.php</exclude>
-            <exclude>tests/Unit/OfflinePaymentHandlerProfileContributorTest.php</exclude>
-            <exclude>tests/Unit/OrderPermalinkBuilderTest.php</exclude>
             <exclude>tests/Unit/OrderStateSubscriberTest.php</exclude>
-            <exclude>tests/Unit/PlacedOrderPaymentMethodGateTest.php</exclude>
-            <exclude>tests/Unit/RegisteredHandlerCompletionPaymentTest.php</exclude>
-            <exclude>tests/Unit/RegisteredHandlerPaymentMethodResolverTest.php</exclude>
             <exclude>tests/Unit/ShopwareDataMapperTest.php</exclude>
             <exclude>tests/Unit/ShopwareEmbeddedPageRendererTest.php</exclude>
-            <exclude>tests/Unit/ShopwareOfflinePaymentHandlerTest.php</exclude>
-            <exclude>tests/Unit/ShopwareOrderGatewayTest.php</exclude>
-            <exclude>tests/Unit/ShopwareOrderPaymentGatewayTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentCheckTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPreviewTest.php</exclude>
@@ -69,27 +53,10 @@
             <file>src/Ucp/Adapter/ShopwareOrderAdapter.php</file>
             <file>src/Ucp/Capability/CapabilityGuard.php</file>
             <file>src/Ucp/Capability/OrderCapability.php</file>
-            <file>src/Ucp/Capability/PaymentTokenizationCapability.php</file>
-            <file>src/Ucp/Checkout/CheckoutCompleter.php</file>
             <file>src/Ucp/Checkout/CheckoutWebhookUrlGuard.php</file>
-            <file>src/Ucp/Checkout/OrderPermalinkBuilder.php</file>
-            <file>src/Ucp/Checkout/Payment/AbstractCompletionPaymentApplier.php</file>
-            <file>src/Ucp/Checkout/Payment/AdvertisedPaymentHandlers.php</file>
-            <file>src/Ucp/Checkout/Payment/CheckoutPaymentSelector.php</file>
-            <file>src/Ucp/Checkout/Payment/CompletionPaymentGate.php</file>
-            <file>src/Ucp/Checkout/Payment/CompletionPaymentProcessor.php</file>
-            <file>src/Ucp/Checkout/Payment/CompletionPaymentResult.php</file>
-            <file>src/Ucp/Checkout/Payment/PaymentFailedMessage.php</file>
-            <file>src/Ucp/Checkout/Payment/PlacedOrderPaymentMethodGate.php</file>
-            <file>src/Ucp/Checkout/Payment/RegisteredHandlerCompletionPayment.php</file>
-            <file>src/Ucp/Checkout/Payment/RegisteredHandlerPaymentMethodResolver.php</file>
             <file>src/Ucp/Embedded/ShopwareEmbeddedPageRenderer.php</file>
-            <file>src/Ucp/Gateway/OrderGatewayInterface.php</file>
-            <file>src/Ucp/Gateway/OrderPaymentGatewayInterface.php</file>
             <file>src/Ucp/Gateway/ShopwareDataMapper.php</file>
             <file>src/Ucp/Gateway/ShopwareDataMapperInterface.php</file>
-            <file>src/Ucp/Gateway/ShopwareOrderGateway.php</file>
-            <file>src/Ucp/Gateway/ShopwareOrderPaymentGateway.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutCancelTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutCompleteTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutCompletionPayment.php</file>
@@ -99,10 +66,7 @@
             <file>src/Ucp/Mcp/Tool/UcpCheckoutGetTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutUpdateTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpOrderGetTool.php</file>
-            <file>src/Ucp/Negotiation/AdvertisedPaymentHandlerNegotiator.php</file>
             <file>src/Ucp/Order/OrderStateSubscriber.php</file>
-            <file>src/Ucp/Payment/ShopwareOfflinePaymentHandler.php</file>
-            <file>src/Ucp/Profile/OfflinePaymentHandlerProfileContributor.php</file>
         </exclude>
     </source>
     <php>

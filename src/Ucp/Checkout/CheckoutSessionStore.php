@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Swag\AgenticCommerce\Ucp\Checkout;
 
+use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Ucp\Sdk\Domain\Common\Buyer;
 
 /** @internal */
@@ -20,6 +22,8 @@ final class CheckoutSessionStore
     private const STATUS_OPEN = 'open';
     private const STATUS_CANCELED = 'canceled';
     private const SHIPPING_DESTINATION_ID_KEY = 'shippingDestinationId';
+    private const ORDER_ID_KEY = 'orderId';
+    private const ORDER_DEEP_LINK_CODE_KEY = 'orderDeepLinkCode';
 
     public function __construct(
         private readonly SalesChannelContextPersister $persister,
@@ -42,13 +46,58 @@ final class CheckoutSessionStore
      * Writes the session of an open or canceled checkout. The buyer is replaced as a whole, so a
      * request that sends none clears the stored one; an address is kept until a new one replaces it.
      *
+     * With a `$checkoutId` that is not the context's token, which happens once guest registration
+     * rotated the token, the session is also written under the checkout id, so the id the agent holds
+     * still finds it and the token it now lives under.
+     *
      * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null $billingAddress
      * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null $shippingAddress
      */
-    public function saveSession(SalesChannelContext $context, bool $canceled, ?Buyer $buyer, ?array $billingAddress, ?array $shippingAddress): void
+    public function saveSession(SalesChannelContext $context, bool $canceled, ?Buyer $buyer, ?array $billingAddress, ?array $shippingAddress, ?string $checkoutId = null): void
+    {
+        $this->saveUnderCheckoutId(
+            $context,
+            $checkoutId,
+            $this->metadata($context, $canceled ? self::STATUS_CANCELED : self::STATUS_OPEN, $buyer, $billingAddress, $shippingAddress),
+        );
+    }
+
+    /**
+     * Writes the session of a checkout whose order is placed: the order, how its payment stands, and
+     * what a guest needs to read the order back.
+     *
+     * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null $billingAddress
+     * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null $shippingAddress
+     */
+    public function savePlacedOrder(
+        string $checkoutId,
+        SalesChannelContext $context,
+        ?Buyer $buyer,
+        ?array $billingAddress,
+        ?array $shippingAddress,
+        OrderEntity $order,
+        CompletionPaymentResult $payment,
+    ): void {
+        $metadata = [
+            ...$this->metadata($context, $payment->status->value, $buyer, $billingAddress, $shippingAddress),
+            self::ORDER_ID_KEY => $order->getId(),
+            self::ORDER_DEEP_LINK_CODE_KEY => $order->getDeepLinkCode(),
+            ...$payment->sessionData(),
+        ];
+
+        $this->saveUnderCheckoutId($context, $checkoutId, $metadata);
+    }
+
+    /**
+     * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null $billingAddress
+     * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null $shippingAddress
+     *
+     * @return array<string, mixed>
+     */
+    private function metadata(SalesChannelContext $context, string $status, ?Buyer $buyer, ?array $billingAddress, ?array $shippingAddress): array
     {
         $metadata = [
-            self::STATUS_KEY => $canceled ? self::STATUS_CANCELED : self::STATUS_OPEN,
+            self::STATUS_KEY => $status,
             self::CONTEXT_TOKEN_KEY => $context->getToken(),
             'buyer' => null === $buyer ? null : [
                 'email' => $buyer->email,
@@ -66,7 +115,19 @@ final class CheckoutSessionStore
             $metadata['guestShippingAddress'] = self::replacing($shippingAddress);
         }
 
+        return $metadata;
+    }
+
+    /**
+     * @param array<string, mixed> $metadata
+     */
+    private function saveUnderCheckoutId(SalesChannelContext $context, ?string $checkoutId, array $metadata): void
+    {
         $this->save($context, $metadata);
+
+        if (null !== $checkoutId && $checkoutId !== $context->getToken()) {
+            $this->saveForToken($checkoutId, $context->getSalesChannelId(), $metadata);
+        }
     }
 
     /**
@@ -194,9 +255,9 @@ final class CheckoutSessionStore
      * Stored next to the address it names, and replaced with it: a new address without an `id`
      * clears the one before.
      */
-    public function saveShippingDestinationId(SalesChannelContext $context, ?string $id): void
+    public function saveShippingDestinationId(SalesChannelContext $context, ?string $id, ?string $checkoutId = null): void
     {
-        $this->save($context, [self::SHIPPING_DESTINATION_ID_KEY => $id]);
+        $this->saveUnderCheckoutId($context, $checkoutId, [self::SHIPPING_DESTINATION_ID_KEY => $id]);
     }
 
     /**

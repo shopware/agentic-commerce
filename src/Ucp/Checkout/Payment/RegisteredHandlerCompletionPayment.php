@@ -12,8 +12,8 @@ use Shopware\Core\System\SalesChannel\Context\SalesChannelContextServiceInterfac
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextServiceParameters;
 use Shopware\Core\System\SalesChannel\SalesChannel\AbstractContextSwitchRoute;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /**
  * The default: switches the context to the payment method that the registered handler of the instrument
@@ -44,7 +44,7 @@ final class RegisteredHandlerCompletionPayment extends AbstractCompletionPayment
         SalesChannelContext $context,
         RequestContext $requestContext,
     ): SalesChannelContext {
-        $paymentMethodId = $this->paymentMethodResolver->resolve($instrument, $context, $requestContext);
+        $paymentMethodId = $this->paymentMethodResolver->resolve($instrument, $context);
 
         $this->contextSwitchRoute->switchContext(
             new RequestDataBag([SalesChannelContextService::PAYMENT_METHOD_ID => $paymentMethodId]),

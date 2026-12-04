@@ -22,20 +22,18 @@ use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentProcessor;
-use Swag\AgenticCommerce\Ucp\Config\UcpConfigException;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
 use Symfony\Component\HttpFoundation\Request;
-use Ucp\Sdk\Enum\CheckoutStatus;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\Config\RuntimeConfiguration;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Error\BusinessOutcomeException;
 
 /** @internal */
 #[CoversClass(CompletionPaymentProcessor::class)]
 final class CompletionPaymentProcessorTest extends TestCase
 {
     use BuildsPlacedOrderPaymentMethodGate;
+    use BuildsUcpRequestContext;
 
     private const ORDER_ID = '00000000000000000000000000000001';
     private const SALES_CHANNEL_ID = '00000000000000000000000000000002';
@@ -75,7 +73,7 @@ final class CompletionPaymentProcessorTest extends TestCase
         $context = $this->salesChannelContext();
         $switchedContext = $this->salesChannelContext();
         $instrument = $this->instrument();
-        $requestContext = new RequestContext('shop.example');
+        $requestContext = self::ucpRequestContext();
         $this->applier->expects(static::once())->method('apply')->with($instrument, $context, $requestContext)->willReturn($switchedContext);
         $this->cartLoadRoute->method('load')->willReturnOnConsecutiveCalls(
             $this->cartResponseWithTotal(10.0),
@@ -96,7 +94,7 @@ final class CompletionPaymentProcessorTest extends TestCase
         );
 
         try {
-            $this->processor->apply($this->instrument(), $this->salesChannelContext(), new RequestContext('shop.example'));
+            $this->processor->apply($this->instrument(), $this->salesChannelContext(), self::ucpRequestContext());
             self::fail('A payment method that changes the total must not be applied silently.');
         } catch (CompletionPaymentException $exception) {
             self::assertSame(CompletionPaymentException::PAYMENT_METHOD_CHANGES_TOTAL, $exception->getErrorCode());
@@ -123,7 +121,7 @@ final class CompletionPaymentProcessorTest extends TestCase
 
         $this->expectException(CompletionPaymentException::class);
 
-        $this->processor->apply($this->instrument(), $context, new RequestContext('shop.example'));
+        $this->processor->apply($this->instrument(), $context, self::ucpRequestContext());
     }
 
     #[Test]
@@ -139,7 +137,7 @@ final class CompletionPaymentProcessorTest extends TestCase
             return $this->cartResponseWithTotal(10.0);
         });
 
-        $this->processor->apply($this->instrument(), $context, new RequestContext('shop.example'));
+        $this->processor->apply($this->instrument(), $context, self::ucpRequestContext());
 
         self::assertSame([[self::CONTEXT_TOKEN, $context], [self::CONTEXT_TOKEN, $switchedContext]], $loadedWith);
     }
@@ -152,7 +150,7 @@ final class CompletionPaymentProcessorTest extends TestCase
 
         $this->expectExceptionObject(CompletionPaymentException::paymentMethodUnavailable('com.example.psp'));
 
-        $this->processor->apply($this->instrument(), $this->salesChannelContext(), new RequestContext('shop.example'));
+        $this->processor->apply($this->instrument(), $this->salesChannelContext(), self::ucpRequestContext());
     }
 
     #[Test]
@@ -165,7 +163,7 @@ final class CompletionPaymentProcessorTest extends TestCase
             ->with(self::ORDER_ID, $context, $instrument, self::FINISH_URL, self::ERROR_URL)
             ->willReturn(null);
 
-        $paymentOutcome = $this->processor->pay(self::ORDER_ID, $context, $instrument, new RequestContext('shop.example'), self::FINISH_URL, self::ERROR_URL);
+        $paymentOutcome = $this->processor->pay(self::ORDER_ID, $context, $instrument, self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
 
         self::assertSame(CheckoutStatus::Completed, $paymentOutcome->status);
         self::assertNull($paymentOutcome->redirectUrl);
@@ -176,7 +174,7 @@ final class CompletionPaymentProcessorTest extends TestCase
     {
         $this->paymentGateway->method('pay')->willReturn(self::REDIRECT_URL);
 
-        $paymentOutcome = $this->processor->pay(self::ORDER_ID, $this->salesChannelContext(), $this->instrument(), new RequestContext('shop.example'), self::FINISH_URL, self::ERROR_URL);
+        $paymentOutcome = $this->processor->pay(self::ORDER_ID, $this->salesChannelContext(), $this->instrument(), self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
 
         self::assertSame(CheckoutStatus::RequiresEscalation, $paymentOutcome->status);
         self::assertSame(self::REDIRECT_URL, $paymentOutcome->redirectUrl);
@@ -188,7 +186,7 @@ final class CompletionPaymentProcessorTest extends TestCase
         $exception = new \RuntimeException('Card declined.');
         $this->paymentGateway->method('pay')->willThrowException($exception);
 
-        $paymentOutcome = $this->processor->pay(self::ORDER_ID, $this->salesChannelContext(), $this->instrument(), new RequestContext('shop.example'), self::FINISH_URL, self::ERROR_URL);
+        $paymentOutcome = $this->processor->pay(self::ORDER_ID, $this->salesChannelContext(), $this->instrument(), self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
 
         self::assertSame(CheckoutStatus::Incomplete, $paymentOutcome->status);
         self::assertTrue($paymentOutcome->retryable);
@@ -210,7 +208,7 @@ final class CompletionPaymentProcessorTest extends TestCase
         $this->paymentGateway->method('pay')->willThrowException(new \RuntimeException('Card declined.'));
 
         $paymentOutcome = $this->processorOnShopware(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK)
-            ->pay(self::ORDER_ID, $this->salesChannelContext(), $this->instrument(), $this->runtimeRequestContext(), self::FINISH_URL, self::ERROR_URL);
+            ->pay(self::ORDER_ID, $this->salesChannelContext(), $this->instrument(), self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
 
         self::assertSame(CheckoutStatus::Incomplete, $paymentOutcome->status);
         self::assertTrue($paymentOutcome->retryable);
@@ -222,45 +220,10 @@ final class CompletionPaymentProcessorTest extends TestCase
         $this->paymentGateway->method('pay')->willThrowException(new \RuntimeException('Card declined.'));
 
         $paymentOutcome = $this->processorOnShopware(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK, canBePaidAgain: false)
-            ->pay(self::ORDER_ID, $this->salesChannelContext(), $this->instrument(), $this->runtimeRequestContext(), self::FINISH_URL, self::ERROR_URL);
+            ->pay(self::ORDER_ID, $this->salesChannelContext(), $this->instrument(), self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
 
         self::assertSame(CheckoutStatus::Incomplete, $paymentOutcome->status);
         self::assertFalse($paymentOutcome->retryable);
-    }
-
-    #[Test]
-    public function testAThrowingPaymentFailsRetryablyAndLogsWhenTheDecisionWhetherTheOrderCanBePaidAgainThrows(): void
-    {
-        $this->paymentGateway->method('pay')->willThrowException(new \RuntimeException('Card declined.'));
-
-        // Without a runtime configuration the profile of the business cannot be built.
-        $paymentOutcome = $this->processorOnShopware(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK, canBePaidAgain: false)
-            ->pay(self::ORDER_ID, $this->salesChannelContext(), $this->instrument(), new RequestContext('shop.example'), self::FINISH_URL, self::ERROR_URL);
-
-        self::assertSame(CheckoutStatus::Incomplete, $paymentOutcome->status);
-        self::assertTrue($paymentOutcome->retryable);
-        self::assertCount(2, $this->logger->records);
-        self::assertSame('warning', $this->logger->records[1]['level']);
-        self::assertSame(self::ORDER_ID, $this->logger->records[1]['context']['order_id']);
-        self::assertSame(self::SALES_CHANNEL_ID, $this->logger->records[1]['context']['sales_channel_id']);
-        self::assertInstanceOf(UcpConfigException::class, $this->logger->records[1]['context']['exception']);
-    }
-
-    #[Test]
-    public function testARetryWhosePaymentMethodCannotChangeFailsRetryablyAndLogsWhenTheDecisionWhetherTheOrderCanBePaidAgainThrows(): void
-    {
-        $contextWithAfterOrderEnabled = $this->salesChannelContext(afterOrderEnabled: true);
-        $this->applier->method('apply')->willReturnArgument(1);
-        $this->paymentGateway->method('changePaymentMethod')->willThrowException(new \RuntimeException('The payment of this order can no longer change.'));
-
-        $paymentOutcome = $this->processorOnShopware(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK, canBePaidAgain: false)
-            ->retry(self::ORDER_ID, $this->instrument(), $contextWithAfterOrderEnabled, new RequestContext('shop.example'), self::FINISH_URL, self::ERROR_URL);
-
-        self::assertSame(CheckoutStatus::Incomplete, $paymentOutcome->status);
-        self::assertTrue($paymentOutcome->retryable);
-        self::assertCount(2, $this->logger->records);
-        self::assertSame(self::ORDER_ID, $this->logger->records[1]['context']['order_id']);
-        self::assertInstanceOf(UcpConfigException::class, $this->logger->records[1]['context']['exception']);
     }
 
     #[Test]
@@ -269,7 +232,7 @@ final class CompletionPaymentProcessorTest extends TestCase
         $this->paymentGateway->method('pay')->willThrowException(new \RuntimeException('Card declined.'));
 
         $paymentOutcome = $this->processorOnShopware(self::SHOPWARE_VERSION_WITHOUT_PAYMENT_CHANGE_CHECK, canBePaidAgain: false)
-            ->pay(self::ORDER_ID, $this->salesChannelContext(), $this->instrument(), $this->runtimeRequestContext(), self::FINISH_URL, self::ERROR_URL);
+            ->pay(self::ORDER_ID, $this->salesChannelContext(), $this->instrument(), self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
 
         self::assertTrue($paymentOutcome->retryable);
     }
@@ -282,7 +245,7 @@ final class CompletionPaymentProcessorTest extends TestCase
         $this->paymentGateway->method('changePaymentMethod')->willThrowException(new \RuntimeException('The payment of this order can no longer change.'));
 
         $paymentOutcome = $this->processorOnShopware(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK, canBePaidAgain: false)
-            ->retry(self::ORDER_ID, $this->instrument(), $contextWithAfterOrderEnabled, $this->runtimeRequestContext(), self::FINISH_URL, self::ERROR_URL);
+            ->retry(self::ORDER_ID, $this->instrument(), $contextWithAfterOrderEnabled, self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
 
         self::assertFalse($paymentOutcome->retryable);
     }
@@ -296,7 +259,7 @@ final class CompletionPaymentProcessorTest extends TestCase
 
         try {
             $this->processorOnShopware(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK, canBePaidAgain: false)
-                ->retry(self::ORDER_ID, $this->instrument(), $this->salesChannelContext(), $this->runtimeRequestContext(), self::FINISH_URL, self::ERROR_URL);
+                ->retry(self::ORDER_ID, $this->instrument(), $this->salesChannelContext(), self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
             self::fail('No advertised handler can pay this placed order, so the retry must be refused for good.');
         } catch (CompletionPaymentException $exception) {
             self::assertSame(CompletionPaymentException::ORDER_CANNOT_BE_PAID_AGAIN, $exception->getErrorCode());
@@ -309,7 +272,7 @@ final class CompletionPaymentProcessorTest extends TestCase
         $context = $this->salesChannelContext();
         $appliedContext = $this->salesChannelContext();
         $instrument = $this->instrument();
-        $requestContext = new RequestContext('shop.example');
+        $requestContext = self::ucpRequestContext();
         $calls = [];
 
         $this->applier->expects(static::once())
@@ -349,7 +312,7 @@ final class CompletionPaymentProcessorTest extends TestCase
         $this->paymentGateway->method('changePaymentMethod')->willThrowException($exception);
         $this->paymentGateway->expects(static::never())->method('pay');
 
-        $paymentOutcome = $this->processor->retry(self::ORDER_ID, $this->instrument(), $this->salesChannelContext(), new RequestContext('shop.example'), self::FINISH_URL, self::ERROR_URL);
+        $paymentOutcome = $this->processor->retry(self::ORDER_ID, $this->instrument(), $this->salesChannelContext(), self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
 
         self::assertSame(CheckoutStatus::Incomplete, $paymentOutcome->status);
         self::assertTrue($paymentOutcome->retryable);
@@ -371,7 +334,7 @@ final class CompletionPaymentProcessorTest extends TestCase
         $this->paymentGateway->expects(static::never())->method('pay');
 
         try {
-            $this->processorOnShopware(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK)->retry(self::ORDER_ID, $this->instrument(), $this->salesChannelContext(), $this->runtimeRequestContext(), self::FINISH_URL, self::ERROR_URL);
+            $this->processorOnShopware(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK)->retry(self::ORDER_ID, $this->instrument(), $this->salesChannelContext(), self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
             self::fail('A payment method without "Allow payment change after checkout" must be refused where core enforces it.');
         } catch (CompletionPaymentException $exception) {
             self::assertSame(CompletionPaymentException::PAYMENT_METHOD_NOT_CHANGEABLE, $exception->getErrorCode());
@@ -386,7 +349,7 @@ final class CompletionPaymentProcessorTest extends TestCase
         $this->paymentGateway->expects(static::once())->method('changePaymentMethod')->with(self::ORDER_ID, $contextWithAfterOrderEnabled);
         $this->paymentGateway->expects(static::once())->method('pay')->willReturn(null);
 
-        $paymentOutcome = $this->processorOnShopware(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK)->retry(self::ORDER_ID, $this->instrument(), $contextWithAfterOrderEnabled, new RequestContext('shop.example'), self::FINISH_URL, self::ERROR_URL);
+        $paymentOutcome = $this->processorOnShopware(self::SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK)->retry(self::ORDER_ID, $this->instrument(), $contextWithAfterOrderEnabled, self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
 
         self::assertSame(CheckoutStatus::Completed, $paymentOutcome->status);
     }
@@ -394,13 +357,13 @@ final class CompletionPaymentProcessorTest extends TestCase
     #[Test]
     public function testARetryWhoseInstrumentTheApplierRefusesThrowsWithoutChangingThePayment(): void
     {
-        $this->applier->method('apply')->willThrowException(new ValidationException('The instrument is refused.'));
+        $this->applier->method('apply')->willThrowException(new BusinessOutcomeException('payment_failed', 'The instrument is refused.'));
         $this->paymentGateway->expects(static::never())->method('changePaymentMethod');
         $this->paymentGateway->expects(static::never())->method('pay');
 
-        $this->expectExceptionObject(new ValidationException('The instrument is refused.'));
+        $this->expectExceptionObject(new BusinessOutcomeException('payment_failed', 'The instrument is refused.'));
 
-        $this->processor->retry(self::ORDER_ID, $this->instrument(), $this->salesChannelContext(), new RequestContext('shop.example'), self::FINISH_URL, self::ERROR_URL);
+        $this->processor->retry(self::ORDER_ID, $this->instrument(), $this->salesChannelContext(), self::ucpRequestContext(), self::FINISH_URL, self::ERROR_URL);
     }
 
     private function processorOnShopware(string $shopwareVersion, bool $canBePaidAgain = true): CompletionPaymentProcessor
@@ -415,11 +378,6 @@ final class CompletionPaymentProcessorTest extends TestCase
         );
     }
 
-    private function runtimeRequestContext(): RequestContext
-    {
-        return new RequestContext('shop.example', runtimeConfiguration: new RuntimeConfiguration('2026-08-25', 'https://shop.example'));
-    }
-
     private function cartResponseWithTotal(float $total): CartResponse
     {
         $cart = new Cart(self::CONTEXT_TOKEN);
@@ -430,7 +388,7 @@ final class CompletionPaymentProcessorTest extends TestCase
 
     private function instrument(): PaymentInstrument
     {
-        return new PaymentInstrument('card', 'com.example.psp', ['token' => 'tok_secret']);
+        return new PaymentInstrument('instrument-1', 'com.example.psp', 'card', ['type' => 'token', 'token' => 'tok_secret']);
     }
 
     private function salesChannelContext(bool $afterOrderEnabled = false): SalesChannelContext

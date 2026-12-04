@@ -5,20 +5,23 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Payment;
 
 use Shopware\Core\Framework\Log\Package;
-use Swag\AgenticCommerce\Ucp\UcpProtocol;
-use Ucp\Sdk\Contract\PaymentHandlerInterface;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\Profile\PaymentHandlerDescriptor;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Domain\Checkout\Checkout;
+use Ucp\Sdk\Domain\Checkout\PaymentHandlerDescriptor;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Checkout\PaymentOutcome;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /**
  * Stands for one of Shopware's offline payment methods. The agent names the handler, and the payment
  * method of the sales channel that runs the core handler class is resolved on the server.
  *
+ * It is published only on a sales channel that offers the method, so `descriptor()` answers null
+ * everywhere else and the profile lists exactly the handlers of the channel's payment methods.
+ *
  * @internal
  */
 #[Package('checkout')]
-final class ShopwareOfflinePaymentHandler implements PaymentHandlerInterface
+final class ShopwareOfflinePaymentHandler implements ShopwarePaymentHandlerInterface
 {
     public const INVOICE_ID = 'com.shopware.invoice';
     public const PREPAYMENT_ID = 'com.shopware.prepayment';
@@ -46,49 +49,45 @@ final class ShopwareOfflinePaymentHandler implements PaymentHandlerInterface
         return $this->coreHandlerClass;
     }
 
-    public function describe(RequestContext $context): PaymentHandlerDescriptor
+    public function descriptor(RequestContext $context): ?PaymentHandlerDescriptor
     {
-        $name = substr($this->id, \strlen(self::ID_PREFIX));
+        $salesChannelId = $context->config->tenantId;
+        if (null === $salesChannelId || null === $this->paymentMethodId($salesChannelId)) {
+            return null;
+        }
+
+        $instrumentType = substr($this->id, \strlen(self::ID_PREFIX));
 
         return new PaymentHandlerDescriptor(
-            id: $this->id,
-            name: $this->id,
-            version: UcpProtocol::VERSION,
-            specUrl: 'https://developer.shopware.com/ucp/payment-handlers/'.str_replace('_', '-', $name),
-            configSchema: 'https://ucp.dev/schemas/payments/delegate-payment.json',
-            instrumentSchemas: ['https://ucp.dev/schemas/shopping/types/'.$name.'_payment_instrument.json'],
+            $this->id,
+            $this->id,
+            $context->requirePack()->version()->value,
+            spec: 'https://developer.shopware.com/ucp/payment-handlers/'.str_replace('_', '-', $instrumentType),
             config: [
                 'tokenization' => false,
                 'description' => 'Uses the payment method of the sales channel that runs the matching Shopware offline payment handler. No raw credential tokenization is performed.',
             ],
+            availableInstruments: [['type' => $instrumentType]],
         );
     }
 
-    /**
-     * Ignores the credential of the instrument: the agent does not choose the payment method.
-     */
-    public function prepareInstrument(PaymentInstrument $instrument, RequestContext $context): array
+    public function supports(PaymentInstrument $instrument): bool
     {
-        $salesChannelId = $context->runtimeConfiguration?->tenantIdentifier;
+        return $instrument->handlerId === $this->id;
+    }
 
-        return [
-            'paymentMethodId' => null === $salesChannelId ? '' : $this->paymentMethodId($salesChannelId) ?? '',
-            'token' => '',
-        ];
+    /**
+     * Shopware settles an offline method on the order's transaction, after the order exists, and
+     * the SDK never calls this: `ShopwareCheckoutGateway` selects the payment method through
+     * `paymentMethodId()` and runs Shopware's own payment handling.
+     */
+    public function process(Checkout $checkout, PaymentInstrument $instrument, RequestContext $context): PaymentOutcome
+    {
+        throw new \LogicException(\sprintf('The payment handler "%s" is paid through the Shopware order, not through process().', $this->id));
     }
 
     public function paymentMethodId(string $salesChannelId): ?string
     {
         return $this->paymentMethods->idForHandler($this->coreHandlerClass, $salesChannelId);
-    }
-
-    public function supportsTokenization(): bool
-    {
-        return false;
-    }
-
-    public function tokenize(PaymentInstrument $instrument, RequestContext $context): ?array
-    {
-        return null;
     }
 }

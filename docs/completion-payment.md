@@ -59,7 +59,7 @@ already, so the totals the agent shows the buyer include what that method change
 surcharge or a rule that depends on it. The instrument passes the same gate and the same applier as
 at completion. A refusal keeps the checkout as it was and adds one recoverable `payment_failed`
 message, whether the applier refuses with `CompletionPaymentException` or with the
-`Ucp\Sdk\Exception\ValidationException` a replacement applier throws.
+`Ucp\Sdk\Error\BusinessOutcomeException` a replacement applier throws.
 
 At completion the applier runs again. When the payment method it switches to changes the total of
 the cart, the completion is refused with a recoverable `payment_failed` asking the agent to update
@@ -181,6 +181,10 @@ handler must not put the token into it.
 ```php
 namespace Swag\AgenticCommerce\Ucp\Checkout\Payment;
 
+use Shopware\Core\System\SalesChannel\SalesChannelContext;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Kernel\RequestContext;
+
 abstract class AbstractCompletionPaymentApplier
 {
     abstract public function getDecorated(): self;
@@ -210,6 +214,11 @@ $services->alias(AbstractCompletionPaymentApplier::class, AcmeCompletionPaymentA
 **Decorate it** — act on the instruments you know, and let the one you wrapped have the rest:
 
 ```php
+use Shopware\Core\System\SalesChannel\SalesChannelContext;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Kernel\RequestContext;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
+
 final class AcmeCompletionPaymentApplier extends AbstractCompletionPaymentApplier
 {
     public function __construct(private readonly AbstractCompletionPaymentApplier $decorated)
@@ -288,7 +297,7 @@ instrument is refused before this point.
 
 Do not fall back to the sales channel's default payment method. An agent that presents a card and
 receives a successful order has been told its payment was accepted. Throw
-`Ucp\Sdk\Exception\ValidationException` when the credential does not carry what the handler needs,
+`Ucp\Sdk\Error\BusinessOutcomeException` when the credential does not carry what the handler needs,
 or when the resolved payment method cannot be used. The plugin answers it with a recoverable
 `payment_failed` message that carries the message of the exception, and the checkout keeps its
 status. That holds on Create Checkout, Update Checkout, Complete Checkout and when the agent

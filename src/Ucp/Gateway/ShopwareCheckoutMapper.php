@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Gateway;
 
 use Shopware\Core\Checkout\Cart\Cart as ShopwareCart;
+use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Ucp\Sdk\Domain\Cart\AppliedDiscount;
 use Ucp\Sdk\Domain\Cart\Discounts;
 use Ucp\Sdk\Domain\Checkout\Checkout;
@@ -30,6 +32,7 @@ final class ShopwareCheckoutMapper
 {
     public function __construct(
         private readonly ShopwareCartMapper $cartMapper,
+        private readonly ShopwareOrderMapper $orderMapper,
     ) {
     }
 
@@ -99,6 +102,39 @@ final class ShopwareCheckoutMapper
             messages: [...$ucpCart->messages, ...$messages],
             continueUrl: $continueUrl,
             extensions: $extensions,
+        );
+    }
+
+    /**
+     * The checkout of a placed order: its lines and totals come from the order, and its status,
+     * messages and `continue_url` from how the order's payment stands. `order` is present only once
+     * the checkout is completed, as `shopping/checkout/index.md` ("Complete Checkout") has it; an
+     * order whose payment is open, failed or awaiting the buyer is not confirmed to the agent.
+     *
+     * @param list<Link>         $legalLinks
+     * @param list<Message>|null $messages   replaces the messages of the payment state
+     */
+    public function toPlacedOrderCheckout(
+        OrderEntity $order,
+        string $checkoutId,
+        string $currency,
+        ?string $continueUrl,
+        string $permalinkUrl,
+        array $legalLinks,
+        CompletionPaymentResult $payment,
+        ?array $messages = null,
+    ): Checkout {
+        return new Checkout(
+            $checkoutId,
+            $payment->status,
+            $currency,
+            $this->orderMapper->lineItems($order, $currency),
+            $this->orderMapper->totals($order, $currency),
+            $legalLinks,
+            $this->orderMapper->buyer($order),
+            messages: $messages ?? $payment->messages(),
+            continueUrl: $payment->continueUrl($continueUrl),
+            order: CheckoutStatus::Completed === $payment->status ? ['id' => $order->getId(), 'permalink_url' => $permalinkUrl] : null,
         );
     }
 
