@@ -21,15 +21,23 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Ucp\Sdk\Config\RuntimeConfig;
+use Ucp\Sdk\Domain\Http\TransportRequest;
 use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Kernel\Operation\McpTransportBinding;
+use Ucp\Sdk\Kernel\Operation\OperationRegistry;
+use Ucp\Sdk\Kernel\UcpKernel;
+use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 
 /**
  * Serves `/ucp/mcp` from core's Store API MCP server, with the sales channel's access key kept
  * server-side.
  *
- * Nothing here verifies a signature or negotiates: the MCP session methods (`initialize`,
- * `tools/list`, notifications) carry no UCP `meta` and are not signed, and each UCP tool hands its
- * `tools/call` to the SDK kernel, which does both (see UcpMcpToolContext).
+ * A UCP tool's `tools/call` is checked by the SDK kernel the tool hands it to (see
+ * UcpMcpToolContext). Every other message -- the MCP session methods (`initialize`, `tools/list`,
+ * notifications) and calls to core's own toolsets -- is checked here with
+ * `UcpKernel::authenticate()` before core's MCP server sees it: platforms sign every request
+ * (`signatures.md`, "When Signatures Apply"), and under the strict policy an unsigned one is
+ * refused. Checking a UCP tool call here as well would consume its signature nonce twice.
  *
  * @internal
  */
@@ -46,6 +54,9 @@ final class UcpMcpProxyController
         private readonly UcpConfigService $configService,
         private readonly ShopwareVersionDetector $versionDetector,
         private readonly RuntimeConfig $sdkConfiguration,
+        private readonly UcpKernel $ucpKernel,
+        private readonly SymfonyHttpBridge $httpBridge,
+        private readonly OperationRegistry $operations,
     ) {
     }
 
@@ -85,7 +96,34 @@ final class UcpMcpProxyController
             );
         }
 
+        if (!$this->isUcpToolCall($request->getContent())) {
+            $refusal = $this->ucpKernel->authenticate(new TransportRequest(Transport::Mcp, $this->httpBridge->toSdkRequest($request)));
+            if (null !== $refusal) {
+                return SymfonyHttpBridge::toSymfonyResponse($refusal->response);
+            }
+        }
+
         return $this->dispatchToStoreApiMcp($request, $salesChannel['accessKey']);
+    }
+
+    /**
+     * Whether the message is a `tools/call` of a UCP tool, which the SDK kernel checks itself.
+     * Anything this cannot read as one is authenticated here, so a malformed body is refused by the
+     * kernel rather than forwarded.
+     */
+    private function isUcpToolCall(string $body): bool
+    {
+        try {
+            $message = json_decode($body, true, 512, \JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return false;
+        }
+
+        $name = \is_array($message) && McpTransportBinding::METHOD === ($message['method'] ?? null) && \is_array($message['params'] ?? null)
+            ? ($message['params']['name'] ?? null)
+            : null;
+
+        return \is_string($name) && null !== $this->operations->byToolName($name);
     }
 
     private function dispatchToStoreApiMcp(Request $request, string $accessKey): Response

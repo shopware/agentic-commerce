@@ -28,10 +28,41 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Config\SecurityConfig;
+use Ucp\Sdk\Domain\Http\HttpRequest;
+use Ucp\Sdk\Domain\Http\TransportResponse;
+use Ucp\Sdk\Error\JsonRpcErrorRenderer;
+use Ucp\Sdk\Error\ProtocolErrorCode;
+use Ucp\Sdk\Error\RestErrorRenderer;
+use Ucp\Sdk\Error\UcpProtocolException;
+use Ucp\Sdk\Kernel\Operation\OperationRegistry;
+use Ucp\Sdk\Kernel\Pipeline\JsonRpcEnvelopeStage;
+use Ucp\Sdk\Kernel\Pipeline\PipelineStageInterface;
+use Ucp\Sdk\Kernel\Pipeline\StageOrder;
+use Ucp\Sdk\Kernel\RequestContext;
+use Ucp\Sdk\Kernel\ResponseEnvelopeAssembler;
+use Ucp\Sdk\Kernel\UcpKernel;
+use Ucp\Sdk\Module\CatalogModule;
+use Ucp\Sdk\Provider\CatalogProviderInterface;
+use Ucp\Sdk\Service\DiagnosticLoggerInterface;
+use Ucp\Sdk\Service\PublicRequestUriResolverInterface;
+use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
+use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 
 /** @internal */
 final class UcpMcpProxyControllerTest extends TestCase
 {
+    /** What the SDK kernel's signature stage refuses the message with; null lets it pass. */
+    private ?\Throwable $signatureRefusal = null;
+
+    /** @var list<string> the bodies the SDK kernel authenticated */
+    private array $authenticated = [];
+
+    protected function setUp(): void
+    {
+        $this->signatureRefusal = null;
+        $this->authenticated = [];
+    }
+
     public static function setUpBeforeClass(): void
     {
         if (!class_exists('Shopware\\Core\\Framework\\Mcp\\Controller\\StoreApiMcpServerController')) {
@@ -230,7 +261,7 @@ final class UcpMcpProxyControllerTest extends TestCase
             $kernel,
         );
 
-        $request = Request::create('https://shop.example/ucp/mcp?toolsets=ucp,%20,order', Request::METHOD_POST, content: '{}');
+        $request = Request::create('https://shop.example/ucp/mcp?toolsets=ucp,%20,order', Request::METHOD_POST, content: '{"jsonrpc":"2.0","method":"tools/list","id":1}');
 
         $controller->proxy($request);
 
@@ -276,6 +307,62 @@ final class UcpMcpProxyControllerTest extends TestCase
         self::assertSame(Response::HTTP_NO_CONTENT, $response->getStatusCode());
     }
 
+    #[Test]
+    public function testItRefusesASessionMethodTheSdkKernelRefusesWithoutForwardingIt(): void
+    {
+        $this->signatureRefusal = new UcpProtocolException(ProtocolErrorCode::SignatureMissing, 'The request carries no signature.');
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $kernel->expects(self::never())->method('handle');
+        $controller = $this->controller($this->knownDomains(), $this->knownSalesChannels(), new UcpConfig(active: true, enabledTransports: ['mcp']), $kernel);
+
+        $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST, content: '{"jsonrpc":"2.0","id":"init-1","method":"initialize","params":{}}'));
+
+        self::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
+        $payload = json_decode((string) $response->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertSame('init-1', $payload['id']);
+        self::assertSame('signature_missing', $payload['error']['data']['code']);
+    }
+
+    #[Test]
+    public function testItForwardsASessionMethodOnlyAfterTheSdkKernelAuthenticatedIt(): void
+    {
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $kernel->expects(self::once())->method('handle')->willReturn(new Response('proxied'));
+        $controller = $this->controller($this->knownDomains(), $this->knownSalesChannels(), new UcpConfig(active: true, enabledTransports: ['mcp']), $kernel);
+
+        $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST, content: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'));
+
+        self::assertSame('proxied', $response->getContent());
+        self::assertSame(['{"jsonrpc":"2.0","id":1,"method":"tools/list"}'], $this->authenticated);
+    }
+
+    #[Test]
+    public function testItAuthenticatesACallToACoreToolset(): void
+    {
+        $this->signatureRefusal = new UcpProtocolException(ProtocolErrorCode::SignatureMissing, 'The request carries no signature.');
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $kernel->expects(self::never())->method('handle');
+        $controller = $this->controller($this->knownDomains(), $this->knownSalesChannels(), new UcpConfig(active: true, enabledTransports: ['mcp']), $kernel);
+
+        $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp?toolsets=order', Request::METHOD_POST, content: '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"order-search","arguments":{}}}'));
+
+        self::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
+    }
+
+    #[Test]
+    public function testItLeavesAUcpToolCallToTheKernelTheToolHandsItTo(): void
+    {
+        $this->signatureRefusal = new UcpProtocolException(ProtocolErrorCode::SignatureMissing, 'The request carries no signature.');
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $kernel->expects(self::once())->method('handle')->willReturn(new Response('proxied'));
+        $controller = $this->controller($this->knownDomains(), $this->knownSalesChannels(), new UcpConfig(active: true, enabledTransports: ['mcp']), $kernel);
+
+        $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST, content: '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_catalog","arguments":{}}}'));
+
+        self::assertSame('proxied', $response->getContent());
+        self::assertSame([], $this->authenticated, 'Authenticating here as well would consume the signature nonce twice.');
+    }
+
     private function controller(
         SalesChannelDomainCollection $domains,
         SalesChannelCollection $salesChannels,
@@ -291,7 +378,30 @@ final class UcpMcpProxyControllerTest extends TestCase
             $this->configService($config),
             $versionDetector ?? new ShopwareVersionDetector(versionOverride: '6.7.0.0'),
             $sdkConfiguration ?? $this->sdkConfiguration(),
+            $this->ucpKernel(),
+            new SymfonyHttpBridge(),
+            new OperationRegistry([new CatalogModule($this->createMock(CatalogProviderInterface::class))]),
         );
+    }
+
+    private function ucpKernel(): UcpKernel
+    {
+        $signature = $this->createMock(PipelineStageInterface::class);
+        $signature->method('order')->willReturn(StageOrder::SIGNATURE);
+        $signature->method('process')->willReturnCallback(function (RequestContext $context, \Closure $next): TransportResponse {
+            if (null !== $this->signatureRefusal) {
+                throw $this->signatureRefusal;
+            }
+            $this->authenticated[] = $context->request->body;
+
+            return $next($context);
+        });
+        $uris = $this->createMock(PublicRequestUriResolverInterface::class);
+        $uris->method('resolve')->willReturnCallback(static fn (HttpRequest $request): string => $request->absoluteUri);
+        $configs = $this->createMock(RuntimeConfigResolverInterface::class);
+        $configs->method('resolve')->willReturn($this->sdkConfiguration());
+
+        return new UcpKernel([new JsonRpcEnvelopeStage(), $signature], $uris, $configs, new ResponseEnvelopeAssembler(), new RestErrorRenderer(), new JsonRpcErrorRenderer(), $this->createMock(DiagnosticLoggerInterface::class));
     }
 
     private function configService(UcpConfig $config): UcpConfigService
