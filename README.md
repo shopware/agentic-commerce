@@ -308,12 +308,13 @@ separate from UCP catalog operations: UCP handles transactional runtime calls, w
 support catalog ingestion, indexing, and marketplace-style discovery.
 
 Product feeds reuse Shopware's product export infrastructure on Agentic Commerce sales channels. The
-Administration registers two templates:
+Administration registers three templates:
 
 | Provider  | Format                      | File format                                  | Template source                                              |
 | --------- | --------------------------- | -------------------------------------------- | ------------------------------------------------------------ |
 | `open-ai` | OpenAI product feed         | JSONL, one JSON object per valid product row | `agentic-product-export-templates/open-ai/body.json.twig.js` |
 | `google`  | Google Merchant Center feed | XML RSS item feed                            | `agentic-product-export-templates/google/*.xml.twig.js`      |
+| `meta`    | Meta catalog data feed      | XML RSS item feed                            | `agentic-product-export-templates/meta/*.xml.twig.js`        |
 
 The templates are Twig, but they live in `.js` modules that export the template as a string. They
 must reach Shopware byte-exact — the OpenAI feed is JSONL, so newlines are significant — and every
@@ -321,7 +322,7 @@ admin bundler treats a plain JS module identically, whereas an imported `.twig` 
 whitespace collapsed by Shopware's Twig loader.
 
 The feed URL is the Shopware product export URL shown in the Agentic Commerce sales-channel detail.
-It must be publicly reachable by the feed consumer and is not signed by UCP. Product links in both
+It must be publicly reachable by the feed consumer and is not signed by UCP. Product links in all
 feeds include `referringSalesChannel` and preserve configured affiliate/campaign codes so downstream
 orders and customers can be attributed to the Agentic Commerce channel.
 
@@ -336,10 +337,20 @@ image URLs, availability, price/sale price, condition, brand, GTIN/MPN or `ident
 category path, item group, variant attributes, custom labels, and shipping data derived from the
 sales-channel context.
 
+Meta XML rows use Meta's own value spaces (`in stock` / `out of stock`, Meta's condition, gender and
+age-group values) and leave out Google-only fields. Sold-out products stay in the feed as
+`out of stock`, because Meta deletes every item a scheduled feed no longer contains. The Meta
+template lists variants grouped by `item_group_id` instead of parent products, and maps variant
+properties through its own settings (`SwagAgenticCommerce.metaProductExport`). It emits no
+`native_commerce`, `checkout_url` or `product_disclosures`.
+
 Feed generation, scheduling, caching, and invalidation are owned by Shopware's product export
 subsystem. The plugin supplies provider-specific templates, provider context, JSONL normalization,
-and validation. Template defaults set `generateByCronjob: false` and `interval: 86400`; merchants
-can adjust export behavior through the normal Shopware product export configuration.
+and validation. Template defaults set `generateByCronjob: true` and `interval: 86400`, so the
+scheduled task rebuilds the file daily; with the cronjob off, the feed URL builds the file once and
+then serves it unchanged unless the interval is `0`. Exports created before this default keep their
+stored setting. Merchants can adjust export behavior through the normal Shopware product export
+configuration.
 
 ## Troubleshooting
 
