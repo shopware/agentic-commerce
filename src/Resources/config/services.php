@@ -16,6 +16,7 @@ use Shopware\Core\Checkout\Cart\SalesChannel\CartItemRemoveRoute;
 use Shopware\Core\Checkout\Cart\SalesChannel\CartItemUpdateRoute;
 use Shopware\Core\Checkout\Cart\SalesChannel\CartLoadRoute;
 use Shopware\Core\Checkout\Cart\SalesChannel\CartOrderRoute;
+use Shopware\Core\Checkout\Cart\SalesChannel\ShippingCostRoute;
 use Shopware\Core\Checkout\Customer\SalesChannel\AbstractRegisterRoute;
 use Shopware\Core\Checkout\Customer\SalesChannel\RegisterRoute;
 use Shopware\Core\Checkout\Order\SalesChannel\AbstractOrderRoute;
@@ -114,6 +115,7 @@ use Swag\AgenticCommerce\Ucp\Config\SystemConfigLegacyConfigStore;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedResponseListener;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareShippingOptions;
 use Swag\AgenticCommerce\Ucp\Http\ShopwareRequestUriExtractor;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTaskHandler;
@@ -288,6 +290,11 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(CheckoutLegalLinkBuilder::class)
         ->arg('$cmsPageRepository', service('cms_page.repository'));
+
+    // The store-api shipping cost route prices every shipping method for the cart; it exists since
+    // Shopware 6.7.11, and without it the checkout offers only the method its context has.
+    $services->set(ShopwareShippingOptions::class)
+        ->arg('$shippingCostRoute', service(ShippingCostRoute::class)->nullOnInvalid());
 
     // Promotions change the cart totals, so ShopwareCartProvider and ShopwareCheckoutProvider apply
     // the codes and there is no discount provider; the module alone advertises the discount capability.

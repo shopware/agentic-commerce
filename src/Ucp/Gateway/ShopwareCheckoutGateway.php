@@ -34,6 +34,10 @@ use Ucp\Sdk\Kernel\RequestContext;
  * as they do for a cart. What the checkout adds, the buyer, the shipping and billing address and
  * whether the checkout was canceled, lives next to the cart in the context's payload.
  *
+ * Fulfillment (`shopping/extensions/fulfillment.md`) is the context's shipping method: the options
+ * are the shipping methods the cart can use, selecting one switches the context to it, and the
+ * destination is the stored shipping address.
+ *
  * @internal
  */
 #[Package('checkout')]
@@ -48,6 +52,8 @@ final class ShopwareCheckoutGateway
         private readonly CheckoutContinueUrlBuilderInterface $continueUrlBuilder,
         private readonly CheckoutLegalLinkBuilder $legalLinkBuilder,
         private readonly ContextTokenGenerator $contextTokenGenerator,
+        private readonly ShopwareShippingOptions $shippingOptions,
+        private readonly ShopwareFulfillmentMapper $fulfillmentMapper,
     ) {
     }
 
@@ -72,7 +78,7 @@ final class ShopwareCheckoutGateway
 
             $existing = $this->sessionStore->load($context->getToken(), $context->getSalesChannelId(), $context->getCustomer()?->getId());
             if ([] !== $existing && !$this->sessionStore->isCanceled($existing)) {
-                return $this->open($cart, $context, $cartId, $this->sessionStore->buyer($existing), $this->storedAddress($existing));
+                return $this->open($cart, $context, $cartId, $this->sessionStore->buyer($existing), $this->storedAddress($existing), destinationId: $this->sessionStore->shippingDestinationId($existing));
             }
 
             $submittedCodes = null;
@@ -81,10 +87,20 @@ final class ShopwareCheckoutGateway
             [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($this->contextTokenGenerator->generate(), $command->lineItems, $submittedCodes ?? [], $requestContext);
         }
 
-        $addresses = $this->addressResolver->resolveAddresses($this->fulfillment($command->extensions), null, $command->payment);
-        $this->sessionStore->saveSession($context, false, $command->buyer, $addresses['billing'], $addresses['shipping']);
+        $fulfillment = $this->fulfillment($command->extensions);
+        $selection = FulfillmentSelection::read($fulfillment, null, fn (): array => $this->optionIds($cart, $context));
+        if (null !== $selection->shippingMethodId) {
+            $this->shippingOptions->select($selection->shippingMethodId, $context);
+            [$context, $cart] = $this->cartGateway->loadCheckoutCart($context->getToken(), $requestContext);
+        }
 
-        return $this->open($cart, $context, $context->getToken(), $command->buyer, $addresses['billing'] ?? $addresses['shipping'], $submittedCodes);
+        // A refused destination is not replaced by another one of the request.
+        $addresses = $this->addressResolver->resolveAddresses($selection->rejectsDestination ? null : $fulfillment, null, $command->payment);
+        $this->sessionStore->saveSession($context, false, $command->buyer, $addresses['billing'], $addresses['shipping']);
+        $destinationId = $selection->carriesDestination && !$selection->rejectsDestination ? $selection->destinationId : null;
+        $this->sessionStore->saveShippingDestinationId($context, $destinationId);
+
+        return $this->open($cart, $context, $context->getToken(), $command->buyer, $addresses['shipping'], $submittedCodes, $selection->rejections, [] !== $selection->rejections ? CheckoutStatus::Incomplete : null, $destinationId);
     }
 
     /**
@@ -100,32 +116,56 @@ final class ShopwareCheckoutGateway
 
         $buyer = $this->sessionStore->buyer($metadata);
 
-        return $this->open($cart, $context, $id, $buyer, $this->storedAddress($metadata));
+        return $this->open($cart, $context, $id, $buyer, $this->storedAddress($metadata), destinationId: $this->sessionStore->shippingDestinationId($metadata));
     }
 
     /**
      * The request replaces line items, discount codes and buyer, as the specification's "Update
-     * Checkout" defines. The address is kept until a new one replaces it, because the response does
-     * not carry it back to the platform.
+     * Checkout" defines. The address is kept until a new one replaces it (decision K9).
+     *
+     * A fulfillment selection the checkout does not recognize rejects the whole update: the
+     * checkout is returned unchanged with a recoverable error, as `shopping/extensions/fulfillment.md`
+     * ("Selection and Location Identity") requires for a rejected Update.
      *
      * @throws ResourceNotFoundException when no checkout was created under this id
      * @throws BusinessOutcomeException  when the checkout was canceled, or a requested product did not end up in the cart
      */
     public function update(CheckoutUpdateCommand $command, RequestContext $requestContext): Checkout
     {
-        [, , $metadata] = $this->load($command->id, $requestContext);
+        [$currentContext, $currentCart, $metadata] = $this->load($command->id, $requestContext);
 
         if ($this->sessionStore->isCanceled($metadata)) {
             throw new BusinessOutcomeException('checkout_canceled', 'Canceled checkout sessions cannot be updated.');
         }
 
+        $fulfillment = $this->fulfillment($command->extensions);
+        $currentAddress = $this->storedAddress($metadata);
+        $currentDestinationId = $this->sessionStore->shippingDestinationId($metadata);
+        $selection = FulfillmentSelection::read(
+            $fulfillment,
+            null !== $currentAddress ? $currentDestinationId ?? ShopwareFulfillmentMapper::destinationId($currentAddress) : null,
+            fn (): array => $this->optionIds($currentCart, $currentContext),
+        );
+
+        if ([] !== $selection->rejections) {
+            return $this->open($currentCart, $currentContext, $command->id, $this->sessionStore->buyer($metadata), $currentAddress, null, $selection->rejections, CheckoutStatus::Incomplete, $currentDestinationId);
+        }
+
+        if (null !== $selection->shippingMethodId) {
+            $this->shippingOptions->select($selection->shippingMethodId, $currentContext);
+        }
+
         $submittedCodes = $this->discountCodes($command->extensions);
         [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($command->id, $command->lineItems, $submittedCodes ?? [], $requestContext);
 
-        $addresses = $this->addressResolver->resolveAddresses($this->fulfillment($command->extensions), $metadata, $command->payment);
+        $addresses = $this->addressResolver->resolveAddresses($fulfillment, $metadata, $command->payment);
         $this->sessionStore->saveSession($context, false, $command->buyer, $addresses['billing'], $addresses['shipping']);
+        if ($selection->carriesDestination) {
+            $this->sessionStore->saveShippingDestinationId($context, $selection->destinationId);
+            $currentDestinationId = $selection->destinationId;
+        }
 
-        return $this->open($cart, $context, $command->id, $command->buyer, $addresses['billing'] ?? $addresses['shipping'], $submittedCodes);
+        return $this->open($cart, $context, $command->id, $command->buyer, $addresses['shipping'], $submittedCodes, destinationId: $currentDestinationId);
     }
 
     /**
@@ -155,7 +195,7 @@ final class ShopwareCheckoutGateway
             MessageSeverity::Recoverable,
         );
 
-        return $this->open($cart, $context, $command->id, $buyer, $address, null, [$refusal], CheckoutStatus::Incomplete);
+        return $this->open($cart, $context, $command->id, $buyer, $address, null, [$refusal], CheckoutStatus::Incomplete, $this->sessionStore->shippingDestinationId($metadata));
     }
 
     /**
@@ -199,6 +239,7 @@ final class ShopwareCheckoutGateway
      * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null $address
      * @param list<string>|null                                                                                   $submittedCodes
      * @param list<Message>                                                                                       $messages
+     * @param string|null                                                                                         $destinationId  the `id` the platform gave the address, if any
      */
     private function open(
         ShopwareCart $cart,
@@ -209,8 +250,10 @@ final class ShopwareCheckoutGateway
         ?array $submittedCodes = null,
         array $messages = [],
         ?CheckoutStatus $forcedStatus = null,
+        ?string $destinationId = null,
     ): Checkout {
         [$status, $missing] = $this->mapper->readiness($cart, $buyer, null !== $address);
+        $fulfillment = $this->fulfillmentMapper->toFulfillment($cart, $context, $address, $destinationId, $this->shippingOptions->forCart($cart, $context));
 
         return $this->mapper->toCheckout(
             $cart,
@@ -222,6 +265,7 @@ final class ShopwareCheckoutGateway
             $this->legalLinkBuilder->build($context),
             [...$missing, ...$messages],
             $submittedCodes,
+            $fulfillment,
         );
     }
 
@@ -260,6 +304,14 @@ final class ShopwareCheckoutGateway
     private function storedAddress(array $metadata): ?array
     {
         return $this->sessionStore->guestShippingAddress($metadata) ?? $this->sessionStore->guestAddress($metadata);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function optionIds(ShopwareCart $cart, SalesChannelContext $context): array
+    {
+        return array_map(static fn (ShippingOption $option): string => $option->id, $this->shippingOptions->forCart($cart, $context));
     }
 
     /**

@@ -9,16 +9,34 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Checkout\Cart\Cart;
+use Shopware\Core\Checkout\Cart\Delivery\Struct\Delivery;
+use Shopware\Core\Checkout\Cart\Delivery\Struct\DeliveryCollection;
+use Shopware\Core\Checkout\Cart\Delivery\Struct\DeliveryDate;
+use Shopware\Core\Checkout\Cart\Delivery\Struct\DeliveryPosition;
+use Shopware\Core\Checkout\Cart\Delivery\Struct\DeliveryPositionCollection;
+use Shopware\Core\Checkout\Cart\Delivery\Struct\ShippingCost;
+use Shopware\Core\Checkout\Cart\Delivery\Struct\ShippingCostCollection;
+use Shopware\Core\Checkout\Cart\Delivery\Struct\ShippingLocation;
 use Shopware\Core\Checkout\Cart\LineItem\LineItem;
+use Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice;
+use Shopware\Core\Checkout\Cart\SalesChannel\AbstractShippingCostRoute;
+use Shopware\Core\Checkout\Cart\SalesChannel\ShippingCostRouteResponse;
+use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTaxCollection;
+use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRuleCollection;
+use Shopware\Core\Checkout\Shipping\ShippingMethodEntity;
 use Shopware\Core\Content\Product\SalesChannel\AbstractProductListRoute;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
+use Shopware\Core\Framework\Validation\DataBag\RequestDataBag;
+use Shopware\Core\System\Country\CountryEntity;
 use Shopware\Core\System\Currency\CurrencyEntity;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
+use Shopware\Core\System\SalesChannel\ContextTokenResponse;
+use Shopware\Core\System\SalesChannel\SalesChannel\AbstractContextSwitchRoute;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Shopware\Core\System\SystemConfig\SystemConfigService;
@@ -39,6 +57,8 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutMapper;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareFulfillmentMapper;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareShippingOptions;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
@@ -80,11 +100,17 @@ final class ShopwareCheckoutGatewayTest extends TestCase
 
     private RecordingCartDeleteRoute $deleteRoute;
 
+    /**
+     * @var list<string> the shipping methods the context was switched to
+     */
+    private array $switchedShippingMethods = [];
+
     private ShopwareCheckoutGateway $gateway;
 
     protected function setUp(): void
     {
         $this->persisted = [];
+        $this->switchedShippingMethods = [];
         $this->cart = new Cart('cart-token');
         $this->deleteRoute = new RecordingCartDeleteRoute();
         $this->gateway = $this->buildGateway();
@@ -219,7 +245,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
 
         $checkout = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], extensions: ['discounts' => ['codes' => ['SUMMER10']]]), self::requestContext());
 
-        self::assertSame(['discounts' => ['codes' => ['SUMMER10']]], $checkout->extensions);
+        self::assertSame(['codes' => ['SUMMER10']], $checkout->extensions['discounts']);
     }
 
     #[Test]
@@ -295,6 +321,76 @@ final class ShopwareCheckoutGatewayTest extends TestCase
         $this->gateway->complete(new CheckoutCompleteCommand('cart-token', new Payment()), self::requestContext());
     }
 
+    #[Test]
+    public function testTheCheckoutReportsTheShippingAddressAndTheShippingMethodsAsFulfillment(): void
+    {
+        $this->deliverProductA();
+
+        $checkout = $this->gateway->create(new CheckoutCreateCommand(
+            [$this->ucpLineItem('product-a', 1)],
+            extensions: ['fulfillment' => ['methods' => [['type' => 'shipping', 'destinations' => [['id' => 'dest_home'] + self::DESTINATION]]]]],
+        ), self::requestContext());
+        $read = $this->gateway->get('cart-token', self::requestContext());
+
+        foreach ([$checkout, $read] as $reported) {
+            $method = $reported->extensions['fulfillment']['methods'][0];
+            self::assertSame(['product-a'], $method['line_item_ids']);
+            self::assertSame('dest_home', $method['selected_destination_id']);
+            self::assertSame('dest_home', $method['destinations'][0]['id']);
+            self::assertSame('standard', $method['groups'][0]['selected_option_id']);
+            self::assertSame(['standard', 'express'], array_column($method['groups'][0]['options'], 'id'));
+        }
+    }
+
+    #[Test]
+    public function testAnUpdateSelectingAnOfferedOptionSwitchesTheShippingMethod(): void
+    {
+        $this->deliverProductA();
+        $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::requestContext());
+
+        $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], extensions: [
+            'fulfillment' => ['methods' => [['id' => 'shipping', 'line_item_ids' => ['product-a'], 'groups' => [['id' => 'shipping', 'selected_option_id' => 'express']]]]],
+        ]), self::requestContext());
+
+        self::assertSame(['express'], $this->switchedShippingMethods);
+    }
+
+    #[Test]
+    public function testAnUpdateWithAnUnknownDestinationLeavesTheCheckoutUnchanged(): void
+    {
+        $this->deliverProductA();
+        $this->gateway->create(new CheckoutCreateCommand(
+            [$this->ucpLineItem('product-a', 1)],
+            buyer: new Buyer(email: 'ada@example.com'),
+            extensions: ['fulfillment' => ['methods' => [['type' => 'shipping', 'destinations' => [['id' => 'dest_home'] + self::DESTINATION]]]]],
+        ), self::requestContext());
+
+        $checkout = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], new Buyer(email: 'grace@example.com'), extensions: [
+            'fulfillment' => ['methods' => [['id' => 'shipping', 'line_item_ids' => ['product-a'], 'selected_destination_id' => 'dest_elsewhere']]],
+        ]), self::requestContext());
+
+        self::assertSame(CheckoutStatus::Incomplete, $checkout->status);
+        self::assertSame('ada@example.com', $checkout->buyer?->email);
+        self::assertSame('ada@example.com', $this->gateway->get('cart-token', self::requestContext())->buyer?->email);
+        self::assertSame('dest_home', $checkout->extensions['fulfillment']['methods'][0]['selected_destination_id']);
+        self::assertSame(['$.fulfillment.methods[0].selected_destination_id'], array_map(static fn (Message $message): ?string => $message->path, $checkout->messages));
+        self::assertSame(MessageSeverity::Recoverable, $checkout->messages[0]->severity);
+    }
+
+    #[Test]
+    public function testAnUpdateWithAnOptionTheCheckoutDoesNotOfferSwitchesNothing(): void
+    {
+        $this->deliverProductA();
+        $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::requestContext());
+
+        $checkout = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], extensions: [
+            'fulfillment' => ['methods' => [['id' => 'shipping', 'line_item_ids' => ['product-a'], 'groups' => [['id' => 'shipping', 'selected_option_id' => 'drone']]]]],
+        ]), self::requestContext());
+
+        self::assertSame([], $this->switchedShippingMethods);
+        self::assertContains('$.fulfillment.methods[0].groups[0].selected_option_id', array_map(static fn (Message $message): ?string => $message->path, $checkout->messages));
+    }
+
     private function buildGateway(): ShopwareCheckoutGateway
     {
         $persister = $this->createMock(SalesChannelContextPersister::class);
@@ -337,7 +433,68 @@ final class ShopwareCheckoutGatewayTest extends TestCase
                 $this->createMock(EntityRepository::class),
             ),
             new ContextTokenGenerator(),
+            new ShopwareShippingOptions($this->contextSwitchRoute(), $this->shippingCostRoute()),
+            new ShopwareFulfillmentMapper(),
         );
+    }
+
+    private function contextSwitchRoute(): AbstractContextSwitchRoute
+    {
+        $route = $this->createMock(AbstractContextSwitchRoute::class);
+        $route->method('switchContext')->willReturnCallback(function (RequestDataBag $data): ContextTokenResponse {
+            $this->switchedShippingMethods[] = $data->getString('shippingMethodId');
+
+            return new ContextTokenResponse('cart-token');
+        });
+
+        return $route;
+    }
+
+    /**
+     * Prices `standard` at 4.95 and `express` at 12.95, whatever the cart.
+     */
+    private function shippingCostRoute(): AbstractShippingCostRoute
+    {
+        $date = new DeliveryDate(new \DateTimeImmutable('2026-12-10'), new \DateTimeImmutable('2026-12-12'));
+        $costs = new ShippingCostCollection();
+        $costs->set('standard', new ShippingCost(self::price(4.95), $date, self::shippingMethod('standard')));
+        $costs->set('express', new ShippingCost(self::price(12.95), $date, self::shippingMethod('express')));
+
+        $route = $this->createMock(AbstractShippingCostRoute::class);
+        $route->method('shippingCostsCart')->willReturn(new ShippingCostRouteResponse($costs));
+
+        return $route;
+    }
+
+    /**
+     * Shopware delivers `product-a` with the context's shipping method.
+     */
+    private function deliverProductA(): void
+    {
+        $date = new DeliveryDate(new \DateTimeImmutable('2026-12-10'), new \DateTimeImmutable('2026-12-12'));
+        $country = new CountryEntity();
+        $country->setId('country-id');
+        $positions = new DeliveryPositionCollection([
+            new DeliveryPosition('product-a', $this->productLineItem('product-a', 'product-a', 1), 1, self::price(10.0), $date),
+        ]);
+
+        $this->cart->setDeliveries(new DeliveryCollection([
+            new Delivery($positions, $date, self::shippingMethod('standard'), ShippingLocation::createFromCountry($country), self::price(4.95)),
+        ]));
+    }
+
+    private static function shippingMethod(string $id): ShippingMethodEntity
+    {
+        $method = new ShippingMethodEntity();
+        $method->setId($id);
+        $method->setName(ucfirst($id));
+
+        return $method;
+    }
+
+    private static function price(float $total): CalculatedPrice
+    {
+        return new CalculatedPrice($total, $total, new CalculatedTaxCollection(), new TaxRuleCollection());
     }
 
     private function salesChannelContext(): SalesChannelContext
@@ -353,6 +510,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
         $context->method('getCurrency')->willReturn($currency);
         $context->method('getSalesChannelId')->willReturn('sales-channel-id');
         $context->method('getSalesChannel')->willReturn($salesChannel);
+        $context->method('getShippingMethod')->willReturn(self::shippingMethod('standard'));
 
         return $context;
     }

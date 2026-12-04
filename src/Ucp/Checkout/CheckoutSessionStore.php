@@ -19,6 +19,7 @@ final class CheckoutSessionStore
     private const STATUS_KEY = 'status';
     private const STATUS_OPEN = 'open';
     private const STATUS_CANCELED = 'canceled';
+    private const SHIPPING_DESTINATION_ID_KEY = 'shippingDestinationId';
 
     public function __construct(
         private readonly SalesChannelContextPersister $persister,
@@ -161,6 +162,27 @@ final class CheckoutSessionStore
     public function guestShippingAddress(array $metadata): ?array
     {
         return $this->storedAddress($metadata['guestShippingAddress'] ?? null);
+    }
+
+    /**
+     * The `id` the platform gave the shipping destination it sent, null when it gave none.
+     *
+     * @param array<string, mixed> $metadata
+     */
+    public function shippingDestinationId(array $metadata): ?string
+    {
+        $id = $metadata[self::SHIPPING_DESTINATION_ID_KEY] ?? null;
+
+        return \is_string($id) && '' !== $id ? $id : null;
+    }
+
+    /**
+     * Stored next to the address it names, and replaced with it: a new address without an `id`
+     * clears the one before.
+     */
+    public function saveShippingDestinationId(SalesChannelContext $context, ?string $id): void
+    {
+        $this->save($context, [self::SHIPPING_DESTINATION_ID_KEY => $id]);
     }
 
     /**

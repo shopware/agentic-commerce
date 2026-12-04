@@ -21,7 +21,7 @@ use Ucp\Sdk\Domain\Common\Message;
  *
  * Line items, totals, discounts and cart messages come from `ShopwareCartMapper`, so a cart and
  * the checkout made from it report the same numbers. What a checkout adds is its status, the
- * buyer, the links and the `continue_url`.
+ * buyer, the links, the `continue_url` and the `fulfillment` member.
  *
  * @internal
  */
@@ -65,9 +65,10 @@ final class ShopwareCheckoutMapper
     }
 
     /**
-     * @param list<Link>        $legalLinks
-     * @param list<Message>     $messages       reported after the cart's own messages
-     * @param list<string>|null $submittedCodes the discount codes the request carried; null reports the codes the cart holds
+     * @param list<Link>                $legalLinks
+     * @param list<Message>             $messages       reported after the cart's own messages
+     * @param list<string>|null         $submittedCodes the discount codes the request carried; null reports the codes the cart holds
+     * @param array<string, mixed>|null $fulfillment    the `fulfillment` member, as `ShopwareFulfillmentMapper` writes it
      */
     public function toCheckout(
         ShopwareCart $cart,
@@ -79,8 +80,13 @@ final class ShopwareCheckoutMapper
         array $legalLinks,
         array $messages = [],
         ?array $submittedCodes = null,
+        ?array $fulfillment = null,
     ): Checkout {
         $ucpCart = $this->cartMapper->toCart($cart, $context, $submittedCodes);
+        $extensions = null !== $ucpCart->discounts ? ['discounts' => $this->discounts($ucpCart->discounts)] : [];
+        if (null !== $fulfillment) {
+            $extensions['fulfillment'] = $fulfillment;
+        }
 
         return new Checkout(
             $checkoutId,
@@ -92,7 +98,7 @@ final class ShopwareCheckoutMapper
             $buyer,
             messages: [...$ucpCart->messages, ...$messages],
             continueUrl: $continueUrl,
-            extensions: null !== $ucpCart->discounts ? ['discounts' => $this->discounts($ucpCart->discounts)] : [],
+            extensions: $extensions,
         );
     }
 
