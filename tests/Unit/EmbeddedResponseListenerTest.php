@@ -26,8 +26,8 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Ucp\Sdk\Error\RestErrorRenderer;
 
 /** @internal */
 final class EmbeddedResponseListenerTest extends TestCase
@@ -70,6 +70,7 @@ final class EmbeddedResponseListenerTest extends TestCase
         $this->listener = new EmbeddedResponseListener(
             new UcpConfigService($repository, $legacyStore),
             new SalesChannelDomainResolver($domainRepository),
+            new RestErrorRenderer(),
         );
     }
 
@@ -123,6 +124,7 @@ final class EmbeddedResponseListenerTest extends TestCase
         $listener = new EmbeddedResponseListener(
             new UcpConfigService($ucpConfigRepository, $this->createStub(LegacyConfigStoreInterface::class)),
             new SalesChannelDomainResolver($domainRepository),
+            new RestErrorRenderer(),
         );
         $embeddedCartRequest = Request::create('https://shop.example/ucp/embedded/cart/cart-id');
         $embeddedCartRequest->attributes->set(RequestTransformer::ORIGINAL_REQUEST_URI, '/de/ucp/embedded/cart/cart-id');
@@ -278,14 +280,14 @@ final class EmbeddedResponseListenerTest extends TestCase
             HttpKernelInterface::MAIN_REQUEST,
         );
 
-        try {
-            $this->listener->onKernelRequest($event);
-            self::fail('Expected the disabled embedded transport to be refused.');
-        } catch (NotFoundHttpException $exception) {
-            self::assertSame('Embedded transport is not enabled.', $exception->getMessage());
-        }
+        $this->listener->onKernelRequest($event);
 
-        self::assertFalse($event->hasResponse());
+        $response = $event->getResponse();
+        self::assertNotNull($response);
+        self::assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
+        self::assertSame('application/json', $response->headers->get('Content-Type'));
+        self::assertSame(['code' => 'endpoint_not_found', 'content' => 'This endpoint is not available.'], json_decode((string) $response->getContent(), true));
+        self::assertFalse($response->headers->has('Access-Control-Allow-Origin'));
     }
 
     /**

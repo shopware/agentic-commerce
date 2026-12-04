@@ -100,7 +100,11 @@ export function advertisedTransports(profile: UcpProfileDocument['ucp']): string
     return Object.values(profile.services).flat().map(service => service.transport).sort();
 }
 
-/** Every endpoint a profile advertises. */
+/**
+ * Every endpoint a profile advertises. An embedded binding carries none: the business schema
+ * requires `endpoint` for REST, MCP and A2A only (`service.json#/$defs/business_schema`), and the
+ * overview's business profile example publishes the embedded binding without one.
+ */
 export function advertisedEndpoints(profile: UcpProfileDocument['ucp']): string[] {
-    return Object.values(profile.services).flat().map(service => service.endpoint);
+    return Object.values(profile.services).flat().flatMap(service => service.endpoint === undefined ? [] : [service.endpoint]);
 }

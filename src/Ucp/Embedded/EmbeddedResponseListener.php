@@ -13,8 +13,12 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Error\ProtocolErrorCatalog;
+use Ucp\Sdk\Error\ProtocolErrorCode;
+use Ucp\Sdk\Error\RestErrorRenderer;
+use Ucp\Sdk\Error\UcpProtocolException;
+use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 
 /** @internal */
 #[Package('checkout')]
@@ -23,6 +27,7 @@ final class EmbeddedResponseListener
     public function __construct(
         private readonly UcpConfigService $configService,
         private readonly SalesChannelDomainResolver $domainResolver,
+        private readonly RestErrorRenderer $errors,
     ) {
     }
 
@@ -36,10 +41,14 @@ final class EmbeddedResponseListener
         $config = $this->configService->getConfig($this->domainResolver->resolveByRequest($request)?->salesChannelId);
         $origin = $request->headers->get('origin');
 
-        // The SDK's EmbeddedController refuses a disabled transport the same way, but a preflight
-        // never reaches it: this listener, or else Shopware's CorsListener, answers OPTIONS first.
+        // The same `404 endpoint_not_found` the SDK's EmbeddedController answers a disabled
+        // transport with, but a preflight never reaches it: this listener, or else Shopware's
+        // CorsListener, answers OPTIONS first. Set as a response rather than thrown, so the
+        // refusal still passes through onKernelResponse() and carries the embedded headers.
         if (!$this->servesEmbeddedTransport($config)) {
-            throw new NotFoundHttpException('Embedded transport is not enabled.');
+            $event->setResponse($this->transportNotServed());
+
+            return;
         }
 
         if ([] === $config->embeddedAllowedOrigins) {
@@ -107,6 +116,13 @@ final class EmbeddedResponseListener
     private function servesEmbeddedTransport(UcpConfig $config): bool
     {
         return \in_array(Transport::Embedded, $config->runtimeTransports(), true);
+    }
+
+    private function transportNotServed(): Response
+    {
+        return SymfonyHttpBridge::toSymfonyResponse(
+            $this->errors->render(ProtocolErrorCatalog::resolve(new UcpProtocolException(ProtocolErrorCode::EndpointNotFound))),
+        );
     }
 
     private function forbidden(string $message): JsonResponse

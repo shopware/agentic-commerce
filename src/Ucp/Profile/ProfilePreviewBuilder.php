@@ -21,8 +21,9 @@ use Ucp\Sdk\Service\SigningKeyManagerInterface;
  * the admin. The config may be unsaved; nothing is persisted.
  *
  * A config that serves nothing -- inactive, every capability unticked, or no available transport
- * -- is answered `404` by discovery. The preview shows it as a profile without services,
- * capabilities and payment handlers instead, still carrying the channel's published keys.
+ * -- publishes a profile without services, capabilities and payment handlers, still carrying the
+ * channel's published keys. The SDK cannot build that one, so discovery serves it from
+ * {@see servingNothing()} through {@see ServingNothingProfileListener}.
  *
  * @internal
  */
@@ -44,17 +45,38 @@ final class ProfilePreviewBuilder
     public function build(UcpConfig $config, string $baseUri, string $salesChannelId): array
     {
         $runtimeConfig = $this->runtimeConfigs->forChannel($config, $salesChannelId, $baseUri);
-        $keys = $this->publishedKeys($config->resolveBaseUri($baseUri), $salesChannelId);
-
         if (null === $runtimeConfig) {
-            $pack = $this->packs->get(ShopwareRuntimeConfigResolver::PRIMARY_VERSION);
-
-            return $pack->profileCodec()->encode(new BusinessProfile($pack->version()->value, keys: $keys));
+            return $this->emptyProfile($config, $baseUri, $salesChannelId);
         }
 
         $pack = $this->packs->get($runtimeConfig->protocol->primaryVersion);
 
-        return $pack->profileCodec()->encode($this->profileBuilder->build($runtimeConfig, $pack, $keys));
+        return $pack->profileCodec()->encode($this->profileBuilder->build($runtimeConfig, $pack, $this->publishedKeys($config->resolveBaseUri($baseUri), $salesChannelId)));
+    }
+
+    /**
+     * The profile document of a config that serves nothing, or null when the config serves
+     * something and the SDK builds the profile.
+     *
+     * @return array<array-key, mixed>|null
+     */
+    public function servingNothing(UcpConfig $config, string $baseUri, string $salesChannelId): ?array
+    {
+        if (null !== $this->runtimeConfigs->forChannel($config, $salesChannelId, $baseUri)) {
+            return null;
+        }
+
+        return $this->emptyProfile($config, $baseUri, $salesChannelId);
+    }
+
+    /**
+     * @return array<array-key, mixed>
+     */
+    private function emptyProfile(UcpConfig $config, string $baseUri, string $salesChannelId): array
+    {
+        $pack = $this->packs->get(ShopwareRuntimeConfigResolver::PRIMARY_VERSION);
+
+        return $pack->profileCodec()->encode(new BusinessProfile($pack->version()->value, keys: $this->publishedKeys($config->resolveBaseUri($baseUri), $salesChannelId)));
     }
 
     /**
