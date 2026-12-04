@@ -95,6 +95,16 @@ final class ShopwareCheckoutGateway
 
             $existing = $this->sessionStore->load($context->getToken(), $context->getSalesChannelId(), $context->getCustomer()?->getId());
             if ([] !== $existing && !$this->sessionStore->isCanceled($existing)) {
+                if (null !== $this->completionStore->completedOrderId($cartId)) {
+                    return $this->get($cartId, $requestContext);
+                }
+
+                // A completion that was refused after the guest registered moved the cart to a rotated token.
+                $token = $this->sessionStore->contextToken($existing, $cartId);
+                if ($token !== $context->getToken()) {
+                    [$context, $cart] = $this->cartGateway->loadCheckoutCart($token, $requestContext);
+                }
+
                 return $this->open($cart, $context, $cartId, $this->sessionStore->buyer($existing), $this->storedAddress($existing));
             }
 

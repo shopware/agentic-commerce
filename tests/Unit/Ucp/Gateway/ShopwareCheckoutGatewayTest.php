@@ -206,6 +206,35 @@ final class ShopwareCheckoutGatewayTest extends TestCase
     }
 
     #[Test]
+    public function testConvertingACartWhoseCheckoutIsCompletedAnswersTheCompletedCheckout(): void
+    {
+        $this->cart->add($this->productLineItem('line-a', 'product-a', 1));
+        $this->persisted['cart-token'] = ['swagAgenticCommerce' => ['ucpCart' => ['registered' => true]]];
+        $this->placeOrderForCheckout();
+
+        $checkout = $this->gateway->create(new CheckoutCreateCommand(cartId: 'cart-token'), self::requestContext());
+
+        self::assertSame(CheckoutStatus::Completed, $checkout->status);
+        self::assertSame(self::ORDER_ID, $checkout->order['id'] ?? null);
+    }
+
+    #[Test]
+    public function testConvertingACartReadsTheCheckoutUnderTheTokenItWasMovedTo(): void
+    {
+        $this->cart->add($this->productLineItem('line-a', 'product-a', 1));
+        $this->persisted['cart-token'] = ['swagAgenticCommerce' => ['ucpCart' => ['registered' => true]]];
+        $this->createReadyCheckout();
+        $this->persisted['cart-token']['swagAgenticCommerce']['ucpCheckout']['shopwareContextToken'] = 'rotated-token';
+        $this->persisted['rotated-token'] = ['swagAgenticCommerce' => ['ucpCheckout' => $this->persisted['cart-token']['swagAgenticCommerce']['ucpCheckout']]];
+
+        $checkout = $this->gateway->create(new CheckoutCreateCommand(cartId: 'cart-token'), self::requestContext());
+
+        self::assertSame('cart-token', $checkout->id);
+        self::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
+        self::assertSame(1, $checkout->lineItems[0]->quantity);
+    }
+
+    #[Test]
     public function testACartIdNoCartWasCreatedUnderIsNotFound(): void
     {
         $this->expectException(ResourceNotFoundException::class);

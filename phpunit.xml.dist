@@ -53,27 +53,10 @@
             <file>src/Ucp/Adapter/ShopwareOrderAdapter.php</file>
             <file>src/Ucp/Capability/CapabilityGuard.php</file>
             <file>src/Ucp/Capability/OrderCapability.php</file>
-            <file>src/Ucp/Capability/PaymentTokenizationCapability.php</file>
-            <file>src/Ucp/Checkout/CheckoutCompleter.php</file>
             <file>src/Ucp/Checkout/CheckoutWebhookUrlGuard.php</file>
-            <file>src/Ucp/Checkout/OrderPermalinkBuilder.php</file>
-            <file>src/Ucp/Checkout/Payment/AbstractCompletionPaymentApplier.php</file>
-            <file>src/Ucp/Checkout/Payment/AdvertisedPaymentHandlers.php</file>
-            <file>src/Ucp/Checkout/Payment/CheckoutPaymentSelector.php</file>
-            <file>src/Ucp/Checkout/Payment/CompletionPaymentGate.php</file>
-            <file>src/Ucp/Checkout/Payment/CompletionPaymentProcessor.php</file>
-            <file>src/Ucp/Checkout/Payment/CompletionPaymentResult.php</file>
-            <file>src/Ucp/Checkout/Payment/PaymentFailedMessage.php</file>
-            <file>src/Ucp/Checkout/Payment/PlacedOrderPaymentMethodGate.php</file>
-            <file>src/Ucp/Checkout/Payment/RegisteredHandlerCompletionPayment.php</file>
-            <file>src/Ucp/Checkout/Payment/RegisteredHandlerPaymentMethodResolver.php</file>
             <file>src/Ucp/Embedded/ShopwareEmbeddedPageRenderer.php</file>
-            <file>src/Ucp/Gateway/OrderGatewayInterface.php</file>
-            <file>src/Ucp/Gateway/OrderPaymentGatewayInterface.php</file>
             <file>src/Ucp/Gateway/ShopwareDataMapper.php</file>
             <file>src/Ucp/Gateway/ShopwareDataMapperInterface.php</file>
-            <file>src/Ucp/Gateway/ShopwareOrderGateway.php</file>
-            <file>src/Ucp/Gateway/ShopwareOrderPaymentGateway.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutCancelTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutCompleteTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutCompletionPayment.php</file>
@@ -83,10 +66,7 @@
             <file>src/Ucp/Mcp/Tool/UcpCheckoutGetTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutUpdateTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpOrderGetTool.php</file>
-            <file>src/Ucp/Negotiation/AdvertisedPaymentHandlerNegotiator.php</file>
             <file>src/Ucp/Order/OrderStateSubscriber.php</file>
-            <file>src/Ucp/Payment/ShopwareOfflinePaymentHandler.php</file>
-            <file>src/Ucp/Profile/OfflinePaymentHandlerProfileContributor.php</file>
         </exclude>
     </source>
     <php>
