@@ -376,8 +376,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "${has_failed}"
 
+      # Without a lock the key is the bare prefix, which every later restore would match.
       - name: Save Composer's download cache
-        if: ${{ !cancelled() && steps.composer-cache.outputs.cache-matched-key != format('{0}{1}', env.CACHE_KEY_PREFIX, hashFiles('shop/composer.lock')) }}
+        if: ${{ !cancelled() && hashFiles('shop/composer.lock') != '' && steps.composer-cache.outputs.cache-matched-key != format('{0}{1}', env.CACHE_KEY_PREFIX, hashFiles('shop/composer.lock')) }}
         uses: actions/cache/save@v6
         with:
           path: ~/.composer/cache
