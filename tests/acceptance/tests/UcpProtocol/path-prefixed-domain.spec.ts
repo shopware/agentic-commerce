@@ -1,4 +1,6 @@
 import { expect, test } from '@fixtures/AcceptanceTest';
+import { CARTS_PATH } from '@services/shoppingRoutes';
+import { messageCodes } from '@services/ucpMessages';
 
 test.describe('Path-prefixed sales channel domains @UcpProtocol', () => {
     test('an activated channel serves no UCP profile below its path prefix', async ({ TestDataService, DefaultSalesChannel, request }) => {
@@ -22,10 +24,12 @@ test.describe('Path-prefixed sales channel domains @UcpProtocol', () => {
     test('the channel\'s strict signature policy accepts the agent\'s signature and refuses a tampered one', async ({ TestDataService, UcpAgent }) => {
         const strictChannel = await TestDataService.createStorefrontSalesChannel();
         await TestDataService.activateUcp(strictChannel.salesChannel.id, { signaturePolicy: 'strict' });
-        const unknownCartPath = `/ucp/v1/carts/${crypto.randomUUID().replaceAll('-', '')}`;
+        const unknownCartPath = `${CARTS_PATH}/${crypto.randomUUID().replaceAll('-', '')}`;
 
         const untamperedSignatureAcceptance = await UcpAgent.at(strictChannel.url).rest.send('GET', unknownCartPath);
-        expect(untamperedSignatureAcceptance.status(), await untamperedSignatureAcceptance.text()).toBe(404);
+        // An unknown cart is a business outcome, 200 with a not_found message (shopping/cart/rest.md, Business Outcomes).
+        expect(untamperedSignatureAcceptance.status(), await untamperedSignatureAcceptance.text()).toBe(200);
+        expect(await messageCodes(untamperedSignatureAcceptance)).toContain('not_found');
 
         const tamperedSignatureRefusal = await UcpAgent.at(strictChannel.url).tampered({ tamperSignatureBytes: true }).send('GET', unknownCartPath);
         expect(tamperedSignatureRefusal.status(), await tamperedSignatureRefusal.text()).toBe(401);
