@@ -23,8 +23,6 @@ use Ucp\Sdk\Kernel\RequestContext;
  * An abstract class, not an interface, per `adr/2020-11-25-decoration-pattern.md`.
  *
  * @see docs/completion-payment.md for the full contract, including which instrument you get
- *
- * @internal while the SDK v1 migration is open: its argument types are the SDK v1 types now
  */
 #[Package('framework')]
 abstract class AbstractCompletionPaymentApplier
