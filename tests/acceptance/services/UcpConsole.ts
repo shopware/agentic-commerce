@@ -140,10 +140,11 @@ export class UcpConsole {
         return parseTableOutput(stdout);
     }
 
-    showPublicSigningKeys(salesChannelId: string): unknown {
+    /** The command prints a JWK Set (RFC 7517, section 5), the same shape as the profile's `keys`; this returns its keys. */
+    showPublicSigningKeys(salesChannelId: string): unknown[] {
         const { stdout } = this.run('ucp:signing-keys:show-public', [`--sales-channel=${salesChannelId}`]);
 
-        return parseJsonOutput<unknown>(stdout, 'ucp:signing-keys:show-public');
+        return parseJsonOutput<{ keys: unknown[] }>(stdout, 'ucp:signing-keys:show-public').keys;
     }
 
     /** Retires at once (no grace window), so the key leaves the profile right away. */
