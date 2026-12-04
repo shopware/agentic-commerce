@@ -7,9 +7,11 @@ namespace Swag\AgenticCommerce\Tests\Unit;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Ucp\Sdk\Domain\Common\Buyer;
 
 /** @internal */
@@ -28,9 +30,9 @@ final class CheckoutSessionStoreTest extends TestCase
     protected function setUp(): void
     {
         $persister = $this->createMock(SalesChannelContextPersister::class);
-        $persister->method('load')->willReturnCallback(fn (): array => $this->saved);
+        $persister->method('load')->willReturnCallback(fn (string $token): array => $this->saved[$token] ?? []);
         $persister->method('save')->willReturnCallback(function (string $token, array $parameters): void {
-            $this->saved = array_replace_recursive($this->saved, $parameters);
+            $this->saved[$token] = array_replace_recursive($this->saved[$token] ?? [], $parameters);
         });
         $this->store = new CheckoutSessionStore($persister);
 
@@ -88,5 +90,46 @@ final class CheckoutSessionStoreTest extends TestCase
 
         self::assertSame($address, $this->store->guestAddress($metadata));
         self::assertSame($address, $this->store->guestShippingAddress($metadata));
+    }
+
+    #[Test]
+    public function testASessionOfARotatedTokenIsAlsoSavedUnderTheCheckoutId(): void
+    {
+        $this->store->saveSession($this->context, false, new Buyer(email: 'ada@example.com'), null, null, 'checkout-id');
+
+        $underCheckoutId = $this->store->load('checkout-id', 'sales-channel-id');
+
+        self::assertSame('ada@example.com', $this->store->buyer($underCheckoutId)?->email);
+        self::assertSame('context-token', $this->store->storedContextToken($underCheckoutId));
+        self::assertSame('context-token', $this->store->contextToken($underCheckoutId, 'checkout-id'));
+    }
+
+    #[Test]
+    public function testASessionOfTheCheckoutIdItselfIsSavedOnce(): void
+    {
+        $this->store->saveSession($this->context, false, null, null, null, 'context-token');
+
+        self::assertSame(['context-token'], array_keys($this->saved));
+    }
+
+    #[Test]
+    public function testAPlacedOrderIsSavedWithItsPaymentUnderBothTokens(): void
+    {
+        $order = new OrderEntity();
+        $order->setId('order-1');
+        $order->setDeepLinkCode('deep-link-code');
+        $address = ['street' => '1 Test Street', 'zipcode' => 'SW1A 1AA', 'city' => 'London'];
+
+        $this->store->savePlacedOrder('checkout-id', $this->context, new Buyer(email: 'ada@example.com'), $address, null, $order, CompletionPaymentResult::awaitsBuyer('https://psp.example/pay/1'));
+
+        foreach (['context-token', 'checkout-id'] as $token) {
+            $metadata = $this->store->load($token, 'sales-channel-id');
+            self::assertSame('requires_escalation', $metadata['status']);
+            self::assertSame('order-1', $metadata['orderId']);
+            self::assertSame('deep-link-code', $metadata['orderDeepLinkCode']);
+            self::assertSame('https://psp.example/pay/1', $metadata[CompletionPaymentResult::SESSION_REDIRECT_URL_KEY]);
+            self::assertSame($address, $this->store->guestAddress($metadata));
+            self::assertSame('context-token', $this->store->storedContextToken($metadata));
+        }
     }
 }

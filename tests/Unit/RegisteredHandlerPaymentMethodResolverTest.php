@@ -21,11 +21,10 @@ use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\RegisteredHandlerPaymentMethodResolver;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
+use Swag\AgenticCommerce\Ucp\Payment\ShopwarePaymentHandlerInterface;
 use Symfony\Component\HttpFoundation\Request;
-use Ucp\Sdk\Contract\PaymentHandlerInterface;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\PaymentHandlerRegistryInterface;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Provider\PaymentHandlerInterface;
 
 /** @internal */
 #[CoversClass(RegisteredHandlerPaymentMethodResolver::class)]
@@ -33,10 +32,9 @@ final class RegisteredHandlerPaymentMethodResolverTest extends TestCase
 {
     private const HANDLER_ID = 'com.shopware.invoice';
     private const PAYMENT_METHOD_ID = '00000000000000000000000000000001';
+    private const SALES_CHANNEL_ID = '00000000000000000000000000000002';
 
-    private PaymentHandlerRegistryInterface&MockObject $handlerRegistry;
-
-    private PaymentHandlerInterface&MockObject $paymentHandler;
+    private ShopwarePaymentHandlerInterface&MockObject $paymentHandler;
 
     private AbstractPaymentMethodRoute&MockObject $paymentMethodRoute;
 
@@ -44,11 +42,11 @@ final class RegisteredHandlerPaymentMethodResolverTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->handlerRegistry = $this->createMock(PaymentHandlerRegistryInterface::class);
-        $this->paymentHandler = $this->createMock(PaymentHandlerInterface::class);
+        $this->paymentHandler = $this->createMock(ShopwarePaymentHandlerInterface::class);
+        $this->paymentHandler->method('supports')->willReturnCallback(static fn (PaymentInstrument $instrument): bool => self::HANDLER_ID === $instrument->handlerId);
         $this->paymentMethodRoute = $this->createMock(AbstractPaymentMethodRoute::class);
         $this->resolver = new RegisteredHandlerPaymentMethodResolver(
-            $this->handlerRegistry,
+            [$this->createMock(PaymentHandlerInterface::class), $this->paymentHandler],
             new SalesChannelPaymentMethods($this->createMock(EntityRepository::class), $this->paymentMethodRoute),
         );
     }
@@ -56,24 +54,31 @@ final class RegisteredHandlerPaymentMethodResolverTest extends TestCase
     #[Test]
     public function testThePaymentMethodOfTheHandlerIsReturnedWhenTheBuyerMayUseIt(): void
     {
-        $instrument = new PaymentInstrument('invoice', self::HANDLER_ID);
-        $requestContext = new RequestContext('shop.example');
-        $this->handlerRegistry->method('find')->with(self::HANDLER_ID)->willReturn($this->paymentHandler);
-        $this->paymentHandler->expects(static::once())->method('prepareInstrument')->with($instrument, $requestContext)
-            ->willReturn(['paymentMethodId' => self::PAYMENT_METHOD_ID, 'token' => '']);
+        $context = $this->salesChannelContext();
+        $this->paymentHandler->expects(static::once())->method('paymentMethodId')->with(self::SALES_CHANNEL_ID)->willReturn(self::PAYMENT_METHOD_ID);
         $this->paymentMethodAvailable(true);
 
-        self::assertSame(self::PAYMENT_METHOD_ID, $this->resolver->resolve($instrument, $this->createMock(SalesChannelContext::class), $requestContext));
+        self::assertSame(self::PAYMENT_METHOD_ID, $this->resolver->resolve($this->instrument(self::HANDLER_ID), $context));
     }
 
     #[Test]
     public function testAHandlerThatIsNotRegisteredIsRefused(): void
     {
-        $this->handlerRegistry->method('find')->with('com.example.unknown')->willReturn(null);
-
         $this->expectExceptionObject(CompletionPaymentException::handlerNotRegistered('com.example.unknown'));
 
-        $this->resolver->resolve(new PaymentInstrument('invoice', 'com.example.unknown'), $this->createMock(SalesChannelContext::class), new RequestContext('shop.example'));
+        $this->resolver->resolve($this->instrument('com.example.unknown'), $this->salesChannelContext());
+    }
+
+    #[Test]
+    public function testAHandlerThatDoesNotStandForAShopwarePaymentMethodCannotBeReached(): void
+    {
+        $handler = $this->createMock(PaymentHandlerInterface::class);
+        $handler->method('supports')->willReturn(true);
+        $resolver = new RegisteredHandlerPaymentMethodResolver([$handler], new SalesChannelPaymentMethods($this->createMock(EntityRepository::class), $this->paymentMethodRoute));
+
+        $this->expectExceptionObject(CompletionPaymentException::handlerNotRegistered(self::HANDLER_ID));
+
+        $resolver->resolve($this->instrument(self::HANDLER_ID), $this->salesChannelContext());
     }
 
     #[Test]
@@ -81,59 +86,53 @@ final class RegisteredHandlerPaymentMethodResolverTest extends TestCase
     {
         $this->expectExceptionObject(CompletionPaymentException::handlerNotRegistered(null));
 
-        $this->resolver->resolve(null, $this->createMock(SalesChannelContext::class), new RequestContext('shop.example'));
-    }
-
-    #[Test]
-    public function testAHandlerThatResolvesToNoPaymentMethodIsRefusedInsteadOfKeepingTheDefaultPaymentMethod(): void
-    {
-        $this->handlerRegistry->method('find')->willReturn($this->paymentHandler);
-        $this->paymentHandler->method('prepareInstrument')->willReturn(['paymentMethodId' => '', 'token' => '']);
-        $this->paymentMethodRoute->expects(static::never())->method('load');
-
-        $this->expectExceptionObject(CompletionPaymentException::paymentMethodUnavailable(self::HANDLER_ID));
-
-        $this->resolver->resolve(new PaymentInstrument('invoice', self::HANDLER_ID), $this->createMock(SalesChannelContext::class), new RequestContext('shop.example'));
+        $this->resolver->resolve(null, $this->salesChannelContext());
     }
 
     /**
-     * @return iterable<string, array{array<string, mixed>}>
+     * @return iterable<string, array{string|null}>
      */
     public static function unusablePaymentMethodIdProvider(): iterable
     {
-        yield 'a missing key' => [['token' => '']];
-        yield 'a null' => [['paymentMethodId' => null, 'token' => '']];
-        yield 'an integer' => [['paymentMethodId' => 1, 'token' => '']];
-        yield 'an array' => [['paymentMethodId' => [self::PAYMENT_METHOD_ID], 'token' => '']];
-        yield 'a string that is no uuid' => [['paymentMethodId' => 'invoice', 'token' => '']];
+        yield 'no payment method in the channel' => [null];
+        yield 'an empty string' => [''];
+        yield 'a string that is no uuid' => ['invoice'];
     }
 
-    /**
-     * @param array<string, mixed> $preparedInstrument
-     */
     #[DataProvider('unusablePaymentMethodIdProvider')]
     #[Test]
-    public function testAPaymentMethodIdThatIsNoUuidIsRefusedWithoutCheckingItsAvailability(array $preparedInstrument): void
+    public function testAPaymentMethodIdThatIsNoUuidIsRefusedWithoutCheckingItsAvailability(?string $paymentMethodId): void
     {
-        $this->handlerRegistry->method('find')->willReturn($this->paymentHandler);
-        $this->paymentHandler->method('prepareInstrument')->willReturn($preparedInstrument);
+        $this->paymentHandler->method('paymentMethodId')->willReturn($paymentMethodId);
         $this->paymentMethodRoute->expects(static::never())->method('load');
 
         $this->expectExceptionObject(CompletionPaymentException::paymentMethodUnavailable(self::HANDLER_ID));
 
-        $this->resolver->resolve(new PaymentInstrument('invoice', self::HANDLER_ID), $this->createMock(SalesChannelContext::class), new RequestContext('shop.example'));
+        $this->resolver->resolve($this->instrument(self::HANDLER_ID), $this->salesChannelContext());
     }
 
     #[Test]
     public function testAPaymentMethodThatIsNotAvailableToTheBuyerIsRefused(): void
     {
-        $this->handlerRegistry->method('find')->willReturn($this->paymentHandler);
-        $this->paymentHandler->method('prepareInstrument')->willReturn(['paymentMethodId' => self::PAYMENT_METHOD_ID, 'token' => '']);
+        $this->paymentHandler->method('paymentMethodId')->willReturn(self::PAYMENT_METHOD_ID);
         $this->paymentMethodAvailable(false);
 
         $this->expectExceptionObject(CompletionPaymentException::paymentMethodUnavailable(self::HANDLER_ID));
 
-        $this->resolver->resolve(new PaymentInstrument('invoice', self::HANDLER_ID), $this->createMock(SalesChannelContext::class), new RequestContext('shop.example'));
+        $this->resolver->resolve($this->instrument(self::HANDLER_ID), $this->salesChannelContext());
+    }
+
+    private function instrument(string $handlerId): PaymentInstrument
+    {
+        return new PaymentInstrument('instrument-1', $handlerId, 'invoice');
+    }
+
+    private function salesChannelContext(): SalesChannelContext
+    {
+        $context = $this->createMock(SalesChannelContext::class);
+        $context->method('getSalesChannelId')->willReturn(self::SALES_CHANNEL_ID);
+
+        return $context;
     }
 
     private function paymentMethodAvailable(bool $isAvailable): void

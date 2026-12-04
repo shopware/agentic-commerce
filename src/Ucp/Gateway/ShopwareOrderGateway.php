@@ -12,27 +12,21 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsFilter;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Validation\DataBag\RequestDataBag;
-use Shopware\Core\PlatformRequest;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
-use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\RequestStack;
-use Ucp\Sdk\Exception\ResourceNotFoundException;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\RequestContext;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Error\ProtocolErrorCode;
+use Ucp\Sdk\Error\ResourceNotFoundException;
 
 /** @internal */
 #[Package('after-sales')]
 final class ShopwareOrderGateway implements OrderGatewayInterface
 {
     public function __construct(
-        private readonly SalesChannelContextResolver $contextResolver,
         private readonly AbstractCartOrderRoute $cartOrderRoute,
         private readonly AbstractOrderRoute $orderRoute,
         private readonly CheckoutSessionStore $sessionStore,
-        private readonly RequestStack $requestStack,
     ) {
     }
 
@@ -42,19 +36,6 @@ final class ShopwareOrderGateway implements OrderGatewayInterface
         $data = new RequestDataBag(ShopwareOrderPaymentGateway::instrumentData($instrument));
 
         return $this->cartOrderRoute->order($cart, $context, $data)->getOrder();
-    }
-
-    public function getOrder(string $orderId, RequestContext $requestContext): OrderEntity
-    {
-        $contextToken = $this->requireContextToken($requestContext);
-        $context = $this->contextResolver->resolve($contextToken, $requestContext);
-        if (null !== $context->getCustomer()) {
-            return $this->getOrderForSalesChannelContext($orderId, $context);
-        }
-
-        $metadata = $this->sessionStore->load($contextToken, $context->getSalesChannelId());
-
-        return $this->getOrderForSalesChannelContext($orderId, $context, $metadata);
     }
 
     /**
@@ -117,7 +98,7 @@ final class ShopwareOrderGateway implements OrderGatewayInterface
      */
     private function guestOrderNotReadable(string $orderId): ResourceNotFoundException
     {
-        return new ResourceNotFoundException(\sprintf(
+        return new ResourceNotFoundException(ProtocolErrorCode::NotFound, \sprintf(
             'Order "%s" is not available to this request. A guest order can only be read back by the checkout session that placed it, and a platform credential does not authenticate one. Use the permalink_url returned by checkout.complete, or the order webhook, which is the channel UCP intends for order state.',
             $orderId,
         ));
@@ -128,7 +109,7 @@ final class ShopwareOrderGateway implements OrderGatewayInterface
         $order = $this->orderRoute->load($request, $context, $criteria)->getOrders()->getEntities()->first();
 
         if (!$order instanceof OrderEntity) {
-            throw new ResourceNotFoundException(\sprintf('Order "%s" was not found for this sales channel.', $orderId));
+            throw ResourceNotFoundException::forResource('order', $orderId);
         }
 
         return $order;
@@ -180,29 +161,5 @@ final class ShopwareOrderGateway implements OrderGatewayInterface
             ]),
             $deepLinkCode,
         ];
-    }
-
-    private function requireContextToken(RequestContext $requestContext): string
-    {
-        $incomingToken = $this->incomingContextToken();
-        if (null !== $incomingToken) {
-            return $incomingToken;
-        }
-
-        $headers = array_change_key_case($requestContext->headers, \CASE_LOWER);
-        $token = $headers[strtolower(PlatformRequest::HEADER_CONTEXT_TOKEN)] ?? null;
-
-        if (!\is_string($token) || '' === $token) {
-            throw new ValidationException('Order reads require a Shopware customer context token.', ['$.headers.'.PlatformRequest::HEADER_CONTEXT_TOKEN.' is required']);
-        }
-
-        return $token;
-    }
-
-    private function incomingContextToken(): ?string
-    {
-        $token = $this->requestStack->getCurrentRequest()?->server->get('HTTP_SW_CONTEXT_TOKEN');
-
-        return \is_string($token) && '' !== $token ? $token : null;
     }
 }

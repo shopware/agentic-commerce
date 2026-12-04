@@ -18,7 +18,8 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderPaymentGateway;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Common\Address;
 
 /** @internal */
 #[CoversClass(ShopwareOrderPaymentGateway::class)]
@@ -60,7 +61,7 @@ final class ShopwareOrderPaymentGatewayTest extends TestCase
         $this->gateway->pay(
             self::ORDER_ID,
             $context,
-            new PaymentInstrument('card', 'com.example.psp', ['token' => 'tok_1'], ['postal_code' => '12345']),
+            new PaymentInstrument('instrument-1', 'com.example.psp', 'card', ['type' => 'token', 'token' => 'tok_1'], billingAddress: new Address(postalCode: '12345')),
             self::FINISH_URL,
             self::CONTINUE_URL,
         );
@@ -73,7 +74,7 @@ final class ShopwareOrderPaymentGatewayTest extends TestCase
             'ucpPaymentInstrument' => [
                 'handlerId' => 'com.example.psp',
                 'type' => 'card',
-                'credential' => ['token' => 'tok_1'],
+                'credential' => ['type' => 'token', 'token' => 'tok_1'],
                 'billingAddress' => ['postal_code' => '12345'],
             ],
         ], $request->request->all());

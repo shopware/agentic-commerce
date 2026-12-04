@@ -11,7 +11,8 @@ use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
 use Symfony\Component\HttpFoundation\Request;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Common\Address;
 
 /** @internal */
 #[Package('checkout')]
@@ -73,7 +74,29 @@ final class ShopwareOrderPaymentGateway implements OrderPaymentGatewayInterface
             'handlerId' => $instrument->handlerId,
             'type' => $instrument->type,
             'credential' => $instrument->credential,
-            'billingAddress' => $instrument->billingAddress,
+            'billingAddress' => self::addressData($instrument->billingAddress),
         ]];
+    }
+
+    /**
+     * @return array<string, string>|null the members of `postal_address.json` the instrument carries
+     */
+    private static function addressData(?Address $address): ?array
+    {
+        if (null === $address) {
+            return null;
+        }
+
+        return array_filter([
+            'street_address' => $address->streetAddress,
+            'extended_address' => $address->extendedAddress,
+            'address_locality' => $address->addressLocality,
+            'address_region' => $address->addressRegion,
+            'address_country' => $address->addressCountry,
+            'postal_code' => $address->postalCode,
+            'first_name' => $address->firstName,
+            'last_name' => $address->lastName,
+            'phone_number' => $address->phoneNumber,
+        ], static fn (?string $member): bool => null !== $member);
     }
 }

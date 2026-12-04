@@ -17,6 +17,7 @@ use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\IdSearchResult;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\AdvertisedPaymentHandlers;
@@ -24,24 +25,23 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\PlacedOrderPaymentMethodGate;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
-use Ucp\Sdk\Contract\PaymentHandlerInterface;
-use Ucp\Sdk\Model\Config\RuntimeConfiguration;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\PaymentHandlerRegistryInterface;
+use Ucp\Sdk\Domain\Checkout\PaymentHandlerDescriptor;
+use Ucp\Sdk\Kernel\RequestContext;
+use Ucp\Sdk\Provider\PaymentHandlerInterface;
 
 /** @internal */
 #[CoversClass(PlacedOrderPaymentMethodGate::class)]
 final class PlacedOrderPaymentMethodGateTest extends TestCase
 {
+    use BuildsUcpRequestContext;
+
+    private const PAYMENT_METHOD_ID = '00000000000000000000000000000009';
     private const SALES_CHANNEL_ID = '00000000000000000000000000000001';
     private const EXTENSION_HANDLER_ID = 'com.example.psp';
-    private const UNREGISTERED_HANDLER_ID = 'com.example.unregistered';
     private const EXTENSION_HANDLER_CLASS = 'Swag\\Example\\PspPaymentHandler';
     private const APP_HANDLER_IDENTIFIER = 'app\\ExampleApp_pay';
     // Named as a string, because Shopware deprecates the class for 6.8.
     private const DIRECT_DEBIT_HANDLER_CLASS = 'Shopware\\Core\\Checkout\\Payment\\Cart\\PaymentHandler\\DebitPayment';
-
-    private PaymentHandlerRegistryInterface&MockObject $handlerRegistry;
 
     /** @var EntityRepository<PaymentMethodCollection>&MockObject */
     private EntityRepository&MockObject $paymentMethodRepository;
@@ -50,10 +50,10 @@ final class PlacedOrderPaymentMethodGateTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->handlerRegistry = $this->createMock(PaymentHandlerRegistryInterface::class);
         $this->paymentMethodRepository = $this->createMock(EntityRepository::class);
+        // Every offline handler is offered by the sales channel, so it is advertised.
+        $this->paymentMethodRepository->method('searchIds')->willReturnCallback(static fn (Criteria $criteria, Context $context): IdSearchResult => new IdSearchResult(1, [self::PAYMENT_METHOD_ID => ['primaryKey' => self::PAYMENT_METHOD_ID, 'data' => []]], $criteria, $context));
         $this->salesChannelPaymentMethods = new SalesChannelPaymentMethods($this->paymentMethodRepository, $this->createMock(AbstractPaymentMethodRoute::class));
-        $this->registerHandlers();
     }
 
     #[Test]
@@ -88,7 +88,6 @@ final class PlacedOrderPaymentMethodGateTest extends TestCase
     #[Test]
     public function testAPaymentMethodWithPaymentChangeAfterCheckoutIsAllowedWithoutLookingAtTheHandlersWhereCoreEnforcesTheCheck(): void
     {
-        $this->handlerRegistry->expects(static::never())->method('find');
         $this->paymentMethodRepository->expects(static::never())->method('search');
 
         $this->gateOnShopware('6.7.13.0', self::EXTENSION_HANDLER_ID)
@@ -98,7 +97,6 @@ final class PlacedOrderPaymentMethodGateTest extends TestCase
     #[Test]
     public function testAnyPaymentMethodIsAllowedWithoutLookingAtTheHandlersWhereCoreDoesNotEnforceTheCheck(): void
     {
-        $this->handlerRegistry->expects(static::never())->method('find');
         $this->paymentMethodRepository->expects(static::never())->method('search');
 
         foreach (['6.5.8.18', '6.6.10.20', '6.7.12.0'] as $shopwareVersion) {
@@ -208,23 +206,6 @@ final class PlacedOrderPaymentMethodGateTest extends TestCase
     }
 
     #[Test]
-    public function testAnAdvertisedHandlerIdWithoutARegisteredHandlerCannotPay(): void
-    {
-        $this->paymentMethodRepository->expects(static::never())->method('search');
-
-        self::assertFalse($this->gateOnShopware('6.7.13.0', self::UNREGISTERED_HANDLER_ID)->canBePaidByAdvertisedHandler(self::SALES_CHANNEL_ID, $this->requestContext()));
-    }
-
-    #[Test]
-    public function testAnAdvertisedHandlerIdWithoutARegisteredHandlerDoesNotHideAHandlerThatCanPay(): void
-    {
-        $this->methodsOfSalesChannel([InvoicePayment::class => [true]]);
-        $gate = $this->gateOnShopware('6.7.13.0', self::UNREGISTERED_HANDLER_ID, ShopwareOfflinePaymentHandler::INVOICE_ID);
-
-        self::assertTrue($gate->canBePaidByAdvertisedHandler(self::SALES_CHANNEL_ID, $this->requestContext()));
-    }
-
-    #[Test]
     public function testThePaymentMethodsOfTheSalesChannelAreReadWithOneSearchForAllAdvertisedHandlers(): void
     {
         $searchedCriteria = [];
@@ -244,28 +225,28 @@ final class PlacedOrderPaymentMethodGateTest extends TestCase
 
     private function gateOnShopware(string $shopwareVersion, string ...$advertisedHandlerIds): PlacedOrderPaymentMethodGate
     {
-        $profileBuilder = RecordingProfileBuilder::advertising(...$advertisedHandlerIds);
-
         return new PlacedOrderPaymentMethodGate(
             new ShopwareVersionDetector(versionOverride: $shopwareVersion),
-            new AdvertisedPaymentHandlers(static fn (): RecordingProfileBuilder => $profileBuilder),
-            $this->handlerRegistry,
+            new AdvertisedPaymentHandlers(array_map($this->handler(...), $advertisedHandlerIds)),
             $this->salesChannelPaymentMethods,
         );
     }
 
-    private function registerHandlers(): void
+    private function handler(string $handlerId): PaymentHandlerInterface
     {
-        $offlineHandlers = [
-            new ShopwareOfflinePaymentHandler(ShopwareOfflinePaymentHandler::INVOICE_ID, InvoicePayment::class, $this->salesChannelPaymentMethods),
-            new ShopwareOfflinePaymentHandler(ShopwareOfflinePaymentHandler::PREPAYMENT_ID, PrePayment::class, $this->salesChannelPaymentMethods),
-        ];
-        $handlerByHandlerId = [
-            ShopwareOfflinePaymentHandler::INVOICE_ID => $offlineHandlers[0],
-            ShopwareOfflinePaymentHandler::PREPAYMENT_ID => $offlineHandlers[1],
-            self::EXTENSION_HANDLER_ID => $this->createMock(PaymentHandlerInterface::class),
-        ];
-        $this->handlerRegistry->method('find')->willReturnCallback(static fn (string $handlerId): ?PaymentHandlerInterface => $handlerByHandlerId[$handlerId] ?? null);
+        return match ($handlerId) {
+            ShopwareOfflinePaymentHandler::INVOICE_ID => new ShopwareOfflinePaymentHandler($handlerId, InvoicePayment::class, $this->salesChannelPaymentMethods),
+            ShopwareOfflinePaymentHandler::PREPAYMENT_ID => new ShopwareOfflinePaymentHandler($handlerId, PrePayment::class, $this->salesChannelPaymentMethods),
+            default => $this->extensionHandler($handlerId),
+        };
+    }
+
+    private function extensionHandler(string $handlerId): PaymentHandlerInterface
+    {
+        $handler = $this->createMock(PaymentHandlerInterface::class);
+        $handler->method('descriptor')->willReturn(new PaymentHandlerDescriptor($handlerId, $handlerId, '2026-08-25'));
+
+        return $handler;
     }
 
     /**
@@ -301,6 +282,6 @@ final class PlacedOrderPaymentMethodGateTest extends TestCase
 
     private function requestContext(): RequestContext
     {
-        return new RequestContext('shop.example', runtimeConfiguration: new RuntimeConfiguration('2026-08-25', 'https://shop.example'));
+        return self::ucpRequestContext(self::SALES_CHANNEL_ID);
     }
 }

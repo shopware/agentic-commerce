@@ -15,16 +15,22 @@ use Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice;
 use Shopware\Core\Checkout\Cart\Price\Struct\CartPrice;
 use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTaxCollection;
 use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRuleCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderCustomer\OrderCustomerEntity;
+use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\System\Currency\CurrencyEntity;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Tests\Unit\CartErrorFixture;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutMapper;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
 use Ucp\Sdk\Domain\Common\Buyer;
 use Ucp\Sdk\Domain\Common\JsonObject;
 use Ucp\Sdk\Domain\Common\Link;
 use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Domain\Common\MessageType;
+use Ucp\Sdk\Domain\Common\Total;
 use Ucp\Sdk\Error\MessageSeverity;
 
 /** @internal */
@@ -35,7 +41,7 @@ final class ShopwareCheckoutMapperTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->mapper = new ShopwareCheckoutMapper(new ShopwareCartMapper());
+        $this->mapper = new ShopwareCheckoutMapper(new ShopwareCartMapper(), new ShopwareOrderMapper());
     }
 
     #[Test]
@@ -168,6 +174,57 @@ final class ShopwareCheckoutMapperTest extends TestCase
         $checkout = $this->mapper->toCheckout($this->cartWithProduct(), $this->salesChannelContext(), 'cart-token', CheckoutStatus::Incomplete, null, null, [], [], []);
 
         self::assertEquals(['discounts' => JsonObject::empty()], $checkout->extensions);
+    }
+
+    #[Test]
+    public function testTheCheckoutOfACompletedOrderCarriesTheOrderAndItsPermalink(): void
+    {
+        $checkout = $this->mapper->toPlacedOrderCheckout($this->order(), 'checkout-1', 'EUR', 'https://shop.test/checkout/checkout-1', 'https://shop.test/account/order/code', [], CompletionPaymentResult::completed());
+
+        self::assertSame(CheckoutStatus::Completed, $checkout->status);
+        self::assertSame(['id' => 'order-1', 'permalink_url' => 'https://shop.test/account/order/code'], $checkout->order);
+        self::assertSame('https://shop.test/checkout/checkout-1', $checkout->continueUrl);
+        self::assertSame('ada@example.com', $checkout->buyer?->email);
+        self::assertSame([], $checkout->messages);
+        self::assertSame(['subtotal', 'fulfillment', 'tax', 'total'], array_map(static fn (Total $total): string => $total->type, $checkout->totals));
+    }
+
+    #[Test]
+    public function testAnOrderWhoseBuyerHasToFinishThePaymentIsNotConfirmedAndSendsTheBuyerToTheRedirect(): void
+    {
+        $checkout = $this->mapper->toPlacedOrderCheckout($this->order(), 'checkout-1', 'EUR', 'https://shop.test/checkout/checkout-1', 'https://shop.test/account/order/code', [], CompletionPaymentResult::awaitsBuyer('https://psp.example/pay/1'));
+
+        self::assertSame(CheckoutStatus::RequiresEscalation, $checkout->status);
+        self::assertNull($checkout->order);
+        self::assertSame('https://psp.example/pay/1', $checkout->continueUrl);
+        self::assertSame(['payment_requires_buyer_input'], array_map(static fn (Message $message): ?string => $message->code, $checkout->messages));
+    }
+
+    #[Test]
+    public function testTheMessagesOfARefusalReplaceTheOnesOfThePaymentState(): void
+    {
+        $refusal = new Message(MessageType::Error, 'Refused.', 'payment_failed', '$.payment.instruments', 'plain', MessageSeverity::Recoverable);
+
+        $checkout = $this->mapper->toPlacedOrderCheckout($this->order(), 'checkout-1', 'EUR', null, 'https://shop.test/account/order/code', [], CompletionPaymentResult::failed(), [$refusal]);
+
+        self::assertSame([$refusal], $checkout->messages);
+        self::assertSame(CheckoutStatus::Incomplete, $checkout->status);
+    }
+
+    private function order(): OrderEntity
+    {
+        $order = new OrderEntity();
+        $order->setId('order-1');
+        $order->setPrice(new CartPrice(10.0, 10.0, 10.0, new CalculatedTaxCollection(), new TaxRuleCollection(), CartPrice::TAX_STATE_GROSS));
+        $order->setShippingCosts(new CalculatedPrice(0.0, 0.0, new CalculatedTaxCollection(), new TaxRuleCollection()));
+        $orderCustomer = new OrderCustomerEntity();
+        $orderCustomer->setId('order-customer-1');
+        $orderCustomer->setEmail('ada@example.com');
+        $orderCustomer->setFirstName('Ada');
+        $orderCustomer->setLastName('Lovelace');
+        $order->setOrderCustomer($orderCustomer);
+
+        return $order;
     }
 
     private function cartWithProduct(): Cart

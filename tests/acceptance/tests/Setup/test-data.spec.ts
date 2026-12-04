@@ -1,7 +1,7 @@
 import { expect, test } from '@fixtures/AcceptanceTest';
 import { FEED_SALES_CHANNEL_TYPE_ID, UCP_SALES_CHANNEL_TYPE_NOT_SUPPORTED, UcpTestDataService } from '@services/UcpTestDataService';
 import type { UcpProfileDocument } from '@services/UcpTestDataService';
-import { isParkedForSdkV1, readAdminPrivilegeMapping, resolveRole } from '@services/pluginSource';
+import { readAdminPrivilegeMapping, resolveRole } from '@services/pluginSource';
 import { UCP_ROLES } from '@fixtures/UcpAclUsers';
 
 test.describe('Isolated UCP test data @Setup', () => {
@@ -95,11 +95,6 @@ test.describe('Test agent profile host @Setup', () => {
     });
 
     test('the published profile declares every payment handler an activated channel advertises', async ({ UcpAgentProfileHost, TestDataService, page }) => {
-        test.skip(
-            isParkedForSdkV1('src/Ucp/Profile/OfflinePaymentHandlerProfileContributor.php'),
-            'The payment handlers are not ported to SDK v1 yet, so no channel advertises one; see src/Resources/config/sdk_v1_pending.php.',
-        );
-
         const advertisingChannel = await TestDataService.createStorefrontSalesChannel();
         await TestDataService.activateUcp(advertisingChannel.salesChannel.id);
         const { payment_handlers: advertisedHandlers } = await TestDataService.getProfilePreview(advertisingChannel.salesChannel.id);
