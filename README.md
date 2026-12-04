@@ -11,9 +11,9 @@
 
 Shoppers increasingly start in an AI assistant instead of a browser. Agentic Commerce is Shopware's
 open-source implementation of the [Universal Commerce Protocol (UCP)](https://ucp.dev), the open
-standard that lets AI agents search a shop, build a cart, check out and follow the order. Install the
-extension, switch UCP on for a sales channel, and every UCP-capable agent can shop there -- without a
-custom integration per agent platform.
+standard that lets AI agents search a shop, build a cart, check out and follow the order. Install
+the extension, switch UCP on for a sales channel, and every UCP-capable agent can shop there --
+without a custom integration per agent platform.
 
 Every agent call goes through Shopware's own Store API, so prices, rules, stock, customer handling,
 payment and order processing behave exactly as they do in the storefront. The merchant decides per
@@ -23,8 +23,8 @@ requests are verified.
 ## Why Shopware Agentic Commerce
 
 - **The full UCP shopping flow.** Catalog search and lookup, cart, discounts, checkout and order --
-  a UCP checkout completes into a real Shopware order, with payment handling and order webhooks.
-  CI proves it end to end on every supported Shopware line.
+  a UCP checkout completes into a real Shopware order, with payment handling and order webhooks. CI
+  proves it end to end on every supported Shopware line.
 - **Every UCP transport.** REST, A2A (`/.well-known/agent-card.json`), MCP (Shopware 6.7+) and the
   embedded checkout that an agent frames in its own UI.
 - **Secure by default.** RFC 9421 signed requests, idempotency, replay protection, a signing key per
@@ -43,18 +43,18 @@ requests are verified.
 An agent needs to find a shop, understand it, and transact with it. The extension covers each step
 with the open standard for it:
 
-| Step       | Standard                                                                                 | In this extension                                                           |
-| ---------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Transact   | [Universal Commerce Protocol](https://ucp.dev) `2026-08-25`                              | Catalog, cart, discount, checkout and order capabilities                    |
+| Step       | Standard                                                                                | In this extension                                                           |
+| ---------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Transact   | [Universal Commerce Protocol](https://ucp.dev) `2026-08-25`                             | Catalog, cart, discount, checkout and order capabilities                    |
 | Connect    | REST, [A2A](https://a2a-protocol.org), [MCP](https://modelcontextprotocol.io), embedded | All four UCP transports; MCP on Shopware 6.7+                               |
-| Understand | `agents.md`, `llms.txt`, `/.well-known/ai-catalog.json`                                  | Generated per sales channel, pointing agents at the UCP profile             |
-| Be found   | OpenAI product feed (JSONL), Google Merchant Center feed (XML)                           | Product export templates on Agentic Commerce sales channels                  |
-| Pay        | UCP payment handlers                                                                     | Invoice, prepayment, cash on delivery, and handlers from payment extensions |
+| Understand | `agents.md`, `llms.txt`, `/.well-known/ai-catalog.json`                                 | Generated per sales channel, pointing agents at the UCP profile             |
+| Be found   | OpenAI product feed (JSONL), Google Merchant Center feed (XML)                          | Product export templates on Agentic Commerce sales channels                 |
+| Pay        | UCP payment handlers                                                                    | Invoice, prepayment, cash on delivery, and handlers from payment extensions |
 
 Not covered yet: UCP identity linking and payment tokenization (shown as _Not yet available_ in the
-Administration), and checkout through OpenAI's Agentic Commerce Protocol (ACP) -- the OpenAI
-product feed is supported. [docs/ucp-version-support.md](docs/ucp-version-support.md) explains which
-UCP version a release serves.
+Administration), and checkout through OpenAI's Agentic Commerce Protocol (ACP) -- the OpenAI product
+feed is supported. [docs/ucp-version-support.md](docs/ucp-version-support.md) explains which UCP
+version a release serves.
 
 ## Quickstart
 
