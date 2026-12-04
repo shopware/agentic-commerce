@@ -8,8 +8,6 @@ return RectorConfig::configure()
         __DIR__ . '/tests',
     ])
     ->withSkip([
-        __DIR__ . '/src/Ucp/Checkout/Payment',
-        __DIR__ . '/src/Ucp/Payment',
         __DIR__ . '/src/Resources/app',
         __DIR__ . '/src/Resources/public',
         // Hand-crafted DI config with explicit cross-version service registrations.
