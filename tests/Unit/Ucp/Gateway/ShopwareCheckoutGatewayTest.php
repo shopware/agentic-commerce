@@ -325,6 +325,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
     #[Test]
     public function testTheCheckoutReportsTheShippingAddressAndTheShippingMethodsAsFulfillment(): void
     {
+        self::requireShippingCostRoute();
         $this->deliverProductA();
 
         $checkout = $this->gateway->create(new CheckoutCreateCommand(
@@ -346,6 +347,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
     #[Test]
     public function testAnUpdateSelectingAnOfferedOptionSwitchesTheShippingMethod(): void
     {
+        self::requireShippingCostRoute();
         $this->deliverProductA();
         $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::requestContext());
 
@@ -420,6 +422,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
     #[Test]
     public function testAnUpdateWithAMalformedAddressSwitchesNoShippingMethod(): void
     {
+        self::requireShippingCostRoute();
         $this->deliverProductA();
         $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::requestContext());
 
@@ -502,9 +505,20 @@ final class ShopwareCheckoutGatewayTest extends TestCase
                 $this->createMock(EntityRepository::class),
             ),
             new ContextTokenGenerator(),
-            new ShopwareShippingOptions($this->contextSwitchRoute(), $this->shippingCostRoute()),
+            new ShopwareShippingOptions($this->contextSwitchRoute(), class_exists(AbstractShippingCostRoute::class) ? $this->shippingCostRoute() : null),
             new ShopwareFulfillmentMapper(),
         );
+    }
+
+    /**
+     * Two priced options need the store-api shipping cost route, which Shopware ships since 6.7.11;
+     * without it the checkout offers the context's method only.
+     */
+    private static function requireShippingCostRoute(): void
+    {
+        if (!class_exists(AbstractShippingCostRoute::class)) {
+            static::markTestSkipped('The shipping cost route ships with Shopware 6.7.11.');
+        }
     }
 
     private function contextSwitchRoute(): AbstractContextSwitchRoute

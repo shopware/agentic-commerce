@@ -56,6 +56,7 @@ final class ShopwareShippingOptionsTest extends TestCase
     #[Test]
     public function testEveryMethodTheShippingCostRoutePricesIsAnOptionCheapestFirst(): void
     {
+        self::requireShippingCostRoute();
         $costs = new ShippingCostCollection();
         $costs->set('express', new ShippingCost($this->price(12.95), $this->deliveryDate, $this->method('express', 'Express')));
         $costs->set('standard', new ShippingCost($this->price(4.95), $this->deliveryDate, $this->method('standard', 'Standard')));
@@ -94,6 +95,7 @@ final class ShopwareShippingOptionsTest extends TestCase
     #[Test]
     public function testAMethodWithoutANameIsTitledByItsId(): void
     {
+        self::requireShippingCostRoute();
         $costs = new ShippingCostCollection();
         $costs->set('nameless', new ShippingCost($this->price(0.0), $this->deliveryDate, $this->method('nameless', null)));
         $shippingCostRoute = $this->createMock(AbstractShippingCostRoute::class);
@@ -121,6 +123,13 @@ final class ShopwareShippingOptionsTest extends TestCase
         $this->contextSwitchRoute->expects($this->never())->method('switchContext');
 
         (new ShopwareShippingOptions($this->contextSwitchRoute))->select('standard', $this->context);
+    }
+
+    private static function requireShippingCostRoute(): void
+    {
+        if (!class_exists(AbstractShippingCostRoute::class)) {
+            static::markTestSkipped('The shipping cost route ships with Shopware 6.7.11.');
+        }
     }
 
     private function method(string $id, ?string $name): ShippingMethodEntity
