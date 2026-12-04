@@ -1,6 +1,6 @@
 import { expect, test } from '@fixtures/AcceptanceTest';
 import { CARTS_PATH } from '@services/shoppingRoutes';
-import { messageCodes } from '@services/ucpMessages';
+import { protocolErrorCode } from '@services/ucpMessages';
 
 test.describe('Idempotency @UcpProtocol', () => {
     test('a repeated request with the same key and body is answered from the cache', async ({ TestDataService, UcpAgent }) => {
@@ -31,7 +31,7 @@ test.describe('Idempotency @UcpProtocol', () => {
         const changedCart = await agent.rest.send('POST', CARTS_PATH, { body: { line_items: [{ item: { id: product.id }, quantity: 2 }] }, idempotencyKey: sharedKey });
 
         expect(changedCart.status(), await changedCart.text()).toBe(409);
-        expect(await messageCodes(changedCart)).toContain('idempotency_conflict');
+        expect(await protocolErrorCode(changedCart), await changedCart.text()).toBe('idempotency_conflict');
     });
 
     test('a channel that requires idempotency refuses a write without a key', async ({ TestDataService, UcpAgent }) => {
