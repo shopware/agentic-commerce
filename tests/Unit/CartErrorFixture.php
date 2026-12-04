@@ -22,6 +22,7 @@ final class CartErrorFixture extends Error
         private readonly int $level,
         string $message,
         private readonly string $messageKey,
+        private readonly bool $blocksOrder = false,
     ) {
         parent::__construct($message);
     }
@@ -43,7 +44,7 @@ final class CartErrorFixture extends Error
 
     public function blockOrder(): bool
     {
-        return false;
+        return $this->blocksOrder;
     }
 
     public function getParameters(): array
