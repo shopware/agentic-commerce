@@ -1,6 +1,6 @@
 import { expect, test } from '@fixtures/AcceptanceTest';
 import { fetchDiscoveryDocument } from '@services/discovery';
-import { changeOrderState, checkWebhookSignature, clearCapturedWebhook, placeOrderSendingWebhooksToCapture, readCapturedWebhook } from '@services/webhookCapture';
+import { changeOrderState, checkWebhookSignature, clearCapturedWebhook, placeOrderSendingWebhooksToCapture, waitForCapturedWebhook } from '@services/webhookCapture';
 
 function sortedByKid<T extends { kid?: string }>(keys: T[]): T[] {
     return [...keys].sort((left, right) => (left.kid ?? '').localeCompare(right.kid ?? ''));
@@ -38,11 +38,10 @@ test.describe('Signing keys @UcpSerial @UcpConsole', () => {
         expect(profileKeys.map(key => key.kid)).toEqual([rotatedKid]);
         expect(UcpConsole.showPublicSigningKeys(salesChannelId)).toEqual(profileKeys);
 
-        const stateChangeWebhook = await readCapturedWebhook(request, capture);
-        expect(stateChangeWebhook, 'the shop sent no webhook').not.toBeNull();
-        const signatureCheck = await checkWebhookSignature(stateChangeWebhook!, capture, profileKeys, UcpSigner);
+        const stateChangeWebhook = await waitForCapturedWebhook(TestDataService, request, capture);
+        const signatureCheck = await checkWebhookSignature(stateChangeWebhook, capture, profileKeys, UcpSigner);
         expect(signatureCheck.keyId).toBe(rotatedKid);
-        expect(signatureCheck.verified, stateChangeWebhook!.headers['signature-input']).toBe(true);
+        expect(signatureCheck.verified, stateChangeWebhook.headers['signature-input']).toBe(true);
 
         for (const retiredKid of retiredKids) {
             UcpConsole.deleteSigningKey(salesChannelId, retiredKid);

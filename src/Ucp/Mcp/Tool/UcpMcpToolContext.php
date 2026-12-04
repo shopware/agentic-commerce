@@ -39,7 +39,7 @@ final class UcpMcpToolContext
     private readonly bool $toolResults;
 
     /**
-     * @param bool|null $toolResults whether to return `McpToolResult`; null detects whether core has it
+     * @param bool|null $toolResults whether to return `McpToolResult`; null follows {@see UcpMcpToolset::toolsReturnToolResults()}
      */
     public function __construct(
         private readonly UcpKernel $kernel,
@@ -49,7 +49,7 @@ final class UcpMcpToolContext
         private readonly LoggerInterface $logger,
         ?bool $toolResults = null,
     ) {
-        $this->toolResults = $toolResults ?? UcpMcpToolset::coreSupportsToolResults();
+        $this->toolResults = $toolResults ?? UcpMcpToolset::toolsReturnToolResults();
     }
 
     /**
@@ -190,7 +190,7 @@ final class UcpMcpToolContext
      * @param array<mixed>         $data
      * @param array<string, mixed> $meta
      *
-     * @see UcpMcpToolset::coreSupportsToolResults()
+     * @see UcpMcpToolset::toolsReturnToolResults()
      */
     private function result(array $data, array $meta): McpToolResult|string
     {

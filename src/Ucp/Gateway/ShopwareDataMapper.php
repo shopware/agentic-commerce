@@ -32,6 +32,16 @@ use Ucp\Sdk\Model\Order\OrderView;
 /** @internal */
 final class ShopwareDataMapper implements ShopwareDataMapperInterface
 {
+    /** @var list<string> the order associations this mapper reads; every order it maps is loaded with them */
+    public const ORDER_ASSOCIATIONS = [
+        'orderCustomer',
+        'currency',
+        'billingAddress',
+        'lineItems.cover',
+        'stateMachineState',
+        'transactions.stateMachineState',
+    ];
+
     public function toProduct(ProductEntity $product, SalesChannelContext $context, ?string $lookupInputId = null): Product
     {
         $name = $product->getTranslation('name');

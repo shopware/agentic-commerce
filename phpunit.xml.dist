@@ -9,7 +9,10 @@
             <!-- Pending the SDK v1 migration; keep in step with the 'tests' list in
                  src/Resources/config/sdk_v1_pending.php. -->
             <exclude>tests/Unit/CheckoutWebhookUrlGuardTest.php</exclude>
+            <exclude>tests/Unit/OrderPlacedSubscriberTest.php</exclude>
             <exclude>tests/Unit/OrderStateSubscriberTest.php</exclude>
+            <exclude>tests/Unit/OrderWebhookEmitterTest.php</exclude>
+            <exclude>tests/Unit/OrderWebhookMessageHandlerTest.php</exclude>
             <exclude>tests/Unit/ShopwareDataMapperTest.php</exclude>
             <exclude>tests/Unit/ShopwareEmbeddedPageRendererTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentCheckTest.php</exclude>
@@ -66,7 +69,12 @@
             <file>src/Ucp/Mcp/Tool/UcpCheckoutGetTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpCheckoutUpdateTool.php</file>
             <file>src/Ucp/Mcp/Tool/UcpOrderGetTool.php</file>
+            <file>src/Ucp/Order/OrderPlacedSubscriber.php</file>
             <file>src/Ucp/Order/OrderStateSubscriber.php</file>
+            <file>src/Ucp/Order/OrderWebhookEmitter.php</file>
+            <file>src/Ucp/Order/OrderWebhookMessage.php</file>
+            <file>src/Ucp/Order/OrderWebhookMessageHandler.php</file>
+            <file>src/Ucp/Order/WebhookOrderLoader.php</file>
         </exclude>
     </source>
     <php>

@@ -10,8 +10,10 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
+use Shopware\Core\Framework\Feature;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpMcpToolContext;
+use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
@@ -304,7 +306,25 @@ final class UcpMcpToolContextTest extends TestCase
         );
     }
 
-    private function toolContext(bool $toolResults = true): UcpMcpToolContext
+    #[Test]
+    public function testTheToolsKeepTheLegacyEnvelopeUntilTheNextMajorFlagIsActive(): void
+    {
+        $this->operationResult = ['id' => 'cart-1'];
+
+        $legacyEnvelope = Feature::fake([], fn (): McpToolResult|string => $this->toolContext(toolResults: null)->call('get_cart'));
+
+        self::assertSame('{"success":true,"data":{"id":"cart-1"}}', $legacyEnvelope);
+    }
+
+    #[Test]
+    public function testTheToolsReturnAToolResultOnceTheNextMajorFlagIsActiveWhereCoreHasIt(): void
+    {
+        $toolResult = Feature::fake(['v6.8.0.0'], fn (): McpToolResult|string => $this->toolContext(toolResults: null)->call('get_cart'));
+
+        self::assertSame(UcpMcpToolset::coreSupportsToolResults(), $toolResult instanceof McpToolResult);
+    }
+
+    private function toolContext(?bool $toolResults = true): UcpMcpToolContext
     {
         return new UcpMcpToolContext($this->kernel, new SymfonyHttpBridge(), $this->requestStack, $this->connection, $this->logger, $toolResults);
     }

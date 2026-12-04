@@ -175,8 +175,8 @@ final class UcpMcpToolDryRunContractTest extends TestCase
     }
 
     /**
-     * A tool passes on what UcpMcpToolContext builds: a `McpToolResult` where core has it (6.7.16.0),
-     * the legacy `{"success": …}` string before. A tool narrowed to either type breaks the other lines.
+     * A tool passes on what UcpMcpToolContext builds: a `McpToolResult` once the 6.8 behaviour is
+     * active, the legacy `{"success": …}` string before. A tool narrowed to either type breaks the other.
      */
     #[DataProvider('mutatingToolProvider')]
     #[DataProvider('readOnlyToolProvider')]
