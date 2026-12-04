@@ -100,6 +100,7 @@ use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
+use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\DoctrineDbalCheckoutCompletionStore;
 use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyDeleteCommand;
 use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyGenerateCommand;
@@ -128,6 +129,7 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCartProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCatalogProvider;
+use Swag\AgenticCommerce\Ucp\Provider\ShopwareCheckoutProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingAuthorization;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingTokenVerifier;
@@ -149,6 +151,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_it
 use Ucp\Sdk\Module\DiscountModule;
 use Ucp\Sdk\Provider\CartProviderInterface;
 use Ucp\Sdk\Provider\CatalogProviderInterface;
+use Ucp\Sdk\Provider\CheckoutProviderInterface;
 use Ucp\Sdk\Provider\IdentityLinkingAuthorizationInterface;
 use Ucp\Sdk\Provider\IdentityLinkingProviderInterface;
 use Ucp\Sdk\Provider\IdentityLinkingRefreshInterface;
@@ -281,9 +284,13 @@ return static function (ContainerConfigurator $container): void {
     // Defining a provider is what makes the SDK register its capability module.
     $services->alias(CatalogProviderInterface::class, ShopwareCatalogProvider::class);
     $services->alias(CartProviderInterface::class, ShopwareCartProvider::class);
+    $services->alias(CheckoutProviderInterface::class, ShopwareCheckoutProvider::class);
 
-    // Promotions change the cart totals, so ShopwareCartProvider applies the codes and there is
-    // no discount provider; the module alone advertises the discount capability.
+    $services->set(CheckoutLegalLinkBuilder::class)
+        ->arg('$cmsPageRepository', service('cms_page.repository'));
+
+    // Promotions change the cart totals, so ShopwareCartProvider and ShopwareCheckoutProvider apply
+    // the codes and there is no discount provider; the module alone advertises the discount capability.
     $services->set(DiscountModule::class);
 
     // The SDK serves the OAuth endpoints and metadata; the per-channel identity_linking toggle

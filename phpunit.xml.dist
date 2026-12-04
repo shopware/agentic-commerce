@@ -11,24 +11,18 @@
             <exclude>tests/Unit/AdvertisedPaymentHandlerNegotiatorTest.php</exclude>
             <exclude>tests/Unit/AdvertisedPaymentHandlersTest.php</exclude>
             <exclude>tests/Unit/CheckoutCompleterTest.php</exclude>
-            <exclude>tests/Unit/CheckoutGuestAddressPayloadResolverTest.php</exclude>
-            <exclude>tests/Unit/CheckoutLegalLinkBuilderTest.php</exclude>
             <exclude>tests/Unit/CheckoutPaymentSelectorTest.php</exclude>
-            <exclude>tests/Unit/CheckoutSessionManagerTest.php</exclude>
             <exclude>tests/Unit/CheckoutWebhookUrlGuardTest.php</exclude>
             <exclude>tests/Unit/CompletionPaymentExceptionTest.php</exclude>
             <exclude>tests/Unit/CompletionPaymentGateTest.php</exclude>
             <exclude>tests/Unit/CompletionPaymentProcessorTest.php</exclude>
             <exclude>tests/Unit/CompletionPaymentResultTest.php</exclude>
-            <exclude>tests/Unit/GuestCustomerAddressResolverTest.php</exclude>
-            <exclude>tests/Unit/GuestCustomerContextProvisionerTest.php</exclude>
             <exclude>tests/Unit/OfflinePaymentHandlerProfileContributorTest.php</exclude>
             <exclude>tests/Unit/OrderPermalinkBuilderTest.php</exclude>
             <exclude>tests/Unit/OrderStateSubscriberTest.php</exclude>
             <exclude>tests/Unit/PlacedOrderPaymentMethodGateTest.php</exclude>
             <exclude>tests/Unit/RegisteredHandlerCompletionPaymentTest.php</exclude>
             <exclude>tests/Unit/RegisteredHandlerPaymentMethodResolverTest.php</exclude>
-            <exclude>tests/Unit/ShopwareCheckoutAdapterTest.php</exclude>
             <exclude>tests/Unit/ShopwareDataMapperTest.php</exclude>
             <exclude>tests/Unit/ShopwareEmbeddedPageRendererTest.php</exclude>
             <exclude>tests/Unit/ShopwareOfflinePaymentHandlerTest.php</exclude>
@@ -72,18 +66,11 @@
             <!-- Pending the SDK v1 migration: its tests are excluded above, so these files would
                  count as uncovered. Keep in step with the 'src' list in
                  src/Resources/config/sdk_v1_pending.php. -->
-            <file>src/Ucp/Adapter/ShopwareCheckoutAdapter.php</file>
             <file>src/Ucp/Adapter/ShopwareOrderAdapter.php</file>
             <file>src/Ucp/Capability/CapabilityGuard.php</file>
-            <file>src/Ucp/Capability/CheckoutCapability.php</file>
             <file>src/Ucp/Capability/OrderCapability.php</file>
             <file>src/Ucp/Capability/PaymentTokenizationCapability.php</file>
             <file>src/Ucp/Checkout/CheckoutCompleter.php</file>
-            <file>src/Ucp/Checkout/CheckoutGuestAddressPayloadResolver.php</file>
-            <file>src/Ucp/Checkout/CheckoutLegalLinkBuilder.php</file>
-            <file>src/Ucp/Checkout/CheckoutSessionManager.php</file>
-            <file>src/Ucp/Checkout/CheckoutSessionManagerInterface.php</file>
-            <file>src/Ucp/Checkout/CheckoutSessionStore.php</file>
             <file>src/Ucp/Checkout/CheckoutWebhookUrlGuard.php</file>
             <file>src/Ucp/Checkout/OrderPermalinkBuilder.php</file>
             <file>src/Ucp/Checkout/Payment/AbstractCompletionPaymentApplier.php</file>
@@ -96,9 +83,6 @@
             <file>src/Ucp/Checkout/Payment/PlacedOrderPaymentMethodGate.php</file>
             <file>src/Ucp/Checkout/Payment/RegisteredHandlerCompletionPayment.php</file>
             <file>src/Ucp/Checkout/Payment/RegisteredHandlerPaymentMethodResolver.php</file>
-            <file>src/Ucp/Customer/GuestCustomerAddressResolver.php</file>
-            <file>src/Ucp/Customer/GuestCustomerContextProvisioner.php</file>
-            <file>src/Ucp/Customer/GuestCustomerContextProvisionerInterface.php</file>
             <file>src/Ucp/Embedded/ShopwareEmbeddedPageRenderer.php</file>
             <file>src/Ucp/Gateway/OrderGatewayInterface.php</file>
             <file>src/Ucp/Gateway/OrderPaymentGatewayInterface.php</file>

@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Checkout;
 
 use Shopware\Core\Framework\Log\Package;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Checkout\FulfillmentSelection;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Checkout\Payment;
+use Ucp\Sdk\Domain\Common\Address;
+use Ucp\Sdk\Error\ProtocolErrorCode;
+use Ucp\Sdk\Error\UcpProtocolException;
 
 /** @internal */
 #[Package('checkout')]
@@ -24,11 +25,12 @@ final class CheckoutGuestAddressPayloadResolver
      * Kept as the single-address entry point it has always been, so callers that only
      * need what gets registered do not have to know about the pair.
      *
+     * @param array<string, mixed>|null $fulfillment the request's `fulfillment` member, as it came on the wire
      * @param array<string, mixed>|null $metadata
      *
      * @return array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null
      */
-    public function resolve(?FulfillmentSelection $fulfillment, ?array $metadata = null, ?PaymentInstrument $payment = null): ?array
+    public function resolve(?array $fulfillment, ?array $metadata = null, ?Payment $payment = null): ?array
     {
         return $this->resolveAddresses($fulfillment, $metadata, $payment)['billing'];
     }
@@ -51,14 +53,15 @@ final class CheckoutGuestAddressPayloadResolver
      * Either one alone still fills both, because Shopware requires a billing address to
      * register a guest at all and a digital cart has no destination to offer.
      *
+     * @param array<string, mixed>|null $fulfillment the request's `fulfillment` member, as it came on the wire
      * @param array<string, mixed>|null $metadata
      *
      * @return array{billing: array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null, shipping: array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null}
      */
-    public function resolveAddresses(?FulfillmentSelection $fulfillment, ?array $metadata = null, ?PaymentInstrument $payment = null): array
+    public function resolveAddresses(?array $fulfillment, ?array $metadata = null, ?Payment $payment = null): array
     {
-        $shipping = null !== $fulfillment ? $this->normalize($fulfillment->extra) : null;
-        $billing = null !== $payment ? $this->fromPostalAddress($payment->billingAddress, '$.payment.instruments[0].billing_address') : null;
+        $shipping = null !== $fulfillment ? $this->normalize($fulfillment) : null;
+        $billing = $this->billingAddress($payment);
 
         if (null === $shipping && \is_array($metadata)) {
             $shipping = $this->sessionStore->guestShippingAddress($metadata);
@@ -75,17 +78,46 @@ final class CheckoutGuestAddressPayloadResolver
     }
 
     /**
-     * @param array<string, mixed> $extra
+     * The billing address of the first instrument that carries one.
      *
      * @return array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null
      */
-    private function normalize(array $extra): ?array
+    private function billingAddress(?Payment $payment): ?array
     {
-        $payload = $extra;
-        if (isset($payload['extra']) && \is_array($payload['extra'])) {
-            $payload = $payload['extra'];
+        foreach ($payment->instruments ?? [] as $index => $instrument) {
+            if ($instrument->billingAddress instanceof Address) {
+                return $this->fromPostalAddress(
+                    $this->wireAddress($instrument->billingAddress),
+                    \sprintf('$.payment.instruments[%d].billing_address', $index),
+                );
+            }
         }
 
+        return null;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function wireAddress(Address $address): array
+    {
+        return array_filter([
+            'street_address' => $address->streetAddress,
+            'extended_address' => $address->extendedAddress,
+            'postal_code' => $address->postalCode,
+            'address_locality' => $address->addressLocality,
+            'address_region' => $address->addressRegion,
+            'address_country' => $address->addressCountry,
+        ], static fn (?string $value): bool => null !== $value);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     *
+     * @return array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null
+     */
+    private function normalize(array $payload): ?array
+    {
         return $this->fromDestinations($payload) ?? $this->fromShippingAddress($payload);
     }
 
@@ -266,11 +298,11 @@ final class CheckoutGuestAddressPayloadResolver
         $violations = [];
         foreach ($mapped as $field => $value) {
             if (null === $value) {
-                $violations[] = $path.'.'.$field.' is required';
+                $violations[] = ['path' => $path.'.'.$field, 'content' => $field.' is required'];
             }
         }
 
-        throw new ValidationException(\sprintf('Incomplete address at %s. A UCP postal address needs street_address, postal_code and address_locality, plus address_country to resolve the country.', $path), $violations);
+        throw new UcpProtocolException(ProtocolErrorCode::InvalidRequest, \sprintf('Incomplete address at %s. A UCP postal address needs street_address, postal_code and address_locality, plus address_country to resolve the country.', $path), details: $violations);
     }
 
     /**
@@ -296,7 +328,14 @@ final class CheckoutGuestAddressPayloadResolver
         if (null === $street || null === $zipcode || null === $city) {
             // This key exists for nothing but an address, so its mere presence is the
             // intent — no field-level evidence needed as with a destination.
-            throw new ValidationException('Incomplete address at $.fulfillment.shipping_address. Prefer fulfillment.methods[].destinations[], which is where UCP puts the address; this shape needs street, zipcode and city.', array_values(array_filter([null === $street ? '$.fulfillment.shipping_address.street is required' : null, null === $zipcode ? '$.fulfillment.shipping_address.zipcode is required' : null, null === $city ? '$.fulfillment.shipping_address.city is required' : null])));
+            $violations = [];
+            foreach (['street' => $street, 'zipcode' => $zipcode, 'city' => $city] as $field => $value) {
+                if (null === $value) {
+                    $violations[] = ['path' => '$.fulfillment.shipping_address.'.$field, 'content' => $field.' is required'];
+                }
+            }
+
+            throw new UcpProtocolException(ProtocolErrorCode::InvalidRequest, 'Incomplete address at $.fulfillment.shipping_address. Prefer fulfillment.methods[].destinations[], which is where UCP puts the address; this shape needs street, zipcode and city.', details: $violations);
         }
 
         $normalized = [

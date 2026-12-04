@@ -10,9 +10,10 @@ use PHPUnit\Framework\TestCase;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutGuestAddressPayloadResolver;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Checkout\FulfillmentSelection;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Checkout\Payment;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Common\Address;
+use Ucp\Sdk\Error\UcpProtocolException;
 
 /**
  * @internal
@@ -141,11 +142,11 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
                 'destinations' => [['id' => 'destination-1', 'postal_code' => '10115']],
             ]]]);
             self::fail('A partial address must not be silently dropped.');
-        } catch (ValidationException $exception) {
+        } catch (UcpProtocolException $exception) {
             self::assertSame([
-                '$.fulfillment.methods[0].destinations[0].street_address is required',
-                '$.fulfillment.methods[0].destinations[0].address_locality is required',
-            ], $exception->getViolations());
+                '$.fulfillment.methods[0].destinations[0].street_address',
+                '$.fulfillment.methods[0].destinations[0].address_locality',
+            ], array_column($exception->details, 'path'));
             self::assertStringContainsString('street_address, postal_code and address_locality', $exception->getMessage());
         }
     }
@@ -163,12 +164,12 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
                 ],
             ]]);
             self::fail('A partial address must not be silently dropped.');
-        } catch (ValidationException $exception) {
+        } catch (UcpProtocolException $exception) {
             // methods[1].destinations[1] — the one selected_destination_id points at.
             self::assertSame([
-                '$.fulfillment.methods[1].destinations[1].street_address is required',
-                '$.fulfillment.methods[1].destinations[1].postal_code is required',
-            ], $exception->getViolations());
+                '$.fulfillment.methods[1].destinations[1].street_address',
+                '$.fulfillment.methods[1].destinations[1].postal_code',
+            ], array_column($exception->details, 'path'));
         }
     }
 
@@ -180,11 +181,11 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
                 'destinations' => [['id' => 'store-1', 'name' => 'Berlin Store', 'address' => ['postal_code' => '10115']]],
             ]]]);
             self::fail('A partial address must not be silently dropped.');
-        } catch (ValidationException $exception) {
+        } catch (UcpProtocolException $exception) {
             self::assertSame([
-                '$.fulfillment.methods[0].destinations[0].address.street_address is required',
-                '$.fulfillment.methods[0].destinations[0].address.address_locality is required',
-            ], $exception->getViolations());
+                '$.fulfillment.methods[0].destinations[0].address.street_address',
+                '$.fulfillment.methods[0].destinations[0].address.address_locality',
+            ], array_column($exception->details, 'path'));
         }
     }
 
@@ -193,7 +194,7 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
     {
         // No mapped field at all, but address_region is unambiguously an address
         // attempt rather than a selection by id.
-        $this->expectException(ValidationException::class);
+        $this->expectException(UcpProtocolException::class);
 
         $this->resolve(['methods' => [[
             'destinations' => [['id' => 'destination-1', 'address_region' => 'Berlin']],
@@ -206,9 +207,9 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
         // `shipping_destination` requires `id` and nothing else, so selecting a
         // destination the business already offered looks exactly like this. Throwing
         // here would break that pattern; it must fall through to the stored address.
-        self::assertNull($this->resolver()->resolve(new FulfillmentSelection('shipping', null, [
+        self::assertNull($this->resolver()->resolve([
             'methods' => [['type' => 'shipping', 'line_item_ids' => ['line-1'], 'destinations' => [['id' => 'destination-1']]]],
-        ])));
+        ]));
     }
 
     #[Test]
@@ -217,11 +218,11 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
         try {
             $this->resolve(['shipping_address' => ['street' => 'Legacy Street 9']]);
             self::fail('A partial address must not be silently dropped.');
-        } catch (ValidationException $exception) {
+        } catch (UcpProtocolException $exception) {
             self::assertSame([
-                '$.fulfillment.shipping_address.zipcode is required',
-                '$.fulfillment.shipping_address.city is required',
-            ], $exception->getViolations());
+                '$.fulfillment.shipping_address.zipcode',
+                '$.fulfillment.shipping_address.city',
+            ], array_column($exception->details, 'path'));
             self::assertStringContainsString('fulfillment.methods[].destinations[]', $exception->getMessage());
         }
     }
@@ -234,14 +235,9 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
         // FULFILLMENT address as Shopware's billing address, which is only right when
         // the two happen to be identical.
         $addresses = $this->resolver()->resolveAddresses(
-            new FulfillmentSelection('shipping', null, ['methods' => [['destinations' => [self::DESTINATION]]]]),
+            ['methods' => [['destinations' => [self::DESTINATION]]]],
             null,
-            new PaymentInstrument('delegated', 'com.shopware.invoice', [], [
-                'street_address' => 'Billing Street 2',
-                'address_locality' => 'Hamburg',
-                'postal_code' => '20095',
-                'address_country' => 'DE',
-            ]),
+            new Payment([new PaymentInstrument('instrument-1', 'com.shopware.invoice', 'delegated', billingAddress: new Address(streetAddress: 'Billing Street 2', addressLocality: 'Hamburg', postalCode: '20095', addressCountry: 'DE'))]),
         );
 
         $billing = $addresses['billing'];
@@ -261,12 +257,7 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
         // A digital cart has no fulfillment destination, so the instrument's billing
         // address is the only address the protocol offers. Shopware still needs a
         // billing address to register a guest, and no shipping address is required.
-        $addresses = $this->resolver()->resolveAddresses(null, null, new PaymentInstrument('delegated', 'com.shopware.invoice', [], [
-            'street_address' => 'Billing Street 2',
-            'address_locality' => 'Hamburg',
-            'postal_code' => '20095',
-            'address_country' => 'DE',
-        ]));
+        $addresses = $this->resolver()->resolveAddresses(null, null, new Payment([new PaymentInstrument('instrument-1', 'com.shopware.invoice', 'delegated', billingAddress: new Address(streetAddress: 'Billing Street 2', addressLocality: 'Hamburg', postalCode: '20095', addressCountry: 'DE'))]));
 
         self::assertSame('Billing Street 2', $addresses['billing']['street'] ?? null);
         self::assertSame($addresses['billing'], $addresses['shipping']);
@@ -277,7 +268,7 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
     {
         // The behaviour every existing session relies on: one address, used for both.
         $addresses = $this->resolver()->resolveAddresses(
-            new FulfillmentSelection('shipping', null, ['methods' => [['destinations' => [self::DESTINATION]]]]),
+            ['methods' => [['destinations' => [self::DESTINATION]]]],
         );
 
         self::assertSame('Evaluation Street 1', $addresses['billing']['street'] ?? null);
@@ -287,11 +278,7 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
     #[Test]
     public function testResolveStillReturnsTheBillingAddressForSingleAddressCallers(): void
     {
-        $address = $this->resolver()->resolve(null, null, new PaymentInstrument('delegated', 'com.shopware.invoice', [], [
-            'street_address' => 'Billing Street 2',
-            'address_locality' => 'Hamburg',
-            'postal_code' => '20095',
-        ]));
+        $address = $this->resolver()->resolve(null, null, new Payment([new PaymentInstrument('instrument-1', 'com.shopware.invoice', 'delegated', billingAddress: new Address(streetAddress: 'Billing Street 2', addressLocality: 'Hamburg', postalCode: '20095'))]));
 
         self::assertSame('Billing Street 2', $address['street'] ?? null);
     }
@@ -299,9 +286,9 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
     #[Test]
     public function testItResolvesNothingWhenTheFulfillmentCarriesNoAddressAtAll(): void
     {
-        self::assertNull($this->resolver()->resolve(new FulfillmentSelection('shipping', null, [
+        self::assertNull($this->resolver()->resolve([
             'methods' => [['type' => 'shipping', 'line_item_ids' => ['line-1']]],
-        ])));
+        ]));
 
         self::assertNull($this->resolver()->resolve(null));
     }
@@ -313,7 +300,7 @@ final class CheckoutGuestAddressPayloadResolverTest extends TestCase
      */
     private function resolve(array $fulfillment): array
     {
-        $address = $this->resolver()->resolve(new FulfillmentSelection('shipping', null, $fulfillment));
+        $address = $this->resolver()->resolve($fulfillment);
 
         self::assertNotNull($address, 'The fulfillment payload carried an address that was not read.');
 

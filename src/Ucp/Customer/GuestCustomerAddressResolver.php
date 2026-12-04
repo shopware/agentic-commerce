@@ -10,7 +10,8 @@ use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\System\Country\SalesChannel\AbstractCountryRoute;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Symfony\Component\HttpFoundation\Request;
-use Ucp\Sdk\Exception\ValidationException;
+use Ucp\Sdk\Error\ProtocolErrorCode;
+use Ucp\Sdk\Error\UcpProtocolException;
 
 /** @internal */
 final class GuestCustomerAddressResolver
@@ -33,22 +34,22 @@ final class GuestCustomerAddressResolver
         // so the one error that says what is missing pointed at a field nothing could
         // fill, and reading it as a schema defect cost a day.
         if (null === $guestAddress) {
-            throw new ValidationException('Checkout session has no shipping address; set fulfillment.methods[].destinations[] on checkout create or update before completion.', ['$.fulfillment.methods[0].destinations[0].street_address is required']);
+            throw new UcpProtocolException(ProtocolErrorCode::InvalidRequest, 'Checkout session has no shipping address; set fulfillment.methods[].destinations[] on checkout create or update before completion.', details: [['path' => '$.fulfillment.methods[0].destinations[0].street_address', 'content' => 'street_address is required']]);
         }
 
         $missingFields = [];
         foreach (['street' => 'street_address', 'zipcode' => 'postal_code', 'city' => 'address_locality'] as $field => $property) {
             if (!isset($guestAddress[$field]) || !\is_string($guestAddress[$field]) || '' === $guestAddress[$field]) {
-                $missingFields[] = '$.fulfillment.methods[0].destinations[0].'.$property;
+                $missingFields[] = ['path' => '$.fulfillment.methods[0].destinations[0].'.$property, 'content' => $property.' is required'];
             }
         }
 
         if (!isset($guestAddress['countryId']) && !isset($guestAddress['countryCode'])) {
-            $missingFields[] = '$.fulfillment.methods[0].destinations[0].address_country';
+            $missingFields[] = ['path' => '$.fulfillment.methods[0].destinations[0].address_country', 'content' => 'address_country is required'];
         }
 
         if ([] !== $missingFields) {
-            throw new ValidationException('Checkout session has an incomplete shipping address; set a complete destination before completion.', $missingFields);
+            throw new UcpProtocolException(ProtocolErrorCode::InvalidRequest, 'Checkout session has an incomplete shipping address; set a complete destination before completion.', details: $missingFields);
         }
 
         return [
@@ -75,7 +76,7 @@ final class GuestCustomerAddressResolver
 
         $country = $this->countryRoute->load(new Request(), $criteria, $context)->getCountries()->first();
         if (null === $country) {
-            throw new ValidationException(\sprintf('Unknown country code "%s" stored on the checkout session.', $countryCode), ['$.fulfillment.methods[0].destinations[0].address_country is invalid']);
+            throw new UcpProtocolException(ProtocolErrorCode::InvalidRequest, \sprintf('Unknown country code "%s" stored on the checkout session.', $countryCode), details: [['path' => '$.fulfillment.methods[0].destinations[0].address_country', 'content' => 'address_country is invalid']]);
         }
 
         /** @var string $countryId */

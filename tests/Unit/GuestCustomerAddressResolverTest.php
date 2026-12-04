@@ -16,7 +16,7 @@ use Shopware\Core\System\Country\SalesChannel\AbstractCountryRoute;
 use Shopware\Core\System\Country\SalesChannel\CountryRouteResponse;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerAddressResolver;
-use Ucp\Sdk\Exception\ValidationException;
+use Ucp\Sdk\Error\UcpProtocolException;
 
 /** @internal */
 #[CoversClass(GuestCustomerAddressResolver::class)]
@@ -75,12 +75,12 @@ final class GuestCustomerAddressResolverTest extends TestCase
         try {
             $resolver->resolve($this->createMock(SalesChannelContext::class), null);
             self::fail('Completing without a stored address must fail.');
-        } catch (ValidationException $exception) {
+        } catch (UcpProtocolException $exception) {
             // These paths used to read `$.checkout_session.fulfillment.shipping_address`,
             // which is not a property of checkout.create, checkout.update or
             // checkout.complete in any UCP version — so the one message that says what is
             // missing pointed at a field an agent had no way to fill.
-            self::assertSame(['$.fulfillment.methods[0].destinations[0].street_address is required'], $exception->getViolations());
+            self::assertSame(['$.fulfillment.methods[0].destinations[0].street_address'], array_column($exception->details, 'path'));
             self::assertStringContainsString('fulfillment.methods[].destinations[]', $exception->getMessage());
         }
     }
@@ -93,12 +93,12 @@ final class GuestCustomerAddressResolverTest extends TestCase
         try {
             $resolver->resolve($this->createMock(SalesChannelContext::class), ['street' => 'Main Street 1']);
             self::fail('Completing with an incomplete address must fail.');
-        } catch (ValidationException $exception) {
+        } catch (UcpProtocolException $exception) {
             self::assertSame([
                 '$.fulfillment.methods[0].destinations[0].postal_code',
                 '$.fulfillment.methods[0].destinations[0].address_locality',
                 '$.fulfillment.methods[0].destinations[0].address_country',
-            ], $exception->getViolations());
+            ], array_column($exception->details, 'path'));
         }
     }
 }
