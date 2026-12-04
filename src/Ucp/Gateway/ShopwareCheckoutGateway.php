@@ -53,7 +53,8 @@ final class ShopwareCheckoutGateway
 
     /**
      * With a `cart_id` the checkout takes the cart as it is and ignores the request's line items
-     * and discount codes, as `shopping/cart/index.md` ("Cart-to-Checkout Conversion") defines.
+     * and discount codes, and converting a cart that already has an open checkout answers with that
+     * checkout, as `shopping/cart/index.md` ("Cart-to-Checkout Conversion") defines.
      *
      * @throws ResourceNotFoundException when the `cart_id` names no cart this plugin handed out
      * @throws BusinessOutcomeException  when a requested product did not end up in the cart
@@ -67,6 +68,11 @@ final class ShopwareCheckoutGateway
 
             if (!$this->cartSessions->isKnown($context)) {
                 throw ResourceNotFoundException::forResource('cart', $cartId);
+            }
+
+            $existing = $this->sessionStore->load($context->getToken(), $context->getSalesChannelId(), $context->getCustomer()?->getId());
+            if ([] !== $existing && !$this->sessionStore->isCanceled($existing)) {
+                return $this->open($cart, $context, $cartId, $this->sessionStore->buyer($existing), $this->storedAddress($existing));
             }
 
             $submittedCodes = null;
@@ -94,7 +100,7 @@ final class ShopwareCheckoutGateway
 
         $buyer = $this->sessionStore->buyer($metadata);
 
-        return $this->open($cart, $context, $id, $buyer, $this->sessionStore->guestShippingAddress($metadata) ?? $this->sessionStore->guestAddress($metadata));
+        return $this->open($cart, $context, $id, $buyer, $this->storedAddress($metadata));
     }
 
     /**
@@ -139,7 +145,7 @@ final class ShopwareCheckoutGateway
         }
 
         $buyer = $this->sessionStore->buyer($metadata);
-        $address = $this->sessionStore->guestShippingAddress($metadata) ?? $this->sessionStore->guestAddress($metadata);
+        $address = $this->storedAddress($metadata);
         $refusal = new Message(
             MessageType::Error,
             'This shop cannot take payment through UCP yet, so the checkout cannot be completed.',
@@ -244,6 +250,16 @@ final class ShopwareCheckoutGateway
         $codes = \is_array($discounts) ? ($discounts['codes'] ?? null) : null;
 
         return \is_array($codes) ? array_values(array_filter($codes, static fn (mixed $code): bool => \is_string($code))) : null;
+    }
+
+    /**
+     * @param array<string, mixed> $metadata
+     *
+     * @return array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null
+     */
+    private function storedAddress(array $metadata): ?array
+    {
+        return $this->sessionStore->guestShippingAddress($metadata) ?? $this->sessionStore->guestAddress($metadata);
     }
 
     /**
