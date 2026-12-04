@@ -72,6 +72,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CheckoutPaymentSelector;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentGate;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentProcessor;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\PlacedOrderPaymentMethodGate;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
@@ -477,6 +478,24 @@ final class ShopwareCheckoutGatewayTest extends TestCase
         $this->expectExceptionMessage('Completed checkout sessions cannot be updated.');
 
         $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 2)]), self::requestContext());
+    }
+
+    #[Test]
+    public function testUpdatingAnOrderTheBuyerIsStillPayingAnswersTheUnchangedCheckoutWithARecoverableError(): void
+    {
+        $this->placeOrderForCheckout(OrderTransactionStates::STATE_OPEN);
+        $this->persisted['cart-token']['swagAgenticCommerce']['ucpCheckout']['status'] = 'complete_in_progress';
+        $this->persisted['cart-token']['swagAgenticCommerce']['ucpCheckout'][CompletionPaymentResult::SESSION_BUYER_PAYS_KEY] = true;
+
+        $this->orderGateway->expects(static::never())->method('placeOrder');
+
+        $checkout = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 2)]), self::requestContext());
+
+        self::assertSame(CheckoutStatus::CompleteInProgress, $checkout->status);
+        self::assertCount(1, $checkout->messages);
+        self::assertSame('payment_in_progress', $checkout->messages[0]->code);
+        self::assertSame(MessageSeverity::Recoverable, $checkout->messages[0]->severity);
+        self::assertSame('The buyer is still paying the order. The checkout can be updated once that payment fails.', $checkout->messages[0]->content);
     }
 
     #[Test]

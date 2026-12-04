@@ -1,6 +1,7 @@
 name: Release to Store
 
-# A dispatch from main builds, and with `publish` uploads, a Store release. Pushing a tag such as
+# A dispatch from main builds a Store release, and with `publish` uploads it, tags it and publishes
+# the tag on Packagist. Pushing a tag such as
 # v1.3.1-rc.1 builds a test package instead: the same archive stamped with the tag's version,
 # install-tested on 6.5, 6.6, 6.7 and trunk, attached to a GitHub pre-release. That path never reaches
 # the Store.
@@ -79,8 +80,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.metadata.outputs.version }}
+          PACKAGIST_USERNAME: ${{ secrets.PACKAGIST_USERNAME }}
+          PACKAGIST_API_TOKEN: ${{ secrets.PACKAGIST_API_TOKEN }}
         run: |
           set -euo pipefail
+
+          # packagist-publish runs after the Store upload and the tag, so stop a release here that
+          # cannot reach Packagist.
+          if [[ -z "${PACKAGIST_USERNAME}" || -z "${PACKAGIST_API_TOKEN}" ]]; then
+            echo "PACKAGIST_USERNAME and PACKAGIST_API_TOKEN must be set as secrets. See docs/releasing.md." >&2
+            exit 1
+          fi
+          if ! curl -fsS --retry 3 -o /dev/null https://packagist.org/packages/shopware/agentic-commerce.json; then
+            echo "shopware/agentic-commerce is not on Packagist. Submit the repository first, see docs/releasing.md." >&2
+            exit 1
+          fi
 
           main_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')"
           if [[ "${GITHUB_REF_NAME}" != "main" || "${GITHUB_SHA}" != "${main_sha}" ]]; then
@@ -188,6 +202,51 @@ jobs:
           gh release create "${VERSION}" SwagAgenticCommerce.zip \
             --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" \
             --title "${VERSION}" --notes-file /tmp/plugin-release-notes.md
+
+  # A job of its own, so a failed Packagist update can be re-run without uploading to the Store or
+  # tagging again.
+  packagist-publish:
+    name: Publish the release on Packagist
+    needs: [release-metadata, release-publish]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Ask Packagist to read the new tag
+        env:
+          PACKAGIST_USERNAME: ${{ secrets.PACKAGIST_USERNAME }}
+          PACKAGIST_API_TOKEN: ${{ secrets.PACKAGIST_API_TOKEN }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${PACKAGIST_USERNAME}" || -z "${PACKAGIST_API_TOKEN}" ]]; then
+            echo "PACKAGIST_USERNAME and PACKAGIST_API_TOKEN must be set as secrets. See docs/releasing.md." >&2
+            exit 1
+          fi
+          curl -sS --fail-with-body --retry 3 -X POST https://packagist.org/api/update-package \
+            -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer ${PACKAGIST_USERNAME}:${PACKAGIST_API_TOKEN}" \
+            -d "$(jq -nc --arg url "${REPOSITORY_URL}" '{repository: $url}')"
+
+      - name: Wait until Composer can resolve the version
+        env:
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          metadata_url=https://repo.packagist.org/p2/shopware/agentic-commerce.json
+          for _ in {1..40}; do
+            if curl -fsS --max-time 30 "${metadata_url}" \
+              | jq -e --arg version "${VERSION}" 'any(.packages["shopware/agentic-commerce"][]; .version == $version)' >/dev/null 2>&1; then
+              echo "Packagist lists shopware/agentic-commerce ${VERSION}."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "${metadata_url} does not list ${VERSION} after 10 minutes. It lists:" >&2
+          curl -fsS --max-time 30 "${metadata_url}" \
+            | jq -r '[.packages["shopware/agentic-commerce"][]?.version] | join(", ")' >&2 || true
+          exit 1
 
   prerelease-metadata:
     name: Validate pre-release tag

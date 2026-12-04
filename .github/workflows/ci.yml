@@ -109,6 +109,91 @@ jobs:
     with:
       label_stamp: ${{ github.event_name == 'pull_request' && 'pull-request' || 'none' }}
 
+  # What `composer require shopware/agentic-commerce` from Packagist gives a developer: the Git
+  # source without the bundled SDK or a compiled Administration, so the project resolves the SDK
+  # and builds the assets itself.
+  composer-install-plan:
+    name: Plan the Composer install runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Resolve the newest release of every Shopware line
+        id: plan
+        run: bin/ci-plan-composer-install.sh
+
+  composer-install:
+    name: Install through Composer (${{ matrix.line }})
+    needs: composer-install-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.composer-install-plan.outputs.matrix) }}
+    env:
+      CACHE_KEY_PREFIX: composer-install-composer-${{ matrix.line }}-
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          path: agentic-commerce
+
+      - name: Install shopware-cli
+        uses: shopware/shopware-cli-action@v3
+
+      - name: Restore Composer's download cache
+        id: composer-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.composer/cache
+          key: ${{ env.CACHE_KEY_PREFIX }}${{ matrix.shopware_version }}
+          restore-keys: ${{ env.CACHE_KEY_PREFIX }}
+
+      - name: Let Composer authenticate its GitHub downloads
+        env:
+          GITHUB_TOKEN_FOR_COMPOSER: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.composer
+          (umask 077 && jq -n --arg token "${GITHUB_TOKEN_FOR_COMPOSER}" '{"github-oauth": {"github.com": $token}}' > ~/.composer/auth.json)
+
+      - name: Create a shop on Shopware ${{ matrix.shopware_version }}
+        env:
+          SHOPWARE_VERSION: ${{ matrix.shopware_version }}
+          PHP_VERSION: ${{ matrix.php_version }}
+        run: agentic-commerce/bin/ci-create-shop.sh shop "${SHOPWARE_VERSION}" --php-version "${PHP_VERSION}"
+
+      - name: Require, install, build and uninstall the plugin
+        run: agentic-commerce/bin/ci-composer-install.sh shop --exec-user "$(id -u)" --work-dir "${RUNNER_TEMP}/composer-install"
+
+      # Keyed by the Shopware release, not the shop's lock, which changes with every commit's archive.
+      - name: Save Composer's download cache
+        if: ${{ !cancelled() && steps.composer-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.composer/cache
+          key: ${{ env.CACHE_KEY_PREFIX }}${{ matrix.shopware_version }}
+
+      - name: Upload the shop's logs and Composer files
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: composer-install-${{ matrix.line }}
+          path: |
+            shop/var/log
+            ${{ runner.temp }}/composer-install
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Take the GitHub token off the runner
+        if: always()
+        run: rm -f ~/.composer/auth.json
+
   acceptance:
     uses: ./.github/workflows/acceptance.yml
     with:
@@ -243,6 +328,8 @@ jobs:
       - admin
       - storefront
       - zip-artifact
+      - composer-install-plan
+      - composer-install
       - acceptance
       - acceptance-scope
       - acceptance-full

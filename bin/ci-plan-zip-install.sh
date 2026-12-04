@@ -3,23 +3,16 @@
 # was last updated then has.
 set -euo pipefail
 
-LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)"
+# shellcheck source=bin/lib/shopware-lines.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/shopware-lines.sh"
+
 readonly REPOSITORY="${GITHUB_REPOSITORY:-shopware/agentic-commerce}"
 readonly OLDER_THAN_DAYS=90
-readonly SHOPWARE_LINES=(6.5 6.6 6.7)
 
 declare -A pinned_sha256=(
   [1.3.0]=91290aefa2b697d699d023421fc21fa7593e73b072133ec058831e40ec49ddc7
   [1.4.0]=bd680dee5557bee9298e89a991ce380347e060a99bf41ca28d0f8c04c85878ba
 )
-
-php_version_of() {
-  case "$1" in
-    6.5) echo 8.2 ;;
-    6.6) echo 8.3 ;;
-    *) echo 8.4 ;;
-  esac
-}
 
 output_dir=""
 archive_under_test=""
@@ -81,19 +74,7 @@ if [[ -n "${archive_under_test}" ]]; then
   echo "archive under test: the ${archive_under_test} release" >&2
 fi
 
-core_releases="$(curl -fsS --retry 3 https://repo.packagist.org/p2/shopware/core.json | jq -L "${LIB_DIR}" -c '
-  include "packagist";
-  [expanded_releases("shopware/core")[]
-    | select(.version | test("^v?[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$"))
-    | {version: (.version | ltrimstr("v")), time}]')"
-
-newest_patch_of() {
-  local line="$1" newest_before_epoch="$2"
-  jq -L "${LIB_DIR}" -r --arg line "${line}" --argjson limit "${newest_before_epoch}" '
-    include "packagist";
-    map(select((.version | startswith($line + ".")) and (.time | epoch) <= $limit))
-    | sort_by(.version | split(".") | map(tonumber)) | last | .version // empty' <<< "${core_releases}"
-}
+core_releases="$(fetch_core_releases)"
 
 release_time_of() {
   jq -r --arg version "$1" '.[] | select(.version == $version) | .time' <<< "${core_releases}"
@@ -121,8 +102,8 @@ for line in "${SHOPWARE_LINES[@]}"; do
     fresh_version="${pinned_version}"
     older_version="${pinned_version}"
   else
-    fresh_version="$(newest_patch_of "${line}" "${now_epoch}")"
-    older_version="$(newest_patch_of "${line}" "${older_limit_epoch}")"
+    fresh_version="$(newest_patch_of "${core_releases}" "${line}" "${now_epoch}")"
+    older_version="$(newest_patch_of "${core_releases}" "${line}" "${older_limit_epoch}")"
   fi
   if [[ -z "${fresh_version}" || -z "${older_version}" ]]; then
     echo "Packagist lists no Shopware ${line} release for the run (fresh '${fresh_version}', older '${older_version}')." >&2

@@ -1,14 +1,27 @@
+# The Packagist package is the archive of a release tag: the runtime files of the Store archive
+# (.shopware-extension.yml), without the bundled SDK, the compiled Administration and any tooling.
+/.gitattributes export-ignore
 /.github export-ignore
+/.gitignore export-ignore
 /AGENTS.md export-ignore
 /CONTRIBUTING.md export-ignore
+/bin export-ignore
+/docs export-ignore
 /tests export-ignore
 /var export-ignore
 /vendor-bin export-ignore
+/src/Ucp/Test export-ignore
+*.spec.js export-ignore
 /.php-cs-fixer.dist.php export-ignore
+/.prettierignore export-ignore
+/.prettierrc.json export-ignore
+/.shellcheckrc export-ignore
+/eslint.config.mjs export-ignore
+/package.json export-ignore
+/package-lock.json export-ignore
+/phpstan-baseline.neon export-ignore
+/phpstan-future-compatibility.neon.dist export-ignore
 /phpstan.neon.dist export-ignore
+/phpstan-sdk-v1-pending.php export-ignore
 /phpunit.xml.dist export-ignore
 /rector.php export-ignore
-/package.json export-ignore
-/bin/ci-*.sh export-ignore
-/bin/ci-*.py export-ignore
-/docs/manual-testing.md export-ignore

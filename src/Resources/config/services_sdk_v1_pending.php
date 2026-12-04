@@ -20,6 +20,10 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
+use Swag\AgenticCommerce\Ucp\Order\WebhookOrderLoader;
+
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+
 use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurator;
 use Ucp\Sdk\Adapter\OrderAdapterInterface;
 use Ucp\Sdk\Contract\OrderCapabilityInterface;
@@ -34,6 +38,9 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
     $services->alias(OrderAdapterInterface::class, ShopwareOrderAdapter::class);
 
     $services->alias(OrderCapabilityInterface::class, OrderCapability::class);
+
+    $services->set(WebhookOrderLoader::class)
+        ->arg('$orderRepository', service('order.repository'));
     $services->alias(EmbeddedPageRendererInterface::class, ShopwareEmbeddedPageRenderer::class);
 
     // Store API MCP tools.
