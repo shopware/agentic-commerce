@@ -1,7 +1,7 @@
 import { expect, test } from '@fixtures/AcceptanceTest';
 import type { FixtureTypes } from '@fixtures/AcceptanceTest';
 import type { APIRequestContext, APIResponse } from '@playwright/test';
-import { messageCodes } from '@services/ucpMessages';
+import { readUcpProtocolVersion } from '@services/pluginSource';
 
 type UcpAgent = FixtureTypes['UcpAgent'];
 
@@ -11,6 +11,14 @@ const catalogSearch = { body: { query: 'product' } };
 interface SignatureDeviation {
     name: string
     send(agent: UcpAgent): Promise<APIResponse>
+}
+
+/** A REST protocol error is flat `{code, content}` (overview/index.md, Transport Bindings; signatures.md, REST Error Response). */
+async function expectRestRefusal(response: APIResponse, status: number, code: string): Promise<void> {
+    expect(response.status(), await response.text()).toBe(status);
+    const body = (await response.json()) as { code?: string, content?: string };
+    expect(body.code, await response.text()).toBe(code);
+    expect(typeof body.content).toBe('string');
 }
 
 const unsignedRequest: SignatureDeviation = {
@@ -57,22 +65,18 @@ test.describe('Request signatures @UcpProtocol', () => {
         expect(strictVerdictOnUnsortedQuery.status(), await strictVerdictOnUnsortedQuery.text()).toBe(200);
     });
 
-    test(`the strict policy refuses ${unsignedRequest.name} with 401`, async ({ TestDataService, UcpAgent }) => {
+    test(`the strict policy refuses ${unsignedRequest.name} as signature_missing`, async ({ TestDataService, UcpAgent }) => {
         const strictChannel = await TestDataService.createStorefrontSalesChannel();
         await TestDataService.activateUcp(strictChannel.salesChannel.id, { signaturePolicy: 'strict' });
 
-        const refusal = await unsignedRequest.send(UcpAgent.at(strictChannel.url));
-
-        expect(refusal.status(), await refusal.text()).toBe(401);
+        await expectRestRefusal(await unsignedRequest.send(UcpAgent.at(strictChannel.url)), 401, 'signature_missing');
     });
 
-    test(`the strict policy refuses ${tamperedBody.name} with 400 or 401`, async ({ TestDataService, UcpAgent }) => {
+    test(`the strict policy refuses ${tamperedBody.name} as digest_mismatch`, async ({ TestDataService, UcpAgent }) => {
         const strictChannel = await TestDataService.createStorefrontSalesChannel();
         await TestDataService.activateUcp(strictChannel.salesChannel.id, { signaturePolicy: 'strict' });
 
-        const refusal = await tamperedBody.send(UcpAgent.at(strictChannel.url));
-
-        expect([400, 401], await refusal.text()).toContain(refusal.status());
+        await expectRestRefusal(await tamperedBody.send(UcpAgent.at(strictChannel.url)), 400, 'digest_mismatch');
     });
 
     for (const invalidSignature of invalidSignatures) {
@@ -80,10 +84,7 @@ test.describe('Request signatures @UcpProtocol', () => {
             const strictChannel = await TestDataService.createStorefrontSalesChannel();
             await TestDataService.activateUcp(strictChannel.salesChannel.id, { signaturePolicy: 'strict' });
 
-            const refusal = await invalidSignature.send(UcpAgent.at(strictChannel.url));
-
-            expect(refusal.status(), await refusal.text()).toBe(401);
-            expect(await messageCodes(refusal)).toContain('signature_invalid');
+            await expectRestRefusal(await invalidSignature.send(UcpAgent.at(strictChannel.url)), 401, 'signature_invalid');
         });
     }
 
@@ -101,27 +102,29 @@ test.describe('Request signatures @UcpProtocol', () => {
 
 const A2A_PATH = '/ucp/a2a';
 const a2aTransports = { enabledTransports: ['rest', 'a2a'] };
+const a2aHeaders = () => ({ 'X-A2A-Extensions': `https://ucp.dev/${readUcpProtocolVersion()}/specification/reference` });
 
-const jsonRpc = (method: string, params: Record<string, unknown>) => ({ jsonrpc: '2.0', id: crypto.randomUUID(), method, params });
+const a2aBody = (parts: Record<string, unknown>[]) => ({
+    jsonrpc: '2.0',
+    id: crypto.randomUUID(),
+    method: 'message/send',
+    params: { message: { role: 'user', kind: 'message', messageId: crypto.randomUUID(), contextId: crypto.randomUUID(), parts } },
+});
 
-const a2aCatalogSearch = () => ({ body: jsonRpc('catalog.search', { query: 'product' }) });
+/** A2A `message/send` carrying one UCP action in a data part (shopping/checkout/a2a.md). */
+const a2aAction = (action: string, payload: Record<string, unknown> = {}) => ({
+    headers: a2aHeaders(),
+    body: a2aBody([{ kind: 'data', data: { action, ...payload } }]),
+});
 
-interface UcpRefusalBody {
-    result?: unknown
-    ucp?: { status?: string }
-    messages?: { code?: string, content?: string }[]
-}
+const a2aCatalogSearch = () => a2aAction('search_catalog', { query: 'product' });
 
-/** The REST refusal on A2A too: a 401 with a UCP error body and never a JSON-RPC result. */
-async function expectSignatureRefusal(response: APIResponse, content?: string): Promise<void> {
-    expect(response.status(), await response.text()).toBe(401);
-    const body = (await response.json()) as UcpRefusalBody;
+/** A JSON-RPC refusal: the error's HTTP status, `error.data.code`, and never a result (signatures.md, MCP Error Response). */
+async function expectA2aRefusal(response: APIResponse, code: string, status = 401): Promise<void> {
+    expect(response.status(), await response.text()).toBe(status);
+    const body = (await response.json()) as { result?: unknown, error?: { data?: { code?: string } } };
     expect(body.result, 'a refused call carries no JSON-RPC result').toBeUndefined();
-    expect(body.ucp?.status).toBe('error');
-    expect(body.messages?.[0]?.code).toBe('signature_invalid');
-    if (content !== undefined) {
-        expect(body.messages?.[0]?.content).toBe(content);
-    }
+    expect(body.error?.data?.code, await response.text()).toBe(code);
 }
 
 async function expectA2aResult(response: APIResponse): Promise<void> {
@@ -147,16 +150,14 @@ test.describe('A2A request signatures @UcpProtocol', () => {
         await expectA2aResult(await UcpAgent.at(strictChannel.url).rest.send('POST', A2A_PATH, a2aCatalogSearch()));
     });
 
-    test('the strict policy refuses an unsigned A2A call with the same 401 as REST', async ({ TestDataService, UcpAgent }) => {
+    test('the strict policy refuses an unsigned A2A call as signature_missing', async ({ TestDataService, UcpAgent }) => {
         const strictChannel = await TestDataService.createStorefrontSalesChannel();
         await TestDataService.activateUcp(strictChannel.salesChannel.id, { ...a2aTransports, signaturePolicy: 'strict' });
-        const agent = UcpAgent.at(strictChannel.url);
 
-        await expectSignatureRefusal(await agent.unsigned.send('POST', A2A_PATH, a2aCatalogSearch()), 'Missing signature headers.');
-        await expectSignatureRefusal(await unsignedRequest.send(agent), 'Missing signature headers.');
+        await expectA2aRefusal(await UcpAgent.at(strictChannel.url).unsigned.send('POST', A2A_PATH, a2aCatalogSearch()), 'signature_missing');
     });
 
-    test('the strict policy refuses unsigned A2A cart and checkout calls and authenticates before resolving the method', async ({ TestDataService, UcpAgent }) => {
+    test('the strict policy refuses unsigned A2A cart and checkout calls and authenticates before resolving the action', async ({ TestDataService, UcpAgent }) => {
         const strictChannel = await TestDataService.createStorefrontSalesChannel();
         await TestDataService.activateUcp(strictChannel.salesChannel.id, { ...a2aTransports, signaturePolicy: 'strict' });
         const product = await TestDataService.createBasicProduct({ visibilities: [{ salesChannelId: strictChannel.salesChannel.id, visibility: 30 }] });
@@ -164,27 +165,27 @@ test.describe('A2A request signatures @UcpProtocol', () => {
         const lineItems = [{ item: { id: product.id }, quantity: 1 }];
 
         for (const call of [
-            jsonRpc('cart.create', { line_items: lineItems }),
-            jsonRpc('checkout.create', { line_items: lineItems }),
-            jsonRpc('checkout.complete', { id: crypto.randomUUID() }),
-            jsonRpc('message/send', { message: { role: 'user', kind: 'message', messageId: crypto.randomUUID(), parts: [{ kind: 'text', text: 'show me the catalog' }] } }),
+            a2aAction('create_cart', { line_items: lineItems }),
+            a2aAction('create_checkout', { line_items: lineItems }),
+            a2aAction('complete_checkout', { id: crypto.randomUUID() }),
+            { headers: a2aHeaders(), body: a2aBody([{ kind: 'text', text: 'show me the catalog' }]) },
         ]) {
-            await expectSignatureRefusal(await agent.unsigned.send('POST', A2A_PATH, { body: call }), 'Missing signature headers.');
+            await expectA2aRefusal(await agent.unsigned.send('POST', A2A_PATH, call), 'signature_missing');
         }
     });
 
-    test('the strict policy refuses A2A calls whose signature does not verify', async ({ TestDataService, UcpAgent, UcpAgentB, request }) => {
+    test('the strict policy refuses A2A calls whose signature is incomplete or does not verify', async ({ TestDataService, UcpAgent, UcpAgentB, request }) => {
         const strictChannel = await TestDataService.createStorefrontSalesChannel();
         await TestDataService.activateUcp(strictChannel.salesChannel.id, { ...a2aTransports, signaturePolicy: 'strict' });
         const agent = UcpAgent.at(strictChannel.url);
-        const tamperedBody = Buffer.from(JSON.stringify(jsonRpc('catalog.search', { query: 'tampered' })), 'utf8');
+        const tamperedBody = Buffer.from(JSON.stringify(a2aAction('search_catalog', { query: 'tampered' }).body), 'utf8');
 
-        await expectSignatureRefusal(await sendA2aWithoutHeader(agent, request, 'Signature'), 'Missing signature headers.');
-        await expectSignatureRefusal(await sendA2aWithoutHeader(agent, request, 'Signature-Input'), 'Missing signature headers.');
-        await expectSignatureRefusal(await agent.tampered({ tamperSignatureBytes: true }).send('POST', A2A_PATH, a2aCatalogSearch()));
-        await expectSignatureRefusal(await agent.tampered({ tamperBody: tamperedBody }).send('POST', A2A_PATH, a2aCatalogSearch()));
+        await expectA2aRefusal(await sendA2aWithoutHeader(agent, request, 'Signature'), 'signature_missing');
+        await expectA2aRefusal(await sendA2aWithoutHeader(agent, request, 'Signature-Input'), 'signature_missing');
+        await expectA2aRefusal(await agent.tampered({ tamperSignatureBytes: true }).send('POST', A2A_PATH, a2aCatalogSearch()), 'signature_invalid');
+        await expectA2aRefusal(await agent.tampered({ tamperBody: tamperedBody }).send('POST', A2A_PATH, a2aCatalogSearch()), 'digest_mismatch', 400);
         // Signed with this agent's key while naming another agent's profile, which does not publish that key.
-        await expectSignatureRefusal(await agent.rest.send('POST', A2A_PATH, { ...a2aCatalogSearch(), headers: { 'UCP-Agent': UcpAgentB.identity.agentHeader } }));
+        await expectA2aRefusal(await agent.rest.send('POST', A2A_PATH, { ...a2aCatalogSearch(), headers: { ...a2aHeaders(), 'UCP-Agent': UcpAgentB.identity.agentHeader } }), 'key_not_found');
     });
 
     for (const signaturePolicy of ['log', 'off']) {
