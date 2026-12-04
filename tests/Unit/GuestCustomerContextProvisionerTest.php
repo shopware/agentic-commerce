@@ -25,7 +25,7 @@ use Shopware\Core\System\SalesChannel\Context\SalesChannelContextServiceParamete
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerAddressResolver;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisioner;
-use Ucp\Sdk\Model\Common\Buyer;
+use Ucp\Sdk\Domain\Common\Buyer;
 
 /** @internal */
 #[CoversClass(GuestCustomerContextProvisioner::class)]
@@ -101,7 +101,7 @@ final class GuestCustomerContextProvisionerTest extends TestCase
 
         self::assertSame($customerContext, $provisioner->ensureGuestCustomer(
             $originalContext,
-            new Buyer('ada@example.com', 'Ada', 'Lovelace', '+49 1234'),
+            new Buyer('Ada', 'Lovelace', 'ada@example.com', '+49 1234'),
             [
                 'street' => 'Main Street 1',
                 'zipcode' => '12345',
@@ -191,7 +191,7 @@ final class GuestCustomerContextProvisionerTest extends TestCase
 
         self::assertSame($customerContext, $provisioner->ensureGuestCustomer(
             $originalContext,
-            new Buyer('ada@example.com', 'Ada', 'Lovelace', '+49 1234'),
+            new Buyer('Ada', 'Lovelace', 'ada@example.com', '+49 1234'),
             ['street' => 'Billing Street 2', 'zipcode' => '20095', 'city' => 'Hamburg', 'countryCode' => 'DE'],
             ['street' => 'Main Street 1', 'zipcode' => '12345', 'city' => 'Example City', 'countryCode' => 'DE'],
         ));

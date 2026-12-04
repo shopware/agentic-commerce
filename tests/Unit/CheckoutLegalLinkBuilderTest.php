@@ -23,7 +23,7 @@ use Swag\AgenticCommerce\AgenticFiles\SalesChannelBaseUrlResolver;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\RouterInterface;
-use Ucp\Sdk\Model\Common\Link;
+use Ucp\Sdk\Domain\Common\Link;
 
 /** @internal */
 #[CoversClass(CheckoutLegalLinkBuilder::class)]
@@ -367,6 +367,6 @@ final class CheckoutLegalLinkBuilderTest extends TestCase
      */
     private function toArrays(array $links): array
     {
-        return array_map(static fn (Link $link): array => $link->toArray(), $links);
+        return array_map(static fn (Link $link): array => array_filter(['type' => $link->type, 'url' => $link->url, 'title' => $link->title], static fn (?string $value): bool => null !== $value), $links);
     }
 }

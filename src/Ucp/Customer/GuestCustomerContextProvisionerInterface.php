@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Customer;
 
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
-use Ucp\Sdk\Model\Common\Buyer;
+use Ucp\Sdk\Domain\Common\Buyer;
 
 /** @internal */
 interface GuestCustomerContextProvisionerInterface

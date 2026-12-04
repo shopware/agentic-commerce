@@ -11,22 +11,15 @@ declare(strict_types=1);
 use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\CashPayment;
 use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\InvoicePayment;
 use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\PrePayment;
-use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCheckoutAdapter;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareOrderAdapter;
-use Swag\AgenticCommerce\Ucp\Capability\CheckoutCapability;
 use Swag\AgenticCommerce\Ucp\Capability\OrderCapability;
 use Swag\AgenticCommerce\Ucp\Capability\PaymentTokenizationCapability;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManager;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManagerInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\AdvertisedPaymentHandlers;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentGate;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentProcessor;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\RegisteredHandlerCompletionPayment;
-use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisioner;
-use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
 use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
@@ -48,10 +41,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
 
 use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurator;
-use Ucp\Sdk\Adapter\CheckoutAdapterInterface;
 use Ucp\Sdk\Adapter\OrderAdapterInterface;
-use Ucp\Sdk\Adapter\PaymentAwareCheckoutAdapterInterface;
-use Ucp\Sdk\Contract\CheckoutCapabilityInterface;
 use Ucp\Sdk\Contract\OrderCapabilityInterface;
 use Ucp\Sdk\Contract\TokenizationCapabilityInterface;
 use Ucp\Sdk\Service\CapabilityNegotiatorInterface;
@@ -59,11 +49,6 @@ use Ucp\Sdk\Service\ProfileBuilderInterface;
 use Ucp\Sdk\Symfony\Bridge\EmbeddedPageRendererInterface;
 
 return static function (ServicesConfigurator $services, bool $allowHttpLocalWebhookOverride): void {
-    $services->set(CheckoutLegalLinkBuilder::class)
-        ->arg('$cmsPageRepository', service('cms_page.repository'));
-
-    $services->alias(CheckoutSessionManagerInterface::class, CheckoutSessionManager::class);
-    $services->alias(GuestCustomerContextProvisionerInterface::class, GuestCustomerContextProvisioner::class);
     $services->alias(ShopwareDataMapperInterface::class, ShopwareDataMapper::class);
     $services->alias(OrderGatewayInterface::class, ShopwareOrderGateway::class);
     $services->alias(OrderPaymentGatewayInterface::class, ShopwareOrderPaymentGateway::class);
@@ -93,11 +78,8 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
     $services->set(SalesChannelPaymentMethods::class)
         ->arg('$paymentMethodRepository', service('payment_method.repository'));
 
-    $services->alias(CheckoutAdapterInterface::class, ShopwareCheckoutAdapter::class);
-    $services->alias(PaymentAwareCheckoutAdapterInterface::class, ShopwareCheckoutAdapter::class);
     $services->alias(OrderAdapterInterface::class, ShopwareOrderAdapter::class);
 
-    $services->alias(CheckoutCapabilityInterface::class, CheckoutCapability::class);
     $services->alias(OrderCapabilityInterface::class, OrderCapability::class);
     $services->alias(TokenizationCapabilityInterface::class, PaymentTokenizationCapability::class);
     $services->alias(EmbeddedPageRendererInterface::class, ShopwareEmbeddedPageRenderer::class);

@@ -7,7 +7,7 @@ namespace Swag\AgenticCommerce\Ucp\Checkout;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
-use Ucp\Sdk\Model\Common\Buyer;
+use Ucp\Sdk\Domain\Common\Buyer;
 
 /** @internal */
 #[Package('checkout')]
@@ -16,6 +16,9 @@ final class CheckoutSessionStore
     private const PAYLOAD_KEY = 'swagAgenticCommerce';
     private const CHECKOUT_KEY = 'ucpCheckout';
     private const CONTEXT_TOKEN_KEY = 'shopwareContextToken';
+    private const STATUS_KEY = 'status';
+    private const STATUS_OPEN = 'open';
+    private const STATUS_CANCELED = 'canceled';
 
     public function __construct(
         private readonly SalesChannelContextPersister $persister,
@@ -32,6 +35,45 @@ final class CheckoutSessionStore
         return \is_array($payload[self::PAYLOAD_KEY][self::CHECKOUT_KEY] ?? null)
             ? $payload[self::PAYLOAD_KEY][self::CHECKOUT_KEY]
             : [];
+    }
+
+    /**
+     * Writes the session of an open or canceled checkout. The buyer is replaced as a whole, so a
+     * request that sends none clears the stored one; an address is kept until a new one replaces it.
+     *
+     * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null $billingAddress
+     * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null $shippingAddress
+     */
+    public function saveSession(SalesChannelContext $context, bool $canceled, ?Buyer $buyer, ?array $billingAddress, ?array $shippingAddress): void
+    {
+        $metadata = [
+            self::STATUS_KEY => $canceled ? self::STATUS_CANCELED : self::STATUS_OPEN,
+            self::CONTEXT_TOKEN_KEY => $context->getToken(),
+            'buyer' => null === $buyer ? null : [
+                'email' => $buyer->email,
+                'firstName' => $buyer->firstName,
+                'lastName' => $buyer->lastName,
+                'phoneNumber' => $buyer->phoneNumber,
+            ],
+        ];
+
+        if (null !== $billingAddress) {
+            $metadata['guestAddress'] = $billingAddress;
+        }
+
+        if (null !== $shippingAddress) {
+            $metadata['guestShippingAddress'] = $shippingAddress;
+        }
+
+        $this->save($context, $metadata);
+    }
+
+    /**
+     * @param array<string, mixed> $metadata
+     */
+    public function isCanceled(array $metadata): bool
+    {
+        return self::STATUS_CANCELED === ($metadata[self::STATUS_KEY] ?? null);
     }
 
     /**

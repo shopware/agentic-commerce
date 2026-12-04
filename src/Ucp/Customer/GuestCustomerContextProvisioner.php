@@ -10,8 +10,9 @@ use Shopware\Core\PlatformRequest;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextServiceInterface;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextServiceParameters;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Common\Buyer;
+use Ucp\Sdk\Domain\Common\Buyer;
+use Ucp\Sdk\Error\ProtocolErrorCode;
+use Ucp\Sdk\Error\UcpProtocolException;
 
 /** @internal */
 final class GuestCustomerContextProvisioner implements GuestCustomerContextProvisionerInterface
@@ -34,7 +35,7 @@ final class GuestCustomerContextProvisioner implements GuestCustomerContextProvi
         }
 
         if (null === $buyer || null === $buyer->email || '' === $buyer->email) {
-            throw new ValidationException('Checkout session is missing buyer.email; set it on checkout create or update before completion.', ['$.checkout_session.buyer.email is required']);
+            throw new UcpProtocolException(ProtocolErrorCode::InvalidRequest, 'Checkout session is missing buyer.email; set it on checkout create or update before completion.', details: [['path' => '$.buyer.email', 'content' => 'email is required']]);
         }
 
         $billing = $this->addressResolver->resolve($context, $guestAddress);
@@ -64,7 +65,7 @@ final class GuestCustomerContextProvisioner implements GuestCustomerContextProvi
         $customer = $response->getCustomer();
         $newToken = $response->headers->get(PlatformRequest::HEADER_CONTEXT_TOKEN);
         if (!\is_string($newToken) || '' === $newToken) {
-            throw new ValidationException('Guest customer registration did not return a Shopware context token.', ['$.checkout_session.context_token is required']);
+            throw new \RuntimeException('Guest customer registration did not return a Shopware context token.');
         }
 
         return $this->contextService->get(new SalesChannelContextServiceParameters(

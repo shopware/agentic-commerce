@@ -16,7 +16,7 @@ use Shopware\Storefront\Framework\Routing\Router as StorefrontRouter;
 use Swag\AgenticCommerce\AgenticFiles\SalesChannelBaseUrlResolver;
 use Symfony\Component\Routing\Exception\RouteNotFoundException;
 use Symfony\Component\Routing\RouterInterface;
-use Ucp\Sdk\Model\Common\Link;
+use Ucp\Sdk\Domain\Common\Link;
 
 /**
  * Builds the UCP legal links from the CMS pages configured under Settings > Basic information.
