@@ -72,9 +72,7 @@ final class RegisteredHandlerPaymentMethodResolverTest extends TestCase
     #[Test]
     public function testAHandlerThatDoesNotStandForAShopwarePaymentMethodCannotBeReached(): void
     {
-        $handler = $this->createMock(PaymentHandlerInterface::class);
-        $handler->method('supports')->willReturn(true);
-        $resolver = new RegisteredHandlerPaymentMethodResolver([$handler], new SalesChannelPaymentMethods($this->createMock(EntityRepository::class), $this->paymentMethodRoute));
+        $resolver = new RegisteredHandlerPaymentMethodResolver([$this->createMock(PaymentHandlerInterface::class)], new SalesChannelPaymentMethods($this->createMock(EntityRepository::class), $this->paymentMethodRoute));
 
         $this->expectExceptionObject(CompletionPaymentException::handlerNotRegistered(self::HANDLER_ID));
 
