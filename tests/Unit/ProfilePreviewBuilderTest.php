@@ -131,12 +131,46 @@ final class ProfilePreviewBuilderTest extends TestCase
         yield 'no transport' => ['payload' => ['active' => true, 'enabledTransports' => []]];
     }
 
+    #[Test]
+    public function testItHandsDiscoveryTheEmptyProfileOfAConfigThatServesNothing(): void
+    {
+        $this->signingKeyRecords = [new SigningKeyRecord('key-1', 'public-pem', 'private-pem', 'ES256')];
+
+        $document = $this->previewBuilder()->servingNothing(UcpConfig::fromArray(['active' => false]), 'https://merchant.example', 'sales-channel-id');
+
+        self::assertNotNull($document);
+        $document = json_decode(json_encode($document, \JSON_THROW_ON_ERROR), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertIsArray($document);
+        self::assertFalse($this->profileBuilt);
+        self::assertSame([], $document['ucp']['services']);
+        self::assertSame([], $document['ucp']['capabilities']);
+        self::assertSame([], $document['ucp']['payment_handlers']);
+        self::assertSame([['kid' => 'key-1']], $document['keys']);
+    }
+
+    #[Test]
+    public function testItLeavesDiscoveryOfAConfigThatServesSomethingToTheSdk(): void
+    {
+        $document = $this->previewBuilder()->servingNothing(UcpConfig::fromArray(['active' => true, 'enabledCapabilities' => ['order']]), 'https://merchant.example', 'sales-channel-id');
+
+        self::assertNull($document);
+        self::assertFalse($this->profileBuilt);
+    }
+
     /**
      * The document as the admin receives it, JSON-encoded and decoded.
      *
      * @return array<string, mixed>
      */
     private function build(UcpConfig $config): array
+    {
+        $document = json_decode(json_encode($this->previewBuilder()->build($config, 'https://merchant.example', 'sales-channel-id'), \JSON_THROW_ON_ERROR), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertIsArray($document);
+
+        return $document;
+    }
+
+    private function previewBuilder(): ProfilePreviewBuilder
     {
         $profileBuilder = $this->createMock(ProfileBuilderInterface::class);
         $profileBuilder->method('build')->willReturnCallback(
@@ -167,7 +201,7 @@ final class ProfilePreviewBuilderTest extends TestCase
         /** @var StaticEntityRepository<SalesChannelDomainCollection> $domainRepository */
         $domainRepository = new StaticEntityRepository([]);
 
-        $previewBuilder = new ProfilePreviewBuilder(
+        return new ProfilePreviewBuilder(
             new ShopwareRuntimeConfigResolver(
                 RuntimeConfig::builder('https://bundle.example')->build(),
                 new SalesChannelDomainResolver($domainRepository),
@@ -179,10 +213,5 @@ final class ProfilePreviewBuilderTest extends TestCase
             $signingKeys,
             $signingKeyManager,
         );
-
-        $document = json_decode(json_encode($previewBuilder->build($config, 'https://merchant.example', 'sales-channel-id'), \JSON_THROW_ON_ERROR), true, flags: \JSON_THROW_ON_ERROR);
-        self::assertIsArray($document);
-
-        return $document;
     }
 }

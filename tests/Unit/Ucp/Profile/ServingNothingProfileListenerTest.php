@@ -22,6 +22,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\HttpKernel\KernelEvents;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Security\ManagedSigningKey;
 use Ucp\Sdk\Domain\Security\PublicSigningKey;
@@ -132,6 +133,11 @@ final class ServingNothingProfileListenerTest extends TestCase
         $this->listener->onController($event);
 
         self::assertSame($this->sdkController, $event->getController());
+    }
+
+    public function testItReplacesTheControllerAfterEveryOtherControllerListener(): void
+    {
+        self::assertSame([KernelEvents::CONTROLLER => ['onController', -1000]], ServingNothingProfileListener::getSubscribedEvents());
     }
 
     private function controllerEvent(string $uri, string $route): ControllerEvent
