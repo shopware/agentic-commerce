@@ -112,6 +112,7 @@ final class UcpConfigTest extends TestCase
             UcpCapabilityCatalog::DESCRIPTOR_CART,
             UcpCapabilityCatalog::DESCRIPTOR_DISCOUNT,
             UcpCapabilityCatalog::DESCRIPTOR_CHECKOUT,
+            UcpCapabilityCatalog::DESCRIPTOR_FULFILLMENT,
             UcpCapabilityCatalog::DESCRIPTOR_ORDER,
         ], $config->runtimeEnabledCapabilityDescriptors());
     }
@@ -323,6 +324,7 @@ final class UcpConfigTest extends TestCase
             UcpCapabilityCatalog::DESCRIPTOR_CART,
             UcpCapabilityCatalog::DESCRIPTOR_DISCOUNT,
             UcpCapabilityCatalog::DESCRIPTOR_CHECKOUT,
+            UcpCapabilityCatalog::DESCRIPTOR_FULFILLMENT,
             UcpCapabilityCatalog::DESCRIPTOR_ORDER,
         ];
 

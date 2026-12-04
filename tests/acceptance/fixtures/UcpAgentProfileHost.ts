@@ -63,6 +63,7 @@ const SHOPPING_CAPABILITIES: { name: string, document: string, extends?: string[
     { name: 'dev.ucp.shopping.cart', document: 'cart' },
     { name: 'dev.ucp.shopping.checkout', document: 'checkout' },
     { name: 'dev.ucp.shopping.discount', document: 'discount', extends: ['dev.ucp.shopping.cart', 'dev.ucp.shopping.checkout'] },
+    { name: 'dev.ucp.shopping.fulfillment', document: 'fulfillment', extends: ['dev.ucp.shopping.checkout'] },
     { name: 'dev.ucp.shopping.order', document: 'order' },
 ];
 

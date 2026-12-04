@@ -23,9 +23,9 @@ use Ucp\Sdk\Enum\UcpCapability;
  * that side against drifting from them, so it is the closest thing to the specification this
  * plugin can assert against without shipping its own copy of the schemas.
  *
- * A capability may legitimately not be published -- this plugin does not implement
- * fulfillment or buyer consent -- so this is one-directional: everything published must be
- * known, not everything known must be published.
+ * A capability may legitimately not be published -- this plugin does not implement buyer
+ * consent -- so this is one-directional: everything published must be known, not everything
+ * known must be published.
  */
 #[CoversClass(UcpCapabilityCatalog::class)]
 final class PublishedCapabilityIdsTest extends TestCase
