@@ -13,37 +13,42 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentProcessor;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\PaymentFailedMessage;
-use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutMapper;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
-use Ucp\Sdk\Enum\CheckoutStatus;
-use Ucp\Sdk\Exception\ValidationException;
-use Ucp\Sdk\Model\Checkout\Checkout;
-use Ucp\Sdk\Model\Checkout\PaymentInstrument;
-use Ucp\Sdk\Model\Common\Buyer;
-use Ucp\Sdk\Model\Common\Message;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Model\Webhook\OrderWebhookPayload;
-use Ucp\Sdk\Service\OrderWebhookPublisherInterface;
+use Ucp\Sdk\Domain\Checkout\Checkout;
+use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Common\Buyer;
+use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Error\BusinessOutcomeException;
+use Ucp\Sdk\Error\ProtocolErrorCode;
+use Ucp\Sdk\Error\UcpProtocolException;
+use Ucp\Sdk\Kernel\RequestContext;
 
-/** @internal */
+/**
+ * Places the order of a checkout and runs its payment, under a lock per checkout, so that parallel
+ * completions of one checkout place one order.
+ *
+ * Shopware registers the buyer as a guest first, which rotates the context token and moves the
+ * cart with it. Everything written from then on is written under both the new token and the
+ * checkout id, because the id is the only thing the agent holds.
+ *
+ * @internal
+ */
 #[Package('checkout')]
 final class CheckoutCompleter
 {
     public function __construct(
         private readonly OrderGatewayInterface $orderGateway,
-        private readonly ShopwareDataMapperInterface $mapper,
+        private readonly ShopwareCheckoutMapper $mapper,
         private readonly GuestCustomerContextProvisionerInterface $guestCustomerContextProvisioner,
-        private readonly UcpConfigService $configService,
-        private readonly CheckoutSessionManagerInterface $sessionManager,
+        private readonly CheckoutSessionStore $sessionStore,
         private readonly CheckoutCompletionStoreInterface $completionStore,
         private readonly LockFactory $lockFactory,
         private readonly CheckoutContinueUrlBuilderInterface $continueUrlBuilder,
-        private readonly CheckoutWebhookUrlGuard $webhookUrlGuard,
-        private readonly OrderWebhookPublisherInterface $orderWebhookPublisher,
         private readonly OrderPermalinkBuilder $orderPermalinkBuilder,
         private readonly CompletionPaymentProcessor $completionPayment,
         private readonly CheckoutLegalLinkBuilder $legalLinkBuilder,
@@ -51,9 +56,11 @@ final class CheckoutCompleter
     }
 
     /**
-     * @param array<string, mixed> $metadata
+     * @param array<string, mixed> $metadata the checkout session as stored
      *
      * @return Checkout|null null when another request has completed this checkout; the caller replays it from the session
+     *
+     * @throws UcpProtocolException when another completion of this checkout is still running, or the checkout has no buyer
      */
     public function complete(
         string $checkoutId,
@@ -77,13 +84,13 @@ final class CheckoutCompleter
                 return null;
             }
 
-            $buyer = $this->sessionManager->buyer($metadata);
+            $buyer = $this->sessionStore->buyer($metadata);
 
             $customerContext = $this->guestCustomerContextProvisioner->ensureGuestCustomer(
                 $salesChannelContext,
                 $buyer,
-                $this->sessionManager->guestAddress($metadata),
-                $this->sessionManager->guestShippingAddress($metadata),
+                $this->sessionStore->guestAddress($metadata),
+                $this->sessionStore->guestShippingAddress($metadata),
             );
 
             // Guest registration rotates the Shopware context token and migrates the persisted cart
@@ -93,24 +100,19 @@ final class CheckoutCompleter
             $cart->setToken($customerContext->getToken());
 
             try {
-                $salesChannelUcpConfig = $this->configService->getConfig($customerContext->getSalesChannelId());
-                if (null !== $salesChannelUcpConfig->webhookUrlOverride) {
-                    $this->webhookUrlGuard->assertAllowed($salesChannelUcpConfig->webhookUrlOverride, $salesChannelUcpConfig, $customerContext->getSalesChannelId());
-                }
-
                 try {
                     $customerContext = $this->completionPayment->apply(
                         $paymentInstrument,
                         $customerContext,
                         $requestContext,
                     );
-                } catch (CompletionPaymentException|ValidationException $exception) {
+                } catch (CompletionPaymentException|BusinessOutcomeException $exception) {
                     return $this->refusedCheckout($checkoutId, $cart, $customerContext, $buyer, $metadata, $statusBeforeCompletion, $exception);
                 }
 
                 [$order, $paymentOutcome] = $this->placeOrder($cart, $customerContext, $paymentInstrument);
             } catch (\Throwable $exception) {
-                $this->saveOpenSession($checkoutId, $customerContext, $buyer, $metadata, $statusBeforeCompletion);
+                $this->saveOpenSession($checkoutId, $customerContext, $buyer, $metadata);
 
                 throw $exception;
             }
@@ -119,7 +121,7 @@ final class CheckoutCompleter
 
             // The order is tied to the checkout before the payment runs, so a crash in between cannot lose it.
             // The session comes first: a reader that finds the completion row needs its rotated context token.
-            $this->saveSession($checkoutId, $customerContext, $buyer, $order, $paymentOutcome ?? CompletionPaymentResult::inProgress());
+            $this->saveSession($checkoutId, $customerContext, $buyer, $metadata, $order, $paymentOutcome ?? CompletionPaymentResult::inProgress());
             $this->completionStore->complete($checkoutId, $order->getId());
 
             if (null === $paymentOutcome) {
@@ -131,17 +133,7 @@ final class CheckoutCompleter
                     $permalinkUrl,
                     $this->errorUrl($checkoutId, $customerContext, $permalinkUrl),
                 );
-                $this->saveSession($checkoutId, $customerContext, $buyer, $order, $paymentOutcome);
-            }
-
-            if (null !== $salesChannelUcpConfig->webhookUrlOverride) {
-                $this->orderWebhookPublisher->publish(
-                    $salesChannelUcpConfig->webhookUrlOverride,
-                    new OrderWebhookPayload(event: 'order.created', orderId: $order->getId(), payload: [
-                        'order' => $this->mapper->toOrderView($order)->toArray(),
-                    ]),
-                    $requestContext,
-                );
+                $this->saveSession($checkoutId, $customerContext, $buyer, $metadata, $order, $paymentOutcome);
             }
 
             return $this->placedCheckout($checkoutId, $order, $customerContext, $permalinkUrl, $paymentOutcome);
@@ -172,17 +164,17 @@ final class CheckoutCompleter
                         $permalinkUrl,
                         $this->errorUrl($checkoutId, $salesChannelContext, $permalinkUrl),
                     );
-                } catch (CompletionPaymentException|ValidationException $exception) {
+                } catch (CompletionPaymentException|BusinessOutcomeException $exception) {
                     $refusal = PaymentFailedMessage::ofRefusal($exception);
                     if (PaymentFailedMessage::isUnrecoverable($refusal)) {
                         $paymentOutcome = CompletionPaymentResult::failed(false);
-                        $this->saveSession($checkoutId, $salesChannelContext, $this->sessionManager->buyer($metadata), $order, $paymentOutcome);
+                        $this->saveSession($checkoutId, $salesChannelContext, $this->sessionStore->buyer($metadata), $metadata, $order, $paymentOutcome);
                     }
 
                     return [$paymentOutcome, [$refusal]];
                 }
 
-                $this->saveSession($checkoutId, $salesChannelContext, $this->sessionManager->buyer($metadata), $order, $paymentOutcome);
+                $this->saveSession($checkoutId, $salesChannelContext, $this->sessionStore->buyer($metadata), $metadata, $order, $paymentOutcome);
 
                 return [$paymentOutcome, null];
             },
@@ -202,7 +194,7 @@ final class CheckoutCompleter
             $requestContext,
             function (array $metadata, OrderEntity $order) use ($checkoutId, $salesChannelContext): array {
                 $paymentOutcome = CompletionPaymentResult::readyToPayAgain();
-                $this->saveSession($checkoutId, $salesChannelContext, $this->sessionManager->buyer($metadata), $order, $paymentOutcome);
+                $this->saveSession($checkoutId, $salesChannelContext, $this->sessionStore->buyer($metadata), $metadata, $order, $paymentOutcome);
 
                 return [$paymentOutcome, null];
             },
@@ -223,7 +215,7 @@ final class CheckoutCompleter
             $requestContext,
             function (array $metadata, OrderEntity $order) use ($checkoutId, $salesChannelContext, $refusal): array {
                 $paymentOutcome = CompletionPaymentResult::failed(false);
-                $this->saveSession($checkoutId, $salesChannelContext, $this->sessionManager->buyer($metadata), $order, $paymentOutcome);
+                $this->saveSession($checkoutId, $salesChannelContext, $this->sessionStore->buyer($metadata), $metadata, $order, $paymentOutcome);
 
                 return [$paymentOutcome, [$refusal]];
             },
@@ -244,7 +236,7 @@ final class CheckoutCompleter
 
         try {
             // Read again under the lock: another request may have paid the order in the meantime.
-            $metadata = $this->sessionManager->load($checkoutId, $salesChannelContext->getSalesChannelId());
+            $metadata = $this->sessionStore->load($checkoutId, $salesChannelContext->getSalesChannelId());
             $order = $this->orderGateway->getOrderForSalesChannelContext($orderId, $salesChannelContext, $metadata);
             $permalinkUrl = $this->orderPermalinkBuilder->build($order, $requestContext);
             $paymentOutcome = CompletionPaymentResult::ofPlacedOrder($metadata, $order);
@@ -287,22 +279,25 @@ final class CheckoutCompleter
         );
 
         if (!$lock->acquire(false)) {
-            throw new ValidationException('Checkout completion is already processing; retry the same checkout id after the in-flight request finishes.');
+            throw new UcpProtocolException(ProtocolErrorCode::InvalidRequest, 'Checkout completion is already processing; retry the same checkout id after the in-flight request finishes.');
         }
 
         return $lock;
     }
 
-    private function saveSession(string $checkoutId, SalesChannelContext $context, ?Buyer $buyer, OrderEntity $order, CompletionPaymentResult $paymentOutcome): void
+    /**
+     * @param array<string, mixed> $metadata
+     */
+    private function saveSession(string $checkoutId, SalesChannelContext $context, ?Buyer $buyer, array $metadata, OrderEntity $order, CompletionPaymentResult $paymentOutcome): void
     {
-        $this->sessionManager->saveForCheckoutId(
+        $this->sessionStore->savePlacedOrder(
             $checkoutId,
             $context,
-            $paymentOutcome->status->value,
             $buyer,
-            orderId: $order->getId(),
-            orderDeepLinkCode: $order->getDeepLinkCode(),
-            payment: $paymentOutcome,
+            $this->sessionStore->guestAddress($metadata),
+            $this->sessionStore->guestShippingAddress($metadata),
+            $order,
+            $paymentOutcome,
         );
     }
 
@@ -311,50 +306,50 @@ final class CheckoutCompleter
      */
     private function placedCheckout(string $checkoutId, OrderEntity $order, SalesChannelContext $context, string $permalinkUrl, CompletionPaymentResult $paymentOutcome, ?array $messages = null): Checkout
     {
-        return $this->mapper->toCompletedCheckout(
+        return $this->mapper->toPlacedOrderCheckout(
             $order,
             $checkoutId,
-            $context->getCurrency()->getIsoCode(),
+            $order->getCurrency()?->getIsoCode() ?? $context->getCurrency()->getIsoCode(),
             $this->continueUrlBuilder->build($checkoutId, $context->getSalesChannelId()),
-            orderPermalinkUrl: $permalinkUrl,
-            legalLinks: $this->legalLinkBuilder->build($context),
-            payment: $paymentOutcome,
-            messages: $messages,
+            $permalinkUrl,
+            $this->legalLinkBuilder->build($context),
+            $paymentOutcome,
+            $messages,
         );
     }
 
     /**
      * @param array<string, mixed> $metadata
      */
-    private function refusedCheckout(string $checkoutId, Cart $cart, SalesChannelContext $context, ?Buyer $buyer, array $metadata, CheckoutStatus $status, CompletionPaymentException|ValidationException $exception): Checkout
+    private function refusedCheckout(string $checkoutId, Cart $cart, SalesChannelContext $context, ?Buyer $buyer, array $metadata, CheckoutStatus $status, CompletionPaymentException|BusinessOutcomeException $exception): Checkout
     {
-        $this->saveOpenSession($checkoutId, $context, $buyer, $metadata, $status);
-        $cart->setToken($checkoutId);
+        $this->saveOpenSession($checkoutId, $context, $buyer, $metadata);
 
         return $this->mapper->toCheckout(
             $cart,
             $context,
+            $checkoutId,
             $status,
             $buyer,
             $this->continueUrlBuilder->build($checkoutId, $context->getSalesChannelId()),
-            legalLinks: $this->legalLinkBuilder->build($context),
-            messages: [PaymentFailedMessage::recoverable($exception->getMessage())],
+            $this->legalLinkBuilder->build($context),
+            [PaymentFailedMessage::recoverable($exception->getMessage())],
         );
     }
 
     /**
      * @param array<string, mixed> $metadata
      */
-    private function saveOpenSession(string $checkoutId, SalesChannelContext $context, ?Buyer $buyer, array $metadata, CheckoutStatus $status): void
+    private function saveOpenSession(string $checkoutId, SalesChannelContext $context, ?Buyer $buyer, array $metadata): void
     {
         // Registering the guest rotated the context token and moved the cart with it, so the session has to follow.
-        $this->sessionManager->saveForCheckoutId(
-            $checkoutId,
+        $this->sessionStore->saveSession(
             $context,
-            $status->value,
+            false,
             $buyer,
-            guestAddress: $this->sessionManager->guestAddress($metadata),
-            guestShippingAddress: $this->sessionManager->guestShippingAddress($metadata),
+            $this->sessionStore->guestAddress($metadata),
+            $this->sessionStore->guestShippingAddress($metadata),
+            $checkoutId,
         );
     }
 

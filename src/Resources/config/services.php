@@ -22,6 +22,9 @@ use Shopware\Core\Checkout\Order\SalesChannel\AbstractOrderRoute;
 use Shopware\Core\Checkout\Order\SalesChannel\AbstractSetPaymentOrderRoute;
 use Shopware\Core\Checkout\Order\SalesChannel\OrderRoute;
 use Shopware\Core\Checkout\Order\SalesChannel\SetPaymentOrderRoute;
+use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\CashPayment;
+use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\InvoicePayment;
+use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\PrePayment;
 use Shopware\Core\Checkout\Payment\SalesChannel\AbstractHandlePaymentMethodRoute;
 use Shopware\Core\Checkout\Payment\SalesChannel\AbstractPaymentMethodRoute;
 use Shopware\Core\Checkout\Payment\SalesChannel\HandlePaymentMethodRoute;
@@ -102,6 +105,12 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\DoctrineDbalCheckoutCompletionStore;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\AdvertisedPaymentHandlers;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentGate;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentProcessor;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\RegisteredHandlerCompletionPayment;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\RegisteredHandlerPaymentMethodResolver;
 use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyDeleteCommand;
 use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyGenerateCommand;
 use Swag\AgenticCommerce\Ucp\Command\UcpSigningKeyListCommand;
@@ -114,6 +123,10 @@ use Swag\AgenticCommerce\Ucp\Config\SystemConfigLegacyConfigStore;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedResponseListener;
+use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
+use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderPaymentGateway;
 use Swag\AgenticCommerce\Ucp\Http\ShopwareRequestUriExtractor;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTaskHandler;
@@ -127,6 +140,8 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
+use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
+use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCartProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCatalogProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCheckoutProvider;
@@ -356,6 +371,43 @@ return static function (ContainerConfigurator $container): void {
     // SDK adapter and capability bindings.
 
     $services->alias(CheckoutCompletionStoreInterface::class, DoctrineDbalCheckoutCompletionStore::class);
+    $services->alias(OrderGatewayInterface::class, ShopwareOrderGateway::class);
+    $services->alias(OrderPaymentGatewayInterface::class, ShopwareOrderPaymentGateway::class);
+
+    // Reached only for an instrument naming a handler the profile advertises. Replacing it is the
+    // whole integration: alias your own service here and the instrument reaches it.
+    // See docs/completion-payment.md.
+    $services->alias(AbstractCompletionPaymentApplier::class, RegisteredHandlerCompletionPayment::class);
+
+    $services->set(CompletionPaymentProcessor::class)
+        ->arg('$logger', service('logger')->nullOnInvalid());
+
+    $services->set(CompletionPaymentGate::class)
+        ->arg('$logger', service('logger')->nullOnInvalid());
+
+    // The SDK publishes every tagged handler on the profile and on each checkout response; a handler
+    // that the channel does not offer answers null there, so these see only the advertised ones.
+    $services->set(AdvertisedPaymentHandlers::class)
+        ->arg('$handlers', tagged_iterator('ucp_sdk.payment_handler'));
+
+    $services->set(RegisteredHandlerPaymentMethodResolver::class)
+        ->arg('$handlers', tagged_iterator('ucp_sdk.payment_handler'));
+
+    $services->set(SalesChannelPaymentMethods::class)
+        ->arg('$paymentMethodRepository', service('payment_method.repository'));
+
+    // One handler per offline payment method of core, each resolving to the method of the sales channel.
+    // Autoconfiguration tags them as SDK payment handlers.
+    foreach ([
+        ShopwareOfflinePaymentHandler::INVOICE_ID => InvoicePayment::class,
+        ShopwareOfflinePaymentHandler::PREPAYMENT_ID => PrePayment::class,
+        ShopwareOfflinePaymentHandler::CASH_ON_DELIVERY_ID => CashPayment::class,
+    ] as $handlerId => $coreHandlerClass) {
+        $services->set('swag_agentic_commerce.ucp.payment_handler.'.$handlerId, ShopwareOfflinePaymentHandler::class)
+            ->arg('$id', $handlerId)
+            ->arg('$coreHandlerClass', $coreHandlerClass);
+    }
+
     $services->alias(CheckoutContinueUrlBuilderInterface::class, CheckoutContinueUrlBuilder::class);
     // Scheduled tasks.
     $services->set(CleanupExpiredOAuthTokensTask::class)

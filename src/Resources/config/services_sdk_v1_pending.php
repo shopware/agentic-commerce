@@ -8,93 +8,33 @@ declare(strict_types=1);
  * blocks it ports back into services.php, rewritten for v1, and deletes them here.
  */
 
-use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\CashPayment;
-use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\InvoicePayment;
-use Shopware\Core\Checkout\Payment\Cart\PaymentHandler\PrePayment;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareOrderAdapter;
 use Swag\AgenticCommerce\Ucp\Capability\OrderCapability;
-use Swag\AgenticCommerce\Ucp\Capability\PaymentTokenizationCapability;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\AdvertisedPaymentHandlers;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentGate;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentProcessor;
-use Swag\AgenticCommerce\Ucp\Checkout\Payment\RegisteredHandlerCompletionPayment;
 use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
-use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
-use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderPaymentGateway;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCancelTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCompleteTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
-use Swag\AgenticCommerce\Ucp\Negotiation\AdvertisedPaymentHandlerNegotiator;
-use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
-use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
-
-use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
-use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
-
 use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurator;
 use Ucp\Sdk\Adapter\OrderAdapterInterface;
 use Ucp\Sdk\Contract\OrderCapabilityInterface;
-use Ucp\Sdk\Contract\TokenizationCapabilityInterface;
-use Ucp\Sdk\Service\CapabilityNegotiatorInterface;
-use Ucp\Sdk\Service\ProfileBuilderInterface;
 use Ucp\Sdk\Symfony\Bridge\EmbeddedPageRendererInterface;
 
 return static function (ServicesConfigurator $services, bool $allowHttpLocalWebhookOverride): void {
     $services->alias(ShopwareDataMapperInterface::class, ShopwareDataMapper::class);
-    $services->alias(OrderGatewayInterface::class, ShopwareOrderGateway::class);
-    $services->alias(OrderPaymentGatewayInterface::class, ShopwareOrderPaymentGateway::class);
 
     $services->set(CheckoutWebhookUrlGuard::class)
         ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride);
 
-    // Reached only for an instrument naming a handler the profile advertises. Replacing it is the
-    // whole integration: alias your own service here and the instrument reaches it.
-    // See docs/completion-payment.md.
-    $services->alias(AbstractCompletionPaymentApplier::class, RegisteredHandlerCompletionPayment::class);
-
-    $services->set(CompletionPaymentProcessor::class)
-        ->arg('$logger', service('logger')->nullOnInvalid());
-
-    // Lazy, as a direct reference recurses without end: profile builder, capability registry, checkout capability, adapter, the gate.
-    $services->set(AdvertisedPaymentHandlers::class)
-        ->arg('$profileBuilder', service_closure(ProfileBuilderInterface::class));
-
-    $services->set(CompletionPaymentGate::class)
-        ->arg('$logger', service('logger')->nullOnInvalid());
-
-    $services->set(AdvertisedPaymentHandlerNegotiator::class)
-        ->decorate(CapabilityNegotiatorInterface::class)
-        ->arg('$inner', service('.inner'));
-
-    $services->set(SalesChannelPaymentMethods::class)
-        ->arg('$paymentMethodRepository', service('payment_method.repository'));
-
     $services->alias(OrderAdapterInterface::class, ShopwareOrderAdapter::class);
 
     $services->alias(OrderCapabilityInterface::class, OrderCapability::class);
-    $services->alias(TokenizationCapabilityInterface::class, PaymentTokenizationCapability::class);
     $services->alias(EmbeddedPageRendererInterface::class, ShopwareEmbeddedPageRenderer::class);
-
-    // One handler per offline payment method of core, each resolving to the method of the sales channel.
-    foreach ([
-        ShopwareOfflinePaymentHandler::INVOICE_ID => InvoicePayment::class,
-        ShopwareOfflinePaymentHandler::PREPAYMENT_ID => PrePayment::class,
-        ShopwareOfflinePaymentHandler::CASH_ON_DELIVERY_ID => CashPayment::class,
-    ] as $handlerId => $coreHandlerClass) {
-        $services->set('swag_agentic_commerce.ucp.payment_handler.'.$handlerId, ShopwareOfflinePaymentHandler::class)
-            ->arg('$id', $handlerId)
-            ->arg('$coreHandlerClass', $coreHandlerClass)
-            ->tag('ucp_sdk.payment_handler');
-    }
 
     // Store API MCP tools.
 

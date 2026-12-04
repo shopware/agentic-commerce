@@ -5,20 +5,32 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Gateway;
 
 use Shopware\Core\Checkout\Cart\Cart as ShopwareCart;
+use Shopware\Core\Checkout\Cart\LineItem\LineItem as ShopwareLineItem;
+use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Cart\CartSessionStore;
+use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompleter;
+use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutGuestAddressPayloadResolver;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
+use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CheckoutPaymentSelector;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
+use Swag\AgenticCommerce\Ucp\Checkout\Payment\PaymentFailedMessage;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Ucp\Sdk\Domain\Checkout\Checkout;
 use Ucp\Sdk\Domain\Checkout\CheckoutCompleteCommand;
 use Ucp\Sdk\Domain\Checkout\CheckoutCreateCommand;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
 use Ucp\Sdk\Domain\Checkout\CheckoutUpdateCommand;
+use Ucp\Sdk\Domain\Checkout\Payment;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
 use Ucp\Sdk\Domain\Common\Buyer;
+use Ucp\Sdk\Domain\Common\LineItem as UcpLineItem;
 use Ucp\Sdk\Domain\Common\Message;
 use Ucp\Sdk\Domain\Common\MessageType;
 use Ucp\Sdk\Error\BusinessOutcomeException;
@@ -34,6 +46,10 @@ use Ucp\Sdk\Kernel\RequestContext;
  * as they do for a cart. What the checkout adds, the buyer, the shipping and billing address and
  * whether the checkout was canceled, lives next to the cart in the context's payload.
  *
+ * Completing the checkout registers the buyer as a guest, which rotates the context token, and
+ * places the order. From then on the checkout id is the key to a session that names the token the
+ * order was placed under, and the checkout is read from its order.
+ *
  * @internal
  */
 #[Package('checkout')]
@@ -48,6 +64,12 @@ final class ShopwareCheckoutGateway
         private readonly CheckoutContinueUrlBuilderInterface $continueUrlBuilder,
         private readonly CheckoutLegalLinkBuilder $legalLinkBuilder,
         private readonly ContextTokenGenerator $contextTokenGenerator,
+        private readonly SalesChannelContextResolver $contextResolver,
+        private readonly CheckoutCompletionStoreInterface $completionStore,
+        private readonly OrderGatewayInterface $orderGateway,
+        private readonly OrderPermalinkBuilder $permalinkBuilder,
+        private readonly CheckoutPaymentSelector $paymentSelector,
+        private readonly CheckoutCompleter $completer,
     ) {
     }
 
@@ -81,10 +103,12 @@ final class ShopwareCheckoutGateway
             [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($this->contextTokenGenerator->generate(), $command->lineItems, $submittedCodes ?? [], $requestContext);
         }
 
+        [$context, $cart, $paymentMessages] = $this->selectPayment($command->payment, $context, $cart, $requestContext);
+
         $addresses = $this->addressResolver->resolveAddresses($this->fulfillment($command->extensions), null, $command->payment);
         $this->sessionStore->saveSession($context, false, $command->buyer, $addresses['billing'], $addresses['shipping']);
 
-        return $this->open($cart, $context, $context->getToken(), $command->buyer, $addresses['billing'] ?? $addresses['shipping'], $submittedCodes);
+        return $this->open($cart, $context, $context->getToken(), $command->buyer, $addresses['billing'] ?? $addresses['shipping'], $submittedCodes, $paymentMessages);
     }
 
     /**
@@ -92,15 +116,19 @@ final class ShopwareCheckoutGateway
      */
     public function get(string $id, RequestContext $requestContext): Checkout
     {
-        [$context, $cart, $metadata] = $this->load($id, $requestContext);
+        [$placedOrderId, $metadata] = $this->loadSession($id, $requestContext);
+
+        if (null !== $placedOrderId) {
+            return $this->placed($placedOrderId, $id, $metadata, $requestContext);
+        }
+
+        [$context, $cart] = $this->cartGateway->loadCheckoutCart($this->sessionStore->contextToken($metadata, $id), $requestContext);
 
         if ($this->sessionStore->isCanceled($metadata)) {
             return $this->canceled($cart, $context, $id, $this->sessionStore->buyer($metadata));
         }
 
-        $buyer = $this->sessionStore->buyer($metadata);
-
-        return $this->open($cart, $context, $id, $buyer, $this->storedAddress($metadata));
+        return $this->open($cart, $context, $id, $this->sessionStore->buyer($metadata), $this->storedAddress($metadata));
     }
 
     /**
@@ -108,91 +136,298 @@ final class ShopwareCheckoutGateway
      * Checkout" defines. The address is kept until a new one replaces it, because the response does
      * not carry it back to the platform.
      *
+     * Once the order is placed the checkout is `completed` and immutable (`shopping/checkout/index.md`,
+     * "Guidelines": "After a checkout session reaches the state completed, it is considered
+     * immutable"). Only while its payment failed may an update choose another payment instrument.
+     *
      * @throws ResourceNotFoundException when no checkout was created under this id
-     * @throws BusinessOutcomeException  when the checkout was canceled, or a requested product did not end up in the cart
+     * @throws BusinessOutcomeException  when the checkout was canceled or completed, or a requested product did not end up in the cart
      */
     public function update(CheckoutUpdateCommand $command, RequestContext $requestContext): Checkout
     {
-        [, , $metadata] = $this->load($command->id, $requestContext);
+        [$placedOrderId, $metadata] = $this->loadSession($command->id, $requestContext);
+
+        if (null !== $placedOrderId) {
+            return $this->updatePlacedOrder($placedOrderId, $command, $metadata, $requestContext);
+        }
 
         if ($this->sessionStore->isCanceled($metadata)) {
             throw new BusinessOutcomeException('checkout_canceled', 'Canceled checkout sessions cannot be updated.');
         }
 
         $submittedCodes = $this->discountCodes($command->extensions);
-        [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($command->id, $command->lineItems, $submittedCodes ?? [], $requestContext);
+        [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($this->sessionStore->contextToken($metadata, $command->id), $command->lineItems, $submittedCodes ?? [], $requestContext);
+        [$context, $cart, $paymentMessages] = $this->selectPayment($command->payment, $context, $cart, $requestContext);
 
         $addresses = $this->addressResolver->resolveAddresses($this->fulfillment($command->extensions), $metadata, $command->payment);
-        $this->sessionStore->saveSession($context, false, $command->buyer, $addresses['billing'], $addresses['shipping']);
+        $this->sessionStore->saveSession($context, false, $command->buyer, $addresses['billing'], $addresses['shipping'], $command->id);
 
-        return $this->open($cart, $context, $command->id, $command->buyer, $addresses['billing'] ?? $addresses['shipping'], $submittedCodes);
+        return $this->open($cart, $context, $command->id, $command->buyer, $addresses['billing'] ?? $addresses['shipping'], $submittedCodes, $paymentMessages);
     }
 
     /**
-     * Completion needs a payment instrument of an advertised handler, and the payment code is not
-     * ported yet. Until it is, a complete request is answered with the checkout as it stands and
-     * the error that says why it cannot be placed.
+     * Completes a checkout that is `ready_for_complete` with the one payment instrument of an
+     * advertised handler, which places the order and runs its payment. A checkout that is not ready
+     * answers as it stands, `incomplete` with what is missing; an instrument that is refused leaves it
+     * as it was, with `payment_failed`.
+     *
+     * Completing a checkout whose order is placed replays it, or pays the order again while its
+     * payment failed and may be retried.
      *
      * @throws ResourceNotFoundException when no checkout was created under this id
      * @throws BusinessOutcomeException  when the checkout was canceled
      */
     public function complete(CheckoutCompleteCommand $command, RequestContext $requestContext): Checkout
     {
-        [$context, $cart, $metadata] = $this->load($command->id, $requestContext);
+        [$placedOrderId, $metadata] = $this->loadSession($command->id, $requestContext);
+        [$instrument, $instrumentRefusal] = $this->singleInstrument($command->payment);
+
+        if (null !== $placedOrderId) {
+            return $this->completePlacedOrder($placedOrderId, $command->id, $metadata, $requestContext, $instrument, $instrumentRefusal);
+        }
 
         if ($this->sessionStore->isCanceled($metadata)) {
             throw new BusinessOutcomeException('checkout_canceled', 'Canceled checkout sessions cannot be completed.');
         }
 
+        [$context, $cart] = $this->cartGateway->loadCheckoutCart($this->sessionStore->contextToken($metadata, $command->id), $requestContext);
         $buyer = $this->sessionStore->buyer($metadata);
         $address = $this->storedAddress($metadata);
-        $refusal = new Message(
-            MessageType::Error,
-            'This shop cannot take payment through UCP yet, so the checkout cannot be completed.',
-            'payment_required',
-            '$.payment',
-            'plain',
-            MessageSeverity::Recoverable,
-        );
+        [$status] = $this->mapper->readiness($cart, $buyer, null !== $address);
 
-        return $this->open($cart, $context, $command->id, $buyer, $address, null, [$refusal], CheckoutStatus::Incomplete);
+        if (CheckoutStatus::ReadyForComplete !== $status) {
+            return $this->open($cart, $context, $command->id, $buyer, $address);
+        }
+
+        $refusal = $instrumentRefusal ?? $this->paymentSelector->refusal($instrument, $requestContext);
+        if (null !== $refusal) {
+            return $this->open($cart, $context, $command->id, $buyer, $address, null, [$refusal]);
+        }
+
+        return $this->completer->complete($command->id, $metadata, $cart, $context, $requestContext, $status, $instrument)
+            ?? $this->get($command->id, $requestContext);
     }
 
     /**
      * @throws ResourceNotFoundException when no checkout was created under this id
-     * @throws BusinessOutcomeException  when the checkout was canceled already
+     * @throws BusinessOutcomeException  when the checkout was canceled already, or its order is placed
      */
     public function cancel(string $id, RequestContext $requestContext): Checkout
     {
-        [$context, , $metadata] = $this->load($id, $requestContext);
+        [$placedOrderId, $metadata] = $this->loadSession($id, $requestContext);
+
+        if (null !== $placedOrderId) {
+            throw new BusinessOutcomeException('checkout_immutable', 'Checkout sessions with a placed order cannot be canceled.');
+        }
 
         if ($this->sessionStore->isCanceled($metadata)) {
             throw new BusinessOutcomeException('checkout_canceled', 'The checkout session is canceled already.');
         }
 
+        $token = $this->sessionStore->contextToken($metadata, $id);
         $buyer = $this->sessionStore->buyer($metadata);
-        $this->cartGateway->cancelCart($id, $requestContext);
-        $this->sessionStore->saveSession($context, true, $buyer, null, null);
-        [, $emptyCart] = $this->cartGateway->loadCheckoutCart($id, $requestContext);
+        [$context] = $this->cartGateway->loadCheckoutCart($token, $requestContext);
+        $this->cartGateway->cancelCart($token, $requestContext);
+        $this->sessionStore->saveSession($context, true, $buyer, null, null, $id);
+        [, $emptyCart] = $this->cartGateway->loadCheckoutCart($token, $requestContext);
 
         return $this->canceled($emptyCart, $context, $id, $buyer);
     }
 
     /**
-     * @return array{0: SalesChannelContext, 1: ShopwareCart, 2: array<string, mixed>}
+     * @return array{0: string|null, 1: array<string, mixed>} the id of the placed order, if any, and the session
      *
      * @throws ResourceNotFoundException when no checkout was created under this id
      */
-    private function load(string $id, RequestContext $requestContext): array
+    private function loadSession(string $id, RequestContext $requestContext): array
     {
-        [$context, $cart] = $this->cartGateway->loadCheckoutCart($id, $requestContext);
-        $metadata = $this->sessionStore->load($context->getToken(), $context->getSalesChannelId(), $context->getCustomer()?->getId());
+        $salesChannelId = $this->contextResolver->resolveSalesChannel($requestContext)->salesChannelId;
+        // Read before the session: the completion saves the session, with the rotated context token, first.
+        $placedOrderId = $this->completionStore->completedOrderId($id);
+        $metadata = $this->sessionStore->load($id, $salesChannelId);
 
         if ([] === $metadata) {
             throw ResourceNotFoundException::forResource('checkout', $id);
         }
 
-        return [$context, $cart, $metadata];
+        return [$placedOrderId, $metadata];
+    }
+
+    /**
+     * @param array<string, mixed> $metadata
+     * @param list<Message>|null   $messages replaces the messages of the order's payment state
+     */
+    private function placed(string $orderId, string $id, array $metadata, RequestContext $requestContext, ?CompletionPaymentResult $payment = null, ?array $messages = null): Checkout
+    {
+        $context = $this->placedOrderContext($id, $metadata, $requestContext);
+        $order = $this->orderGateway->getOrderForSalesChannelContext($orderId, $context, $metadata);
+
+        return $this->placedCheckout($order, $id, $context, $requestContext, $payment ?? CompletionPaymentResult::ofPlacedOrder($metadata, $order), $messages);
+    }
+
+    /**
+     * @param list<Message>|null $messages
+     */
+    private function placedCheckout(OrderEntity $order, string $id, SalesChannelContext $context, RequestContext $requestContext, CompletionPaymentResult $payment, ?array $messages = null): Checkout
+    {
+        return $this->mapper->toPlacedOrderCheckout(
+            $order,
+            $id,
+            $order->getCurrency()?->getIsoCode() ?? $context->getCurrency()->getIsoCode(),
+            $this->continueUrlBuilder->build($id, $context->getSalesChannelId()),
+            $this->permalinkBuilder->build($order, $requestContext),
+            $this->legalLinkBuilder->build($context),
+            $payment,
+            $messages,
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $metadata
+     */
+    private function completePlacedOrder(string $orderId, string $id, array $metadata, RequestContext $requestContext, ?PaymentInstrument $instrument, ?Message $instrumentRefusal): Checkout
+    {
+        $context = $this->placedOrderContext($id, $metadata, $requestContext);
+        $order = $this->orderGateway->getOrderForSalesChannelContext($orderId, $context, $metadata);
+        $payment = CompletionPaymentResult::ofPlacedOrder($metadata, $order);
+
+        if (!$payment->canBePaidAgain()) {
+            return $this->placedCheckout($order, $id, $context, $requestContext, $payment);
+        }
+
+        $refusal = $instrumentRefusal ?? $this->paymentSelector->refusal($instrument, $requestContext);
+        if (null !== $refusal) {
+            return $this->placedCheckout($order, $id, $context, $requestContext, $payment, [$refusal]);
+        }
+
+        return $this->completer->retryPayment($id, $orderId, $context, $requestContext, $instrument);
+    }
+
+    /**
+     * The order cannot change, so only its payment can: buyer, fulfillment and discounts of the request are ignored.
+     *
+     * @param array<string, mixed> $metadata
+     */
+    private function updatePlacedOrder(string $orderId, CheckoutUpdateCommand $command, array $metadata, RequestContext $requestContext): Checkout
+    {
+        $context = $this->placedOrderContext($command->id, $metadata, $requestContext);
+        $order = $this->orderGateway->getOrderForSalesChannelContext($orderId, $context, $metadata);
+        $payment = CompletionPaymentResult::ofPlacedOrder($metadata, $order);
+
+        if (!$payment->canBePaidAgain()) {
+            throw new BusinessOutcomeException('checkout_immutable', 'Completed checkout sessions cannot be updated.');
+        }
+
+        [$instrument, $instrumentRefusal] = $this->singleInstrument($command->payment);
+        $refusal = $this->placedOrderLineItemsRefusal($order, $command->lineItems)
+            ?? $instrumentRefusal
+            ?? $this->paymentSelector->refusalForPlacedOrder($instrument, $context, $requestContext);
+
+        if (null !== $refusal) {
+            return PaymentFailedMessage::isUnrecoverable($refusal)
+                ? $this->completer->markCannotBePaidAgain($command->id, $orderId, $context, $requestContext, $refusal)
+                : $this->placedCheckout($order, $command->id, $context, $requestContext, $payment, [$refusal]);
+        }
+
+        return $this->completer->markReadyToPayAgain($command->id, $orderId, $context, $requestContext);
+    }
+
+    /**
+     * @param list<UcpLineItem> $requestedLineItems an empty list leaves the line items of the order as they are
+     */
+    private function placedOrderLineItemsRefusal(OrderEntity $order, array $requestedLineItems): ?Message
+    {
+        if ([] === $requestedLineItems) {
+            return null;
+        }
+
+        $quantityByOrderedProductId = [];
+        foreach ($order->getLineItems() ?? [] as $lineItem) {
+            if (ShopwareLineItem::PRODUCT_LINE_ITEM_TYPE === $lineItem->getType()) {
+                $productId = $lineItem->getReferencedId() ?? $lineItem->getIdentifier();
+                $quantityByOrderedProductId[$productId] = ($quantityByOrderedProductId[$productId] ?? 0) + $lineItem->getQuantity();
+            }
+        }
+
+        $quantityByRequestedProductId = [];
+        foreach ($requestedLineItems as $lineItem) {
+            $quantityByRequestedProductId[$lineItem->item->id] = ($quantityByRequestedProductId[$lineItem->item->id] ?? 0) + $lineItem->quantity;
+        }
+
+        ksort($quantityByOrderedProductId);
+        ksort($quantityByRequestedProductId);
+
+        if ($quantityByOrderedProductId === $quantityByRequestedProductId) {
+            return null;
+        }
+
+        return new Message(
+            MessageType::Error,
+            'The order is placed, so only its payment can change. Send the line items of the order, or none.',
+            'order_placed',
+            '$.line_items',
+            'plain',
+            MessageSeverity::Recoverable,
+        );
+    }
+
+    /**
+     * The context the order was placed under: the buyer was registered as a guest then, which
+     * rotated the token the checkout id stood for.
+     *
+     * @param array<string, mixed> $metadata
+     */
+    private function placedOrderContext(string $id, array $metadata, RequestContext $requestContext): SalesChannelContext
+    {
+        $token = $this->sessionStore->storedContextToken($metadata);
+        if (null === $token) {
+            throw new \LogicException(\sprintf('The session of the completed checkout "%s" does not name the context token its order was placed under.', $id));
+        }
+
+        return $this->contextResolver->resolve($token, $requestContext);
+    }
+
+    /**
+     * Makes the cart and totals of an open checkout follow the payment method of the instrument the
+     * request selects. An instrument that is refused leaves context and cart as they are and adds its refusal.
+     *
+     * @return array{0: SalesChannelContext, 1: ShopwareCart, 2: list<Message>}
+     */
+    private function selectPayment(?Payment $payment, SalesChannelContext $context, ShopwareCart $cart, RequestContext $requestContext): array
+    {
+        [$instrument, $instrumentRefusal] = $this->singleInstrument($payment);
+
+        if (null !== $instrumentRefusal) {
+            return [$context, $cart, [$instrumentRefusal]];
+        }
+
+        if (null === $instrument) {
+            return [$context, $cart, []];
+        }
+
+        $selected = $this->paymentSelector->select($instrument, $context, $requestContext);
+        if ($selected instanceof Message) {
+            return [$context, $cart, [$selected]];
+        }
+
+        return [$selected, $this->cartGateway->loadCart($selected), []];
+    }
+
+    /**
+     * A checkout is paid with one instrument. Several would need the split payments capability, which
+     * the profile does not advertise, so they are refused as `payment_failed` rather than guessed at.
+     *
+     * @return array{0: PaymentInstrument|null, 1: Message|null} the instrument, or the refusal that says why there is none to use
+     */
+    private function singleInstrument(?Payment $payment): array
+    {
+        $instruments = $payment->instruments ?? [];
+
+        if (\count($instruments) > 1) {
+            return [null, PaymentFailedMessage::recoverable('A checkout is paid with exactly one payment instrument.', '$.payment.instruments')];
+        }
+
+        return [$instruments[0] ?? null, null];
     }
 
     /**
@@ -208,7 +443,6 @@ final class ShopwareCheckoutGateway
         ?array $address,
         ?array $submittedCodes = null,
         array $messages = [],
-        ?CheckoutStatus $forcedStatus = null,
     ): Checkout {
         [$status, $missing] = $this->mapper->readiness($cart, $buyer, null !== $address);
 
@@ -216,7 +450,7 @@ final class ShopwareCheckoutGateway
             $cart,
             $context,
             $id,
-            $forcedStatus ?? $status,
+            $status,
             $buyer,
             $this->continueUrlBuilder->build($id, $context->getSalesChannelId()),
             $this->legalLinkBuilder->build($context),

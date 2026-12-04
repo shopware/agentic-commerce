@@ -8,26 +8,10 @@
             <directory>tests/Unit</directory>
             <!-- Pending the SDK v1 migration; keep in step with the 'tests' list in
                  src/Resources/config/sdk_v1_pending.php. -->
-            <exclude>tests/Unit/AdvertisedPaymentHandlerNegotiatorTest.php</exclude>
-            <exclude>tests/Unit/AdvertisedPaymentHandlersTest.php</exclude>
-            <exclude>tests/Unit/CheckoutCompleterTest.php</exclude>
-            <exclude>tests/Unit/CheckoutPaymentSelectorTest.php</exclude>
             <exclude>tests/Unit/CheckoutWebhookUrlGuardTest.php</exclude>
-            <exclude>tests/Unit/CompletionPaymentExceptionTest.php</exclude>
-            <exclude>tests/Unit/CompletionPaymentGateTest.php</exclude>
-            <exclude>tests/Unit/CompletionPaymentProcessorTest.php</exclude>
-            <exclude>tests/Unit/CompletionPaymentResultTest.php</exclude>
-            <exclude>tests/Unit/OfflinePaymentHandlerProfileContributorTest.php</exclude>
-            <exclude>tests/Unit/OrderPermalinkBuilderTest.php</exclude>
             <exclude>tests/Unit/OrderStateSubscriberTest.php</exclude>
-            <exclude>tests/Unit/PlacedOrderPaymentMethodGateTest.php</exclude>
-            <exclude>tests/Unit/RegisteredHandlerCompletionPaymentTest.php</exclude>
-            <exclude>tests/Unit/RegisteredHandlerPaymentMethodResolverTest.php</exclude>
             <exclude>tests/Unit/ShopwareDataMapperTest.php</exclude>
             <exclude>tests/Unit/ShopwareEmbeddedPageRendererTest.php</exclude>
-            <exclude>tests/Unit/ShopwareOfflinePaymentHandlerTest.php</exclude>
-            <exclude>tests/Unit/ShopwareOrderGatewayTest.php</exclude>
-            <exclude>tests/Unit/ShopwareOrderPaymentGatewayTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentCheckTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPaymentTest.php</exclude>
             <exclude>tests/Unit/UcpCheckoutCompletionPreviewTest.php</exclude>
