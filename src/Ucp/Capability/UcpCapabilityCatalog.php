@@ -32,12 +32,17 @@ final class UcpCapabilityCatalog
     public const DESCRIPTOR_CART = 'dev.ucp.shopping.cart';
     public const DESCRIPTOR_DISCOUNT = 'dev.ucp.shopping.discount';
     public const DESCRIPTOR_CHECKOUT = 'dev.ucp.shopping.checkout';
+    public const DESCRIPTOR_FULFILLMENT = 'dev.ucp.shopping.fulfillment';
     public const DESCRIPTOR_ORDER = 'dev.ucp.shopping.order';
     public const DESCRIPTOR_IDENTITY_LINKING = 'dev.ucp.common.identity_linking';
     public const DESCRIPTOR_PAYMENT_TOKENIZATION = 'dev.ucp.shopping.payment_tokenization';
 
     /**
      * The capability ids each admin config key enables.
+     *
+     * Fulfillment has no switch of its own: the checkout needs a shipping destination to place an
+     * order, and the fulfillment extension is the only place a platform can send one, so it is
+     * enabled with the checkout it extends.
      *
      * @return array<string, non-empty-list<string>>
      */
@@ -47,7 +52,7 @@ final class UcpCapabilityCatalog
             self::CONFIG_CATALOG => [self::DESCRIPTOR_CATALOG_SEARCH, self::DESCRIPTOR_CATALOG_LOOKUP],
             self::CONFIG_CART => [self::DESCRIPTOR_CART],
             self::CONFIG_DISCOUNT => [self::DESCRIPTOR_DISCOUNT],
-            self::CONFIG_CHECKOUT => [self::DESCRIPTOR_CHECKOUT],
+            self::CONFIG_CHECKOUT => [self::DESCRIPTOR_CHECKOUT, self::DESCRIPTOR_FULFILLMENT],
             self::CONFIG_ORDER => [self::DESCRIPTOR_ORDER],
             self::CONFIG_IDENTITY_LINKING => [self::DESCRIPTOR_IDENTITY_LINKING],
             self::CONFIG_PAYMENT_TOKENIZATION => [self::DESCRIPTOR_PAYMENT_TOKENIZATION],

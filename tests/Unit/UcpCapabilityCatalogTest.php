@@ -31,6 +31,15 @@ final class UcpCapabilityCatalogTest extends TestCase
     }
 
     #[Test]
+    public function testTheCheckoutKeyEnablesTheFulfillmentExtensionWithTheCheckout(): void
+    {
+        self::assertSame([
+            'dev.ucp.shopping.checkout',
+            'dev.ucp.shopping.fulfillment',
+        ], UcpCapabilityCatalog::descriptorNamesForConfigKey(UcpCapabilityCatalog::CONFIG_CHECKOUT));
+    }
+
+    #[Test]
     public function testItKeepsExtensionCapabilitiesOutOfTheDefaultShippingContract(): void
     {
         self::assertSame([

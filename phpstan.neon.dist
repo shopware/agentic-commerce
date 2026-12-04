@@ -69,6 +69,16 @@ __SHOPWARE_UNEXPECTED_TEST_COVERS_IGNORE__
             paths:
                 - src/Storefront/Robots
                 - tests/Unit/Storefront/Robots
+        # The store-api shipping cost route exists since 6.7.11. On older versions the service is
+        # missing, ShopwareShippingOptions gets null and offers the context's shipping method only,
+        # so these "class not found" errors only occur on those lanes.
+        -
+            message: '#Shopware\\Core\\Checkout\\Cart\\(SalesChannel\\(Abstract)?ShippingCostRoute|Delivery\\Struct\\ShippingCost)#'
+            paths:
+                - src/Resources/config/services.php
+                - src/Ucp/Gateway/ShopwareShippingOptions.php
+                - tests/Unit/Ucp/Gateway/ShopwareShippingOptionsTest.php
+                - tests/Unit/Ucp/Gateway/ShopwareCheckoutGatewayTest.php
         # #[McpToolGroup] is trunk-only (Store API MCP, experimental until 6.8). It is what puts the
         # UCP tools on a fresh MCP session's tools/list there; on 6.5/6.6 the Store API MCP does not
         # exist, the attribute is never reflected, and only the class-not-found report remains.

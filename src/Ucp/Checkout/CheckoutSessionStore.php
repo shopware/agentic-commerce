@@ -21,6 +21,7 @@ final class CheckoutSessionStore
     private const STATUS_KEY = 'status';
     private const STATUS_OPEN = 'open';
     private const STATUS_CANCELED = 'canceled';
+    private const SHIPPING_DESTINATION_ID_KEY = 'shippingDestinationId';
     private const ORDER_ID_KEY = 'orderId';
     private const ORDER_DEEP_LINK_CODE_KEY = 'orderDeepLinkCode';
 
@@ -107,11 +108,11 @@ final class CheckoutSessionStore
         ];
 
         if (null !== $billingAddress) {
-            $metadata['guestAddress'] = $billingAddress;
+            $metadata['guestAddress'] = self::replacing($billingAddress);
         }
 
         if (null !== $shippingAddress) {
-            $metadata['guestShippingAddress'] = $shippingAddress;
+            $metadata['guestShippingAddress'] = self::replacing($shippingAddress);
         }
 
         return $metadata;
@@ -127,6 +128,20 @@ final class CheckoutSessionStore
         if (null !== $checkoutId && $checkoutId !== $context->getToken()) {
             $this->saveForToken($checkoutId, $context->getSalesChannelId(), $metadata);
         }
+    }
+
+    /**
+     * The persister merges the new payload into the stored one (`array_replace_recursive`), so an
+     * address without a country would keep the country of the address before. Writing every key,
+     * null where absent, makes a new address replace the old one as a whole.
+     *
+     * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string} $address
+     *
+     * @return array<string, string|null>
+     */
+    private static function replacing(array $address): array
+    {
+        return array_merge(['countryCode' => null, 'countryId' => null], $address);
     }
 
     /**
@@ -222,6 +237,27 @@ final class CheckoutSessionStore
     public function guestShippingAddress(array $metadata): ?array
     {
         return $this->storedAddress($metadata['guestShippingAddress'] ?? null);
+    }
+
+    /**
+     * The `id` the platform gave the shipping destination it sent, null when it gave none.
+     *
+     * @param array<string, mixed> $metadata
+     */
+    public function shippingDestinationId(array $metadata): ?string
+    {
+        $id = $metadata[self::SHIPPING_DESTINATION_ID_KEY] ?? null;
+
+        return \is_string($id) && '' !== $id ? $id : null;
+    }
+
+    /**
+     * Stored next to the address it names, and replaced with it: a new address without an `id`
+     * clears the one before.
+     */
+    public function saveShippingDestinationId(SalesChannelContext $context, ?string $id, ?string $checkoutId = null): void
+    {
+        $this->saveUnderCheckoutId($context, $checkoutId, [self::SHIPPING_DESTINATION_ID_KEY => $id]);
     }
 
     /**

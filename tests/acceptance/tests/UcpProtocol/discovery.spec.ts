@@ -51,6 +51,7 @@ test.describe('UCP discovery profile @UcpProtocol', () => {
             'dev.ucp.shopping.catalog.search',
             'dev.ucp.shopping.checkout',
             'dev.ucp.shopping.discount',
+            'dev.ucp.shopping.fulfillment',
             'dev.ucp.shopping.order',
         ]);
     });
