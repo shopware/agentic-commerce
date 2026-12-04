@@ -13,7 +13,8 @@ use Symfony\Component\HttpKernel\EventListener\AbstractSessionListener;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
- * Enforces the UCP discovery caching policy on /.well-known/ucp responses:
+ * Enforces the UCP discovery caching policy on /.well-known/ucp responses, including the per-version
+ * profiles below it:
  * the spec requires `Cache-Control: public` with a max-age of at least 60
  * seconds and forbids private/no-store/no-cache.
  *
@@ -53,7 +54,7 @@ final class ProfileCacheHeadersListener implements EventSubscriberInterface
 
     public function onResponse(ResponseEvent $event): void
     {
-        if (!$event->isMainRequest() || UcpProfileLocator::PROFILE_PATH !== $event->getRequest()->getPathInfo()) {
+        if (!$event->isMainRequest() || !UcpProfileLocator::isProfilePath($event->getRequest()->getPathInfo())) {
             return;
         }
 
@@ -68,7 +69,7 @@ final class ProfileCacheHeadersListener implements EventSubscriberInterface
 
     public function onBeforeSendResponse(BeforeSendResponseEvent $event): void
     {
-        if (UcpProfileLocator::PROFILE_PATH !== $event->getRequest()->getPathInfo()) {
+        if (!UcpProfileLocator::isProfilePath($event->getRequest()->getPathInfo())) {
             return;
         }
 
