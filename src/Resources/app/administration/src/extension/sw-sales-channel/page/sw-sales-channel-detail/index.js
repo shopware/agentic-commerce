@@ -437,6 +437,14 @@ export const swSalesChannelDetailOverride = {
 
         onTemplateModalConfirm() {
             const selectedTemplate = this.productComparison.selectedTemplate;
+            const registry = Shopware.Service('exportTemplateService').getProductExportTemplateRegistry();
+            const currentTemplate = Object.values(registry)
+                .find((template) => template.providerName && template.providerName === this.productExport.provider);
+
+            // A setting only the previous template declared would otherwise carry over to the new provider.
+            if (currentTemplate && 'includeVariants' in currentTemplate) {
+                this.productExport.includeVariants = false;
+            }
 
             Object.keys(selectedTemplate).forEach((key) => {
                 if (key === 'providerName') {

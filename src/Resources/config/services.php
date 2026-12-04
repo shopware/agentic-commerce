@@ -66,6 +66,7 @@ use Swag\AgenticCommerce\Content\ProductExport\Provider\OpenAiProductExportProvi
 use Swag\AgenticCommerce\Content\ProductExport\Service\EssentialCharacteristicsResolver;
 use Swag\AgenticCommerce\Content\ProductExport\Service\JsonlAwareProductExportRenderer;
 use Swag\AgenticCommerce\Content\ProductExport\Service\ProductMeasurementsResolver;
+use Swag\AgenticCommerce\Content\ProductExport\Service\ValidatingProductExportFileHandler;
 use Swag\AgenticCommerce\Content\ProductExport\Subscriber\AgenticCommerceProductExportCriteriaSubscriber;
 use Swag\AgenticCommerce\Content\ProductExport\Subscriber\AgenticCommerceProductExportProviderContextSubscriber;
 use Swag\AgenticCommerce\Content\ProductExport\Subscriber\JsonlContentTypeSubscriber;
@@ -659,6 +660,17 @@ return static function (ContainerConfigurator $container): void {
     $services->set(JsonlAwareProductExportRenderer::class)
         ->decorate('Shopware\\Core\\Content\\ProductExport\\Service\\ProductExportRenderer')
         ->arg('$inner', service('.inner'));
+
+    $services->set(ValidatingProductExportFileHandler::class)
+        ->decorate('Shopware\\Core\\Content\\ProductExport\\Service\\ProductExportFileHandler')
+        ->args([
+            service('.inner'),
+            service('shopware.filesystem.private'),
+            service('product_export.repository'),
+            service('Shopware\\Core\\Content\\ProductExport\\Service\\ProductExportValidator'),
+            service('logger'),
+            param('product_export.directory'),
+        ]);
 
     // ── Product export: subscribers ───────────────────────────────────────────
 

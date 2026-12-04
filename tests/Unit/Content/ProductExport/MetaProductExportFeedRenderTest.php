@@ -12,13 +12,14 @@ namespace Swag\AgenticCommerce\Tests\Unit\Content\ProductExport;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Shopware\Core\Framework\Adapter\Twig\Extension\PcreExtension;
 use Twig\Environment;
 use Twig\Extension\EscaperExtension;
 use Twig\Loader\ArrayLoader;
 use Twig\TwigFunction;
 
 /**
- * Renders the shipped Meta template with plain Twig and stubbed plugin functions.
+ * Renders the shipped Meta template with plain Twig, core's PCRE filter and stubbed plugin functions.
  *
  * @internal
  */
@@ -105,6 +106,27 @@ class MetaProductExportFeedRenderTest extends TestCase
         static::assertSame(['44.99 EUR'], $item['g:sale_price']);
     }
 
+    /**
+     * @return iterable<string, array{0: array<string, mixed>}>
+     */
+    public static function listPriceWithoutDiscountProvider(): iterable
+    {
+        yield 'list price below the selling price' => [['price' => 15.0]];
+        yield 'list price equal to the selling price' => [['price' => 20.0]];
+    }
+
+    /**
+     * @param array<string, mixed> $listPrice
+     */
+    #[DataProvider('listPriceWithoutDiscountProvider')]
+    public function testAListPriceThatIsNoDiscountLeavesTheSellingPriceAsPrice(array $listPrice): void
+    {
+        $item = $this->renderItem(['calculatedPrice' => ['unitPrice' => 20.0, 'listPrice' => $listPrice]]);
+
+        static::assertSame(['20.00 EUR'], $item['g:price']);
+        static::assertArrayNotHasKey('g:sale_price', $item);
+    }
+
     public function testGraduatedPricesUseTheSingleUnitTier(): void
     {
         $item = $this->renderItem(['calculatedPrices' => [
@@ -123,6 +145,29 @@ class MetaProductExportFeedRenderTest extends TestCase
 
         $item = $this->renderItem(['translated' => ['name' => 'Test Product', 'description' => null]]);
         static::assertArrayNotHasKey('g:description', $item);
+    }
+
+    #[DataProvider('escapeStrategyProvider')]
+    public function testHostileProductValuesRenderWellFormedXmlUnchanged(string|false $strategy): void
+    {
+        $hostile = 'Tom & Jerry <"Bold"> ]]> \'x\'';
+        $item = $this->renderItem(
+            [
+                'translated' => ['name' => $hostile, 'description' => null],
+                'manufacturer' => ['translated' => ['name' => $hostile]],
+                'manufacturerNumber' => $hostile,
+                'parentId' => 'PARENT-1',
+                'options' => [$this->option('group-color', $hostile), $this->option('group-fit', $hostile, $hostile)],
+            ],
+            ['color' => ['group-color'], 'custom_variants' => ['group-fit']],
+            true,
+            $strategy,
+        );
+
+        foreach (['g:title', 'g:brand', 'g:mpn', 'g:color'] as $field) {
+            static::assertSame([$hostile], $item[$field], $field);
+        }
+        static::assertSame([$hostile.'='.$hostile], $item['additional_variant_attribute']);
     }
 
     public function testMissingIdentifiersAreDeclaredInsteadOfUsingTheShopNameAsBrand(): void
@@ -168,6 +213,7 @@ class MetaProductExportFeedRenderTest extends TestCase
             true
         );
 
+        static::assertSame(['SW-1'], $item['g:id']);
         static::assertSame(['PARENT-1'], $item['g:item_group_id']);
         static::assertSame(['Blue'], $item['g:color']);
         static::assertSame(['male'], $item['g:gender']);
@@ -191,16 +237,51 @@ class MetaProductExportFeedRenderTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{0: string, 1: string}>
+     */
+    public static function conditionSpellingProvider(): iterable
+    {
+        yield 'Meta enumeration value' => ['used_like_new', 'used_like_new'];
+        yield 'words separated by spaces' => ['Used like new', 'used_like_new'];
+        yield 'words separated by a spaced hyphen' => ['Used - Good', 'used_good'];
+        yield 'mixed separators' => ['open-box_new', 'open_box_new'];
+        yield 'upper case abbreviation' => [' CPO ', 'cpo'];
+    }
+
+    #[DataProvider('conditionSpellingProvider')]
+    public function testConditionSpellingsOfAMetaValueAreNormalized(string $optionName, string $expected): void
+    {
+        $item = $this->renderItem(
+            ['options' => [$this->option('group-condition', $optionName)]],
+            ['condition' => ['group-condition']]
+        );
+
+        static::assertSame([$expected], $item['g:condition']);
+    }
+
+    public function testVariantsOfOneParentKeepTheirOwnIds(): void
+    {
+        $ids = [];
+        foreach (['SW-1.1', 'SW-1.2'] as $productNumber) {
+            $item = $this->renderItem(['id' => $productNumber, 'productNumber' => $productNumber, 'parentId' => 'PARENT-1'], [], true);
+            static::assertSame(['PARENT-1'], $item['g:item_group_id']);
+            $ids[] = $item['g:id'][0];
+        }
+
+        static::assertSame(['SW-1.1', 'SW-1.2'], $ids);
+    }
+
+    /**
      * @param array<string, mixed>        $productOverrides
      * @param array<string, list<string>> $variantMapping
      *
      * @return array<string, list<string>>
      */
-    private function renderItem(array $productOverrides = [], array $variantMapping = [], bool $includeVariants = false): array
+    private function renderItem(array $productOverrides = [], array $variantMapping = [], bool $includeVariants = false, string|false $escapeStrategy = 'html'): array
     {
         $dom = $this->loadXml(
             '<rss xmlns:g="'.self::GOOGLE_NAMESPACE.'"><channel>'
-            .$this->renderBody($productOverrides, $variantMapping, $includeVariants)
+            .$this->renderBody($productOverrides, $variantMapping, $includeVariants, $escapeStrategy)
             .'</channel></rss>'
         );
 
@@ -227,9 +308,10 @@ class MetaProductExportFeedRenderTest extends TestCase
      * @param array<string, mixed>        $productOverrides
      * @param array<string, list<string>> $variantMapping
      */
-    private function renderBody(array $productOverrides = [], array $variantMapping = [], bool $includeVariants = false): string
+    private function renderBody(array $productOverrides = [], array $variantMapping = [], bool $includeVariants = false, string|false $escapeStrategy = 'html'): string
     {
-        $twig = new Environment(new ArrayLoader(['body' => $this->readTemplate('body.xml.twig')]), ['autoescape' => 'html']);
+        $twig = new Environment(new ArrayLoader(['body' => $this->readTemplate('body.xml.twig')]), ['autoescape' => $escapeStrategy]);
+        $twig->addExtension(new PcreExtension());
         $twig->addFunction(new TwigFunction(
             'entitySeoUrl',
             static fn (string $entityName, string $primaryKey): string => 'https://shop.test/detail/'.$primaryKey

@@ -10,11 +10,9 @@ export default `{%- set title = product.translated.name|default(product.name)|de
 {%- set unitPrice = price.unitPrice -%}
 {%- set regularPriceValue = unitPrice -%}
 {%- set salePriceValue = null -%}
-{%- if price.listPrice is defined and price.listPrice -%}
+{%- if price.listPrice is defined and price.listPrice and price.listPrice.price > unitPrice -%}
     {%- set regularPriceValue = price.listPrice.price -%}
-    {%- if price.listPrice.price > unitPrice -%}
-        {%- set salePriceValue = unitPrice -%}
-    {%- endif -%}
+    {%- set salePriceValue = unitPrice -%}
 {%- endif -%}
 {%- set imageUrl = '' -%}
 {%- if product.cover is defined and product.cover and product.cover.media is defined and product.cover.media -%}
@@ -171,7 +169,7 @@ export default `{%- set title = product.translated.name|default(product.name)|de
 
 {%- set condition = 'new' -%}
 {%- if mappedVariantOptions.condition is defined and mappedVariantOptions.condition -%}
-    {%- set condition = mappedVariantOptions.condition|lower|trim -%}
+    {%- set condition = mappedVariantOptions.condition|lower|trim|preg_replace('/[[:space:]_-]+/', '_') -%}
     {%- if condition not in ['new', 'refurbished', 'used', 'used_like_new', 'used_good', 'used_fair', 'cpo', 'open_box_new'] -%}
         {%- set condition = '' -%}
     {%- endif -%}
