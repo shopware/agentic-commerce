@@ -34,15 +34,46 @@ final class FulfillmentSelection
     private const ADDRESS_FIELDS = ['street_address', 'extended_address', 'postal_code', 'address_locality', 'address_region', 'address_country', 'address'];
 
     /**
-     * @param list<Message> $rejections
+     * @param array<array-key, mixed>|null $destination the submitted destination the address is read from
+     * @param list<Message>                $rejections
      */
     private function __construct(
         public readonly ?string $shippingMethodId,
-        public readonly bool $carriesDestination,
+        public readonly ?array $destination,
         public readonly ?string $destinationId,
         public readonly bool $rejectsDestination,
         public readonly array $rejections,
+        private readonly mixed $legacyShippingAddress = null,
     ) {
+    }
+
+    /**
+     * Whether the request sends a new address, which then replaces the stored one.
+     */
+    public function carriesDestination(): bool
+    {
+        return null !== $this->destination;
+    }
+
+    /**
+     * The `fulfillment` member reduced to the one destination this selection takes the address
+     * from, for `CheckoutGuestAddressPayloadResolver`. The selected id and the stored address then
+     * always come from the same destination. Null when the request sends no address, or when its
+     * destination was rejected.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function addressSource(): ?array
+    {
+        if ($this->rejectsDestination) {
+            return null;
+        }
+
+        if (null !== $this->destination) {
+            return ['methods' => [['type' => 'shipping', 'destinations' => [$this->destination]]]];
+        }
+
+        return null !== $this->legacyShippingAddress ? ['shipping_address' => $this->legacyShippingAddress] : null;
     }
 
     /**
@@ -54,13 +85,15 @@ final class FulfillmentSelection
      */
     public static function read(?array $fulfillment, ?string $currentDestinationId, \Closure $optionIds): self
     {
+        $legacyShippingAddress = $fulfillment['shipping_address'] ?? null;
         $methods = $fulfillment['methods'] ?? null;
         if (!\is_array($methods)) {
-            return new self(null, false, null, false, []);
+            return new self(null, null, null, false, [], $legacyShippingAddress);
         }
 
         $shippingMethodId = null;
-        $carriesDestination = false;
+        $decided = false;
+        $destination = null;
         $destinationId = null;
         $rejections = [];
         $optionRejections = [];
@@ -72,12 +105,14 @@ final class FulfillmentSelection
 
             $path = \sprintf('$.fulfillment.methods[%s]', (string) $methodIndex);
             $offered = self::isShipping($method);
-            [$addressIds, $references] = self::destinations($method);
+            $entries = self::destinations($method);
+            $addressIds = array_values(array_filter(array_map(static fn (array $entry): ?string => $entry['address'] ? $entry['id'] : null, $entries), static fn (?string $id): bool => null !== $id));
+            $references = array_filter($entries, static fn (array $entry): bool => !$entry['address'] && null !== $entry['id']);
             $known = $offered ? array_values(array_filter([...$addressIds, $currentDestinationId], static fn (?string $id): bool => null !== $id)) : [];
 
-            foreach ($references as $destinationIndex => $reference) {
-                if (!\in_array($reference, $known, true)) {
-                    $rejections[] = self::rejection(\sprintf('%s.destinations[%s].id', $path, (string) $destinationIndex), \sprintf('The checkout has no destination "%s" for this method.', $reference));
+            foreach ($references as $reference) {
+                if (!\in_array($reference['id'], $known, true)) {
+                    $rejections[] = self::rejection(\sprintf('%s.destinations[%s].id', $path, (string) $reference['index']), \sprintf('The checkout has no destination "%s" for this method.', (string) $reference['id']));
                 }
             }
 
@@ -86,9 +121,9 @@ final class FulfillmentSelection
                 $rejections[] = self::rejection($path.'.selected_destination_id', \sprintf('The checkout has no destination "%s" for this method.', $selected));
             }
 
-            if ($offered && !$carriesDestination && [] !== $addressIds) {
-                $carriesDestination = true;
-                $destinationId = \in_array($selected, $addressIds, true) ? $selected : $addressIds[0];
+            if ($offered && !$decided) {
+                [$decided, $destination] = self::chosen($entries, $selected, $currentDestinationId);
+                $destinationId = null !== $destination ? self::string($destination['id'] ?? null) : null;
             }
 
             $groups = \is_array($method['groups'] ?? null) ? $method['groups'] : [];
@@ -108,7 +143,7 @@ final class FulfillmentSelection
             }
         }
 
-        return new self($shippingMethodId, $carriesDestination, $destinationId, [] !== $rejections, [...$rejections, ...$optionRejections]);
+        return new self($shippingMethodId, $destination, $destinationId, [] !== $rejections, [...$rejections, ...$optionRejections], $legacyShippingAddress);
     }
 
     /**
@@ -130,32 +165,62 @@ final class FulfillmentSelection
     }
 
     /**
-     * The `id`s of the destinations that carry an address (null where one has none), and the ones
-     * that only reference a destination by `id`, keyed by their index.
+     * Which destination of an offered method the checkout takes. The selection governs: a
+     * `selected_destination_id` names a submitted destination with an address, which replaces the
+     * current one, or the current destination, which stays and leaves the other submitted ones
+     * unused. Without a selection the first destination is taken, as the address resolver always
+     * did; a first destination that only references the current one by `id` keeps it.
+     *
+     * @param list<array{index: array-key, id: string|null, address: bool, destination: array<array-key, mixed>}> $entries
+     *
+     * @return array{0: bool, 1: array<array-key, mixed>|null} whether the method decided, and the destination to read the address from
+     */
+    private static function chosen(array $entries, ?string $selected, ?string $currentDestinationId): array
+    {
+        if (null !== $selected) {
+            foreach ($entries as $entry) {
+                if ($entry['address'] && $entry['id'] === $selected) {
+                    return [true, $entry['destination']];
+                }
+            }
+
+            return [$selected === $currentDestinationId, null];
+        }
+
+        $first = $entries[0] ?? null;
+        if (null === $first) {
+            return [false, null];
+        }
+
+        return [true, $first['address'] ? $first['destination'] : null];
+    }
+
+    /**
+     * The destinations of a method, each with its `id` and whether it carries an address or only
+     * references a destination by `id`.
      *
      * @param array<array-key, mixed> $method
      *
-     * @return array{0: list<string|null>, 1: array<array-key, string>}
+     * @return list<array{index: array-key, id: string|null, address: bool, destination: array<array-key, mixed>}>
      */
     private static function destinations(array $method): array
     {
-        $addresses = [];
-        $references = [];
+        $entries = [];
 
         foreach (\is_array($method['destinations'] ?? null) ? $method['destinations'] : [] as $index => $destination) {
             if (!\is_array($destination)) {
                 continue;
             }
 
-            $id = self::string($destination['id'] ?? null);
-            if ([] !== array_intersect(self::ADDRESS_FIELDS, array_keys($destination))) {
-                $addresses[] = $id;
-            } elseif (null !== $id) {
-                $references[$index] = $id;
-            }
+            $entries[] = [
+                'index' => $index,
+                'id' => self::string($destination['id'] ?? null),
+                'address' => [] !== array_intersect(self::ADDRESS_FIELDS, array_keys($destination)),
+                'destination' => $destination,
+            ];
         }
 
-        return [$addresses, $references];
+        return $entries;
     }
 
     private static function rejection(string $path, string $content): Message

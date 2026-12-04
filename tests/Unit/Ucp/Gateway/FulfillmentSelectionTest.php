@@ -30,7 +30,7 @@ final class FulfillmentSelectionTest extends TestCase
         $selection = $this->read(null, 'dest_home');
 
         self::assertNull($selection->shippingMethodId);
-        self::assertFalse($selection->carriesDestination);
+        self::assertFalse($selection->carriesDestination());
         self::assertSame([], $selection->rejections);
     }
 
@@ -68,7 +68,7 @@ final class FulfillmentSelectionTest extends TestCase
     {
         $selection = $this->read(['methods' => [['type' => 'shipping', 'destinations' => [['id' => 'dest_office'] + self::ADDRESS]]]], null);
 
-        self::assertTrue($selection->carriesDestination);
+        self::assertTrue($selection->carriesDestination());
         self::assertSame('dest_office', $selection->destinationId);
     }
 
@@ -90,7 +90,7 @@ final class FulfillmentSelectionTest extends TestCase
     {
         $selection = $this->read(['methods' => [['type' => 'shipping', 'destinations' => [self::ADDRESS]]]], 'dest_home');
 
-        self::assertTrue($selection->carriesDestination);
+        self::assertTrue($selection->carriesDestination());
         self::assertNull($selection->destinationId);
     }
 
@@ -100,7 +100,61 @@ final class FulfillmentSelectionTest extends TestCase
         $selection = $this->read(['methods' => [['id' => 'shipping', 'selected_destination_id' => 'dest_home']]], 'dest_home');
 
         self::assertSame([], $selection->rejections);
-        self::assertFalse($selection->carriesDestination);
+        self::assertFalse($selection->carriesDestination());
+    }
+
+    #[Test]
+    public function testTheAddressIsReadFromTheSelectedDestinationOnly(): void
+    {
+        $office = ['id' => 'dest_office', 'street_address' => '2 Office Road'] + self::ADDRESS;
+        $selection = $this->read(['methods' => [[
+            'type' => 'shipping',
+            'selected_destination_id' => 'dest_office',
+            'destinations' => [['id' => 'dest_home'] + self::ADDRESS, $office],
+        ]]], null);
+
+        self::assertSame(['methods' => [['type' => 'shipping', 'destinations' => [$office]]]], $selection->addressSource());
+    }
+
+    #[Test]
+    public function testSelectingTheCurrentDestinationKeepsItAndLeavesANewOneUnused(): void
+    {
+        $selection = $this->read(['methods' => [[
+            'id' => 'shipping',
+            'selected_destination_id' => 'dest_home',
+            'destinations' => [['id' => 'dest_new'] + self::ADDRESS],
+        ]]], 'dest_home');
+
+        self::assertSame([], $selection->rejections);
+        self::assertFalse($selection->carriesDestination());
+        self::assertNull($selection->destinationId);
+        self::assertNull($selection->addressSource());
+    }
+
+    #[Test]
+    public function testAFirstDestinationReferencingTheCurrentOneKeepsItWithoutASelection(): void
+    {
+        $selection = $this->read(['methods' => [['type' => 'shipping', 'destinations' => [['id' => 'dest_home'], ['id' => 'dest_new'] + self::ADDRESS]]]], 'dest_home');
+
+        self::assertSame([], $selection->rejections);
+        self::assertFalse($selection->carriesDestination());
+        self::assertNull($selection->addressSource());
+    }
+
+    #[Test]
+    public function testARejectedDestinationGivesNoAddress(): void
+    {
+        $selection = $this->read(['methods' => [['type' => 'shipping', 'selected_destination_id' => 'dest_elsewhere', 'destinations' => [self::ADDRESS]]]], null);
+
+        self::assertNull($selection->addressSource());
+    }
+
+    #[Test]
+    public function testTheShopwareShapedShippingAddressIsStillPassedOn(): void
+    {
+        $legacy = ['street' => '1 Test Street', 'zipcode' => 'SW1A 1AA', 'city' => 'London'];
+
+        self::assertSame(['shipping_address' => $legacy], $this->read(['shipping_address' => $legacy], null)->addressSource());
     }
 
     #[Test]
