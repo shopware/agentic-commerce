@@ -360,7 +360,9 @@ Defining the service is enough; autoconfiguration tags it as an SDK payment hand
 - `paymentMethodId()` decides which payment method the order gets. The plugin checks that the buyer
   may pay with it and never falls back to the default payment method.
 - `process()` is never called. The payment runs after the order is placed, through the Shopware
-  payment handler of that payment method, as the next section describes.
+  payment handler of that payment method, as the next section describes. SDK `1.0.0-beta6` still
+  requires the method; later SDK releases move it to the optional `PaymentProcessorInterface`, and
+  the throwing stub can then go.
 
 ## Receiving the instrument in a payment handler
 
