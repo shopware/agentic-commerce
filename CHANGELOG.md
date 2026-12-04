@@ -31,6 +31,7 @@
 - A dry run of a catalog or cart MCP tool now uses up its idempotency key. Committing with the same key is refused with `idempotency_conflict`, so the commit needs its own key. Repeating the dry run with its key returns the stored preview.
 - Answer a UCP request that Shopware refuses as invalid with the matching UCP error and Shopware's message, instead of `500` and `internal_error`. A product id that is not a Shopware id, for example, is answered with `422` and `invalid_request` on REST, and an MCP tool fails with the error code `invalid_request`.
 - Update an `AbstractCompletionPaymentApplier` of your own: `apply()` takes `Ucp\Sdk\Domain\Checkout\PaymentInstrument` and `Ucp\Sdk\Kernel\RequestContext` now, where it took `Ucp\Sdk\Model\Checkout\PaymentInstrument` and `Ucp\Sdk\Model\RequestContext`. Change the imports of your applier.
+- Register the UCP payment handler of a payment extension by implementing `Swag\AgenticCommerce\Ucp\Payment\ShopwarePaymentHandlerInterface`, where up to now an SDK payment handler returned its payment method from `prepareInstrument()`, which UCP SDK v1 no longer has. `paymentMethodId()` names the payment method the default applier switches to. See `docs/completion-payment.md`.
 
 # 1.4.0
 

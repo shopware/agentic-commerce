@@ -16,7 +16,12 @@ use Ucp\Sdk\Provider\PaymentHandlerInterface;
  * resolves to. A handler that does not implement it cannot be reached by the default
  * `RegisteredHandlerCompletionPayment`.
  *
- * @internal
+ * Implement it to let agents pay with the payment method of your extension. Autoconfiguration tags
+ * the service as an SDK payment handler, so it is published in the profile and the default applier
+ * switches to the method `paymentMethodId()` returns. The plugin never calls `process()`: the
+ * payment runs through the Shopware payment handler of the order's payment method.
+ *
+ * @see docs/completion-payment.md
  */
 #[Package('checkout')]
 interface ShopwarePaymentHandlerInterface extends PaymentHandlerInterface

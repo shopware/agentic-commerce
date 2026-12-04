@@ -6,36 +6,33 @@ An agent completing a UCP checkout sends a payment instrument. The specification
 `checkout.json` annotates `payment` as `ucp_request: {complete: "required"}` — and the plugin
 validates it against the schema.
 
-The UCP SDK refuses a completion that does not carry exactly one instrument, before the plugin is
-called. Then `CompletionPaymentGate` checks the instrument. A completion is refused unless its
-`handler_id` is a payment handler the business profile advertises in `payment_handlers` for the
-sales channel. The gate builds the profile from the same runtime configuration `/.well-known/ucp`
-uses, so what an agent could read there is what the gate accepts, and a handler a plugin has
-registered but the profile does not list is refused.
+A completion pays with one instrument. Several instruments are the split payments extension
+(`payment/extensions/split-payments.md`), which the profile does not advertise, so the UCP SDK
+answers a completion with more than one instrument with `422 invalid_request` before the plugin is
+called.
+
+Then `CompletionPaymentGate` checks the instrument. A completion is refused when it carries no
+instrument, and unless the instrument's `handler_id` is a payment handler the business profile
+advertises in `payment_handlers` for the sales channel. The profile lists every registered handler
+whose `descriptor()` is not null for the request, and the gate asks the same handlers, so what an
+agent could read at `/.well-known/ucp` is what the gate accepts.
 
 A refusal is a business outcome. It is answered with `200`, the checkout keeps the status it has
 (`ready_for_complete` for a checkout with line items and a buyer), and it carries one message of
-`type: error`, `code: payment_failed` and `severity: recoverable`. The SDK's refusal of the count
-has no `path`. The gate's refusal has `$.payment.instruments[0].handler_id` when the handler is not
-advertised. No order is placed, no guest customer is registered and the session is not written. The
-SDK stores the refusal under the request's `Idempotency-Key` like any other answer, so an agent
-retries with a new key. Every gate refusal is also logged as a warning with the handler id and the
-sales channel's tenant identifier, so a merchant can see why agents fail to complete.
-
-A completion without a UCP runtime configuration is not refused: the gate cannot tell which handlers
-the business advertises, so it throws `UcpConfigException::runtimeConfigurationMissing()`, which is
-answered with `500`. The dry run of the `complete_checkout` MCP tool reports it as a blocker.
-
-The legacy `completeCheckout($id, $context)` of the checkout adapter carries no instrument and is
-refused with `payment_failed`, so an extension that decorates or calls it cannot bypass the gate.
-The dry run of the `complete_checkout` MCP tool never reaches the SDK's count check, so it reports a
-count other than one itself.
+`type: error`, `code: payment_failed` and `severity: recoverable`. The refusal of a missing
+instrument has the path `$.payment.instruments`, the refusal of a handler that is not advertised
+`$.payment.instruments[0].handler_id`. No order is placed, no guest customer is registered and the
+session is not written. The SDK stores the refusal under the request's `Idempotency-Key` like any
+other answer, so an agent retries with a new key. Every refusal of a handler that is not advertised
+is also logged as a warning with the handler id, the advertised handler ids and the sales channel's
+tenant identifier, so a merchant can see why agents fail to complete.
 
 ## Which handlers the profile advertises
 
-The profile lists every payment handler registered with the `ucp_sdk.payment_handler` tag as soon as
-UCP is active for the sales channel. The plugin registers three handlers for Shopware's offline
-payment methods:
+The profile lists every payment handler registered with the `ucp_sdk.payment_handler` tag whose
+`descriptor()` is not null for the request, as soon as UCP is active for the sales channel. The UCP
+bundle tags every service that implements `Ucp\Sdk\Provider\PaymentHandlerInterface`. The plugin
+registers three handlers for Shopware's offline payment methods:
 
 | Handler id                      | Payment method of the sales channel whose handler is |
 | ------------------------------- | ---------------------------------------------------- |
@@ -48,16 +45,14 @@ handler assigned. The payment method is resolved on the server; a `payment_metho
 credential is ignored. A sales channel without any of these methods advertises only the handlers
 that payment extensions register.
 
-The `ucp.payment_handlers` the SDK negotiates for a checkout keeps only the handlers the profile
-advertises for the sales channel. Up to SDK `0.0.10` a successful checkout response carries
-`payment_handlers` as an empty map regardless of the negotiation.
+Every checkout response carries the same handlers in `ucp.payment_handlers`.
 
 ## Selecting the payment method before completion
 
-An instrument on Create Checkout or Update Checkout switches the payment method of the checkout
-already, so the totals the agent shows the buyer include what that method changes, such as a
-surcharge or a rule that depends on it. The instrument passes the same gate and the same applier as
-at completion. A refusal keeps the checkout as it was and adds one recoverable `payment_failed`
+The first instrument on Create Checkout or Update Checkout switches the payment method of the
+checkout already, so the totals the agent shows the buyer include what that method changes, such as
+a surcharge or a rule that depends on it. The instrument passes the same gate and the same applier
+as at completion. A refusal keeps the checkout as it was and adds one recoverable `payment_failed`
 message, whether the applier refuses with `CompletionPaymentException` or with the
 `Ucp\Sdk\Error\BusinessOutcomeException` a replacement applier throws.
 
@@ -69,10 +64,10 @@ completion goes on.
 ## What happens to an instrument that passes the gate
 
 1. `AbstractCompletionPaymentApplier::apply()` decides which payment method the order gets. The
-   default implementation, `RegisteredHandlerCompletionPayment`, finds the registered handler of the
-   instrument, takes the payment method its `prepareInstrument()` returns, checks that the buyer may
-   pay with it, and switches the context to it. It never falls back to the sales channel's default
-   payment method.
+   default implementation, `RegisteredHandlerCompletionPayment`, finds the registered
+   `ShopwarePaymentHandlerInterface` whose `supports()` accepts the instrument, takes the payment
+   method its `paymentMethodId()` returns, checks that the buyer may pay with it, and switches the
+   context to it. It never falls back to the sales channel's default payment method.
 2. The order is placed through the Store API order route. The instrument is part of the request
    data, so the payment handler of the order's payment method can refuse it before the order is
    written. See
@@ -200,9 +195,9 @@ abstract class AbstractCompletionPaymentApplier
 An abstract class rather than an interface, following the platform's decoration ADR
 (`adr/2020-11-25-decoration-pattern.md`), so you can either replace the default or decorate it.
 
-A payment extension usually needs neither. Registering an SDK payment handler whose
-`prepareInstrument()` returns the `paymentMethodId` of its payment method is enough: the default
-applier switches to that method.
+A payment extension usually needs neither. Registering a payment handler that implements
+`ShopwarePaymentHandlerInterface` is enough: the default applier switches to the payment method its
+`paymentMethodId()` returns. See [Registering a payment handler](#registering-a-payment-handler).
 
 **Replace it** — yours is the only applier, and its `getDecorated()` throws:
 
@@ -254,9 +249,9 @@ There is nothing to unregister and no compiler pass to write.
 
 ### Which instrument you get
 
-The only one. The SDK refuses a completion with zero or several instruments before the applier is
-reached, so `$instrument` is always the single instrument the agent sent. On create and update it is
-the instrument the SDK selected: the one marked `selected`, else the first one.
+At completion, the only one. The SDK refuses several instruments and the gate refuses none before
+the applier is reached, so `$instrument` is always the single instrument the agent sent. On create
+and update it is the first instrument of the request.
 
 ### When it is called
 
@@ -278,7 +273,7 @@ From Shopware `6.6.10.21` and `6.7.13.0` on, the plugin first refuses that payme
 has _Allow payment change after checkout_ switched off.
 
 The gate sits before guest provisioning on purpose: a completion the gate refuses registers no
-customer.
+customer. A completion that `apply()` refuses does leave the guest customer registered in step 3.
 
 It runs inside the completion lock, so it will not race a second completion of the same checkout. It
 runs **before** `completionStore->complete()`, so throwing leaves the checkout un-completed and the
@@ -287,8 +282,8 @@ agent may retry.
 ### What it receives
 
 `$instrument` is the one instrument the agent sent. The type allows `null` for an applier that is
-called from elsewhere, and the checkout adapter never passes it, because a completion without an
-instrument is refused before this point.
+called from elsewhere. The plugin never passes it, because a request without an instrument is
+refused, or switches no payment method, before this point.
 
 `$instrument->handlerId` names a payment handler this business advertises in its profile.
 `$instrument->credential` is an open map whose shape the handler defines.
@@ -306,6 +301,66 @@ or `pay()`, needs no special exception.
 
 Return the context you switched. On Create Checkout and Update Checkout the plugin loads the cart
 again with the context `apply()` returns, so the totals follow the payment method of that context.
+
+## Registering a payment handler
+
+A payment extension publishes its UCP payment handler by implementing
+`Swag\AgenticCommerce\Ucp\Payment\ShopwarePaymentHandlerInterface`. It extends the SDK's
+`Ucp\Sdk\Provider\PaymentHandlerInterface` with `paymentMethodId()`, the payment method of the sales
+channel that the handler stands for:
+
+```php
+use Swag\AgenticCommerce\Ucp\Payment\ShopwarePaymentHandlerInterface;
+use Ucp\Sdk\Domain\Checkout\Checkout;
+use Ucp\Sdk\Domain\Checkout\PaymentHandlerDescriptor;
+use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Checkout\PaymentOutcome;
+use Ucp\Sdk\Kernel\RequestContext;
+
+final class AcmeCardPaymentHandler implements ShopwarePaymentHandlerInterface
+{
+    public function descriptor(RequestContext $context): ?PaymentHandlerDescriptor
+    {
+        $salesChannelId = $context->config->tenantId;
+        if (null === $salesChannelId || null === $this->paymentMethodId($salesChannelId)) {
+            return null;
+        }
+
+        return new PaymentHandlerDescriptor(
+            'com.acme.card',
+            'com.acme.card',
+            $context->requirePack()->version()->value,
+            spec: 'https://acme.example/ucp/card',
+            availableInstruments: [['type' => 'card']],
+        );
+    }
+
+    public function supports(PaymentInstrument $instrument): bool
+    {
+        return 'com.acme.card' === $instrument->handlerId;
+    }
+
+    public function process(Checkout $checkout, PaymentInstrument $instrument, RequestContext $context): PaymentOutcome
+    {
+        throw new \LogicException('Paid through the Shopware order, not through process().');
+    }
+
+    public function paymentMethodId(string $salesChannelId): ?string
+    {
+        // the id of your payment method when the sales channel offers it, null otherwise
+    }
+}
+```
+
+Defining the service is enough; autoconfiguration tags it as an SDK payment handler.
+
+- `descriptor()` answers `null` on a sales channel that does not offer the payment method, so the
+  profile leaves the handler out and the gate refuses it there. The plugin's tenant identifier is
+  the sales channel id.
+- `paymentMethodId()` decides which payment method the order gets. The plugin checks that the buyer
+  may pay with it and never falls back to the default payment method.
+- `process()` is never called. The payment runs after the order is placed, through the Shopware
+  payment handler of that payment method, as the next section describes.
 
 ## Receiving the instrument in a payment handler
 
@@ -346,12 +401,12 @@ the agent gets `requires_escalation`.
 
 ## Tokenization
 
-The offline handlers report `tokenization: false` and return `null` from `tokenize()`. A provider
-handling real credentials will want the opposite, and the tokenization capability id of this plugin
-(`dev.ucp.shopping.payment_tokenization`) is one no UCP release defines, and the profile does not
-publish it. At `2026-08-25` tokenization is a payment _handler_ concern
-(`handlers/tokenization/openapi.json`), not a shopping capability. Worth settling before building
-against it.
+The offline handlers report `tokenization: false`, and the plugin has no tokenizing handler, so it
+does not register the SDK's `TokenizationModule`: `POST /ucp/v1/tokenize` answers
+`404 endpoint_not_found`. At `2026-08-25` tokenization is the API of a tokenizing payment handler
+(`payment/tokenization.md`, `handlers/tokenization/openapi.json`), not a shopping capability. A
+project that adds such a handler registers `TokenizationModule` and its
+`TokenizationProviderInterface` itself.
 
 ## Testing an implementation
 
