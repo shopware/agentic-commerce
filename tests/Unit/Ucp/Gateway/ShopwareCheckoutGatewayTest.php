@@ -78,6 +78,7 @@ use Ucp\Sdk\Enum\Transport;
 use Ucp\Sdk\Error\BusinessOutcomeException;
 use Ucp\Sdk\Error\MessageSeverity;
 use Ucp\Sdk\Error\ResourceNotFoundException;
+use Ucp\Sdk\Error\UcpProtocolException;
 use Ucp\Sdk\Kernel\RequestContext;
 
 /** @internal */
@@ -389,6 +390,74 @@ final class ShopwareCheckoutGatewayTest extends TestCase
 
         self::assertSame([], $this->switchedShippingMethods);
         self::assertContains('$.fulfillment.methods[0].groups[0].selected_option_id', array_map(static fn (Message $message): ?string => $message->path, $checkout->messages));
+    }
+
+    #[Test]
+    public function testAnUpdateSelectingTheCurrentDestinationKeepsItAlthoughItSendsANewOne(): void
+    {
+        $this->deliverProductA();
+        $this->gateway->create(new CheckoutCreateCommand(
+            [$this->ucpLineItem('product-a', 1)],
+            extensions: ['fulfillment' => ['methods' => [['type' => 'shipping', 'destinations' => [['id' => 'dest_home'] + self::DESTINATION]]]]],
+        ), self::requestContext());
+
+        $checkout = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], extensions: [
+            'fulfillment' => ['methods' => [[
+                'id' => 'shipping',
+                'line_item_ids' => ['product-a'],
+                'selected_destination_id' => 'dest_home',
+                'destinations' => [['id' => 'dest_new', 'street_address' => '9 New Road'] + self::DESTINATION],
+            ]]],
+        ]), self::requestContext());
+
+        foreach ([$checkout, $this->gateway->get('cart-token', self::requestContext())] as $reported) {
+            $method = $reported->extensions['fulfillment']['methods'][0];
+            self::assertSame('dest_home', $method['selected_destination_id']);
+            self::assertSame([['dest_home', '1 Test Street']], array_map(static fn (array $destination): array => [$destination['id'], $destination['street_address']], $method['destinations']));
+        }
+    }
+
+    #[Test]
+    public function testAnUpdateWithAMalformedAddressSwitchesNoShippingMethod(): void
+    {
+        $this->deliverProductA();
+        $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::requestContext());
+
+        try {
+            $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], extensions: [
+                'fulfillment' => ['methods' => [[
+                    'id' => 'shipping',
+                    'line_item_ids' => ['product-a'],
+                    'destinations' => [['postal_code' => '10115']],
+                    'groups' => [['id' => 'shipping', 'selected_option_id' => 'express']],
+                ]]],
+            ]), self::requestContext());
+            self::fail('A destination with only a postal code is refused.');
+        } catch (UcpProtocolException) {
+        }
+
+        self::assertSame([], $this->switchedShippingMethods);
+    }
+
+    #[Test]
+    public function testAnAddressWithoutACountryReplacesTheOneBeforeAsAWhole(): void
+    {
+        $this->deliverProductA();
+        $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::requestContext());
+        $withoutCountry = array_diff_key(self::DESTINATION, ['address_country' => true]);
+
+        $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], extensions: [
+            'fulfillment' => ['methods' => [['type' => 'shipping', 'destinations' => [self::DESTINATION]]]],
+        ]), self::requestContext());
+        $updated = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], extensions: [
+            'fulfillment' => ['methods' => [['type' => 'shipping', 'destinations' => [$withoutCountry]]]],
+        ]), self::requestContext());
+        $read = $this->gateway->get('cart-token', self::requestContext());
+
+        $updatedDestination = $updated->extensions['fulfillment']['methods'][0]['destinations'][0];
+        $readDestination = $read->extensions['fulfillment']['methods'][0]['destinations'][0];
+        self::assertSame($updatedDestination, $readDestination);
+        self::assertArrayNotHasKey('address_country', $readDestination);
     }
 
     private function buildGateway(): ShopwareCheckoutGateway

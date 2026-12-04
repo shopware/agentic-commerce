@@ -59,14 +59,28 @@ final class CheckoutSessionStore
         ];
 
         if (null !== $billingAddress) {
-            $metadata['guestAddress'] = $billingAddress;
+            $metadata['guestAddress'] = self::replacing($billingAddress);
         }
 
         if (null !== $shippingAddress) {
-            $metadata['guestShippingAddress'] = $shippingAddress;
+            $metadata['guestShippingAddress'] = self::replacing($shippingAddress);
         }
 
         $this->save($context, $metadata);
+    }
+
+    /**
+     * The persister merges the new payload into the stored one (`array_replace_recursive`), so an
+     * address without a country would keep the country of the address before. Writing every key,
+     * null where absent, makes a new address replace the old one as a whole.
+     *
+     * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string} $address
+     *
+     * @return array<string, string|null>
+     */
+    private static function replacing(array $address): array
+    {
+        return array_merge(['countryCode' => null, 'countryId' => null], $address);
     }
 
     /**

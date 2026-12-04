@@ -89,15 +89,17 @@ final class ShopwareCheckoutGateway
 
         $fulfillment = $this->fulfillment($command->extensions);
         $selection = FulfillmentSelection::read($fulfillment, null, fn (): array => $this->optionIds($cart, $context));
+        // Read before anything is switched, so a malformed address persists nothing. A refused
+        // destination is not replaced by another one of the request.
+        $addresses = $this->addressResolver->resolveAddresses($selection->addressSource(), null, $command->payment);
+
         if (null !== $selection->shippingMethodId) {
             $this->shippingOptions->select($selection->shippingMethodId, $context);
             [$context, $cart] = $this->cartGateway->loadCheckoutCart($context->getToken(), $requestContext);
         }
 
-        // A refused destination is not replaced by another one of the request.
-        $addresses = $this->addressResolver->resolveAddresses($selection->rejectsDestination ? null : $fulfillment, null, $command->payment);
         $this->sessionStore->saveSession($context, false, $command->buyer, $addresses['billing'], $addresses['shipping']);
-        $destinationId = $selection->carriesDestination && !$selection->rejectsDestination ? $selection->destinationId : null;
+        $destinationId = $selection->carriesDestination() && !$selection->rejectsDestination ? $selection->destinationId : null;
         $this->sessionStore->saveShippingDestinationId($context, $destinationId);
 
         return $this->open($cart, $context, $context->getToken(), $command->buyer, $addresses['shipping'], $submittedCodes, $selection->rejections, [] !== $selection->rejections ? CheckoutStatus::Incomplete : null, $destinationId);
@@ -151,16 +153,18 @@ final class ShopwareCheckoutGateway
             return $this->open($currentCart, $currentContext, $command->id, $this->sessionStore->buyer($metadata), $currentAddress, null, $selection->rejections, CheckoutStatus::Incomplete, $currentDestinationId);
         }
 
-        if (null !== $selection->shippingMethodId) {
-            $this->shippingOptions->select($selection->shippingMethodId, $currentContext);
-        }
-
+        // Everything that can still refuse the request runs before the shipping method is switched.
+        $addresses = $this->addressResolver->resolveAddresses($selection->addressSource(), $metadata, $command->payment);
         $submittedCodes = $this->discountCodes($command->extensions);
         [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($command->id, $command->lineItems, $submittedCodes ?? [], $requestContext);
 
-        $addresses = $this->addressResolver->resolveAddresses($fulfillment, $metadata, $command->payment);
+        if (null !== $selection->shippingMethodId) {
+            $this->shippingOptions->select($selection->shippingMethodId, $context);
+            [$context, $cart] = $this->cartGateway->loadCheckoutCart($command->id, $requestContext);
+        }
+
         $this->sessionStore->saveSession($context, false, $command->buyer, $addresses['billing'], $addresses['shipping']);
-        if ($selection->carriesDestination) {
+        if ($selection->carriesDestination()) {
             $this->sessionStore->saveShippingDestinationId($context, $selection->destinationId);
             $currentDestinationId = $selection->destinationId;
         }
