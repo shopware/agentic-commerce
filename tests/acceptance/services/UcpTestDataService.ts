@@ -143,7 +143,8 @@ export type ProfileSigningKey = webcrypto.JsonWebKey & { kid: string };
 export interface UcpProfileDocument {
     ucp: {
         version: string
-        services: Record<string, { transport: string, endpoint: string }[]>
+        /** `endpoint` is required for REST, MCP and A2A bindings only; an embedded binding has none (`service.json#/$defs/business_schema`). */
+        services: Record<string, { transport: string, endpoint?: string }[]>
         capabilities: Record<string, { version: string, extends?: string[] | null }[]>
         payment_handlers: Record<string, { id: string }[]>
     }
