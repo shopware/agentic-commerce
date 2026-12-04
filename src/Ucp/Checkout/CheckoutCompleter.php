@@ -142,6 +142,14 @@ final class CheckoutCompleter
         }
     }
 
+    /**
+     * @throws UcpProtocolException when a completion of this checkout holds the lock
+     */
+    public function assertNotCompleting(string $checkoutId, string $salesChannelId): void
+    {
+        $this->lock($checkoutId, $salesChannelId)->release();
+    }
+
     public function retryPayment(
         string $checkoutId,
         string $orderId,

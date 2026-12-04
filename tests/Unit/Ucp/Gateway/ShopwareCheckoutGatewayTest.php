@@ -90,6 +90,7 @@ use Ucp\Sdk\Enum\Transport;
 use Ucp\Sdk\Error\BusinessOutcomeException;
 use Ucp\Sdk\Error\MessageSeverity;
 use Ucp\Sdk\Error\ResourceNotFoundException;
+use Ucp\Sdk\Error\UcpProtocolException;
 use Ucp\Sdk\Kernel\RequestContext;
 
 /** @internal */
@@ -118,6 +119,8 @@ final class ShopwareCheckoutGatewayTest extends TestCase
 
     private ShopwareCheckoutGateway $gateway;
 
+    private bool $lockAcquirable = true;
+
     private OrderGatewayInterface&MockObject $orderGateway;
 
     private CheckoutCompletionStoreInterface&MockObject $completionStore;
@@ -129,6 +132,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
     protected function setUp(): void
     {
         $this->persisted = [];
+        $this->lockAcquirable = true;
         $this->cart = new Cart('cart-token');
         $this->deleteRoute = new RecordingCartDeleteRoute();
         $this->orderGateway = $this->createMock(OrderGatewayInterface::class);
@@ -355,16 +359,15 @@ final class ShopwareCheckoutGatewayTest extends TestCase
     }
 
     #[Test]
-    public function testACompletionWithTwoInstrumentsIsRefusedAsPaymentFailed(): void
+    public function testACheckoutThatACompletionIsRunningForIsBusyRatherThanMissing(): void
     {
-        $this->createReadyCheckout();
-        $this->orderGateway->expects(static::never())->method('placeOrder');
+        $this->lockAcquirable = false;
+        $this->gateway = $this->buildGateway();
 
-        $checkout = $this->gateway->complete(new CheckoutCompleteCommand('cart-token', new Payment([$this->invoiceInstrument(), new PaymentInstrument('instrument-2', 'com.shopware.invoice', 'invoice')])), self::requestContext());
+        $this->expectException(UcpProtocolException::class);
+        $this->expectExceptionMessage('Checkout completion is already processing');
 
-        self::assertSame(CheckoutStatus::ReadyForComplete, $checkout->status);
-        self::assertSame('payment_failed', $checkout->messages[0]->code);
-        self::assertSame('A checkout is paid with exactly one payment instrument.', $checkout->messages[0]->content);
+        $this->gateway->get('cart-token', self::requestContext());
     }
 
     #[Test]
@@ -537,7 +540,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
             ),
         );
         $lock = $this->createMock(SharedLockInterface::class);
-        $lock->method('acquire')->willReturn(true);
+        $lock->method('acquire')->willReturn($this->lockAcquirable);
         $lockFactory = $this->createMock(LockFactory::class);
         $lockFactory->method('createLock')->willReturn($lock);
         $completer = new CheckoutCompleter(

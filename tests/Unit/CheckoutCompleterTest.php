@@ -393,6 +393,27 @@ final class CheckoutCompleterTest extends TestCase
         $this->buildCompleter()->markReadyToPayAgain(self::CHECKOUT_ID, self::ORDER_ID, $this->customerContext, self::ucpRequestContext());
     }
 
+    #[Test]
+    public function testAProbeOfACheckoutNoCompletionIsRunningForTakesAndReleasesTheLock(): void
+    {
+        $this->lock->expects(static::once())->method('release');
+
+        $this->completer->assertNotCompleting(self::CHECKOUT_ID, 'sales-channel-id');
+    }
+
+    #[Test]
+    public function testAProbeOfACheckoutACompletionIsRunningForIsRefused(): void
+    {
+        $lock = $this->createMock(SharedLockInterface::class);
+        $lock->method('acquire')->willReturn(false);
+        $this->lockFactory = $this->createMock(LockFactory::class);
+        $this->lockFactory->method('createLock')->willReturn($lock);
+
+        $this->expectException(UcpProtocolException::class);
+
+        $this->buildCompleter()->assertNotCompleting(self::CHECKOUT_ID, 'sales-channel-id');
+    }
+
     private function complete(): Checkout
     {
         $checkout = $this->completer->complete(self::CHECKOUT_ID, $this->session(), new Cart('cart'), $this->context('cart'), self::ucpRequestContext(), CheckoutStatus::ReadyForComplete, $this->instrument());

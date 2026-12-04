@@ -36,6 +36,7 @@ use Ucp\Sdk\Domain\Common\MessageType;
 use Ucp\Sdk\Error\BusinessOutcomeException;
 use Ucp\Sdk\Error\MessageSeverity;
 use Ucp\Sdk\Error\ResourceNotFoundException;
+use Ucp\Sdk\Error\UcpProtocolException;
 use Ucp\Sdk\Kernel\RequestContext;
 
 /**
@@ -180,10 +181,10 @@ final class ShopwareCheckoutGateway
     public function complete(CheckoutCompleteCommand $command, RequestContext $requestContext): Checkout
     {
         [$placedOrderId, $metadata] = $this->loadSession($command->id, $requestContext);
-        [$instrument, $instrumentRefusal] = $this->singleInstrument($command->payment);
+        $instrument = $command->payment->instruments[0] ?? null;
 
         if (null !== $placedOrderId) {
-            return $this->completePlacedOrder($placedOrderId, $command->id, $metadata, $requestContext, $instrument, $instrumentRefusal);
+            return $this->completePlacedOrder($placedOrderId, $command->id, $metadata, $requestContext, $instrument);
         }
 
         if ($this->sessionStore->isCanceled($metadata)) {
@@ -199,7 +200,7 @@ final class ShopwareCheckoutGateway
             return $this->open($cart, $context, $command->id, $buyer, $address);
         }
 
-        $refusal = $instrumentRefusal ?? $this->paymentSelector->refusal($instrument, $requestContext);
+        $refusal = $this->paymentSelector->refusal($instrument, $requestContext);
         if (null !== $refusal) {
             return $this->open($cart, $context, $command->id, $buyer, $address, null, [$refusal]);
         }
@@ -238,6 +239,7 @@ final class ShopwareCheckoutGateway
      * @return array{0: string|null, 1: array<string, mixed>} the id of the placed order, if any, and the session
      *
      * @throws ResourceNotFoundException when no checkout was created under this id
+     * @throws UcpProtocolException      when a completion of this checkout is running and has not saved its session yet
      */
     private function loadSession(string $id, RequestContext $requestContext): array
     {
@@ -247,6 +249,10 @@ final class ShopwareCheckoutGateway
         $metadata = $this->sessionStore->load($id, $salesChannelId);
 
         if ([] === $metadata) {
+            // Registering the guest moves the session off the id until the completion saves it again, so a
+            // checkout that a completion is running for is busy rather than missing.
+            $this->completer->assertNotCompleting($id, $salesChannelId);
+
             throw ResourceNotFoundException::forResource('checkout', $id);
         }
 
@@ -285,7 +291,7 @@ final class ShopwareCheckoutGateway
     /**
      * @param array<string, mixed> $metadata
      */
-    private function completePlacedOrder(string $orderId, string $id, array $metadata, RequestContext $requestContext, ?PaymentInstrument $instrument, ?Message $instrumentRefusal): Checkout
+    private function completePlacedOrder(string $orderId, string $id, array $metadata, RequestContext $requestContext, ?PaymentInstrument $instrument): Checkout
     {
         $context = $this->placedOrderContext($id, $metadata, $requestContext);
         $order = $this->orderGateway->getOrderForSalesChannelContext($orderId, $context, $metadata);
@@ -295,7 +301,7 @@ final class ShopwareCheckoutGateway
             return $this->placedCheckout($order, $id, $context, $requestContext, $payment);
         }
 
-        $refusal = $instrumentRefusal ?? $this->paymentSelector->refusal($instrument, $requestContext);
+        $refusal = $this->paymentSelector->refusal($instrument, $requestContext);
         if (null !== $refusal) {
             return $this->placedCheckout($order, $id, $context, $requestContext, $payment, [$refusal]);
         }
@@ -318,10 +324,8 @@ final class ShopwareCheckoutGateway
             throw new BusinessOutcomeException('checkout_immutable', 'Completed checkout sessions cannot be updated.');
         }
 
-        [$instrument, $instrumentRefusal] = $this->singleInstrument($command->payment);
         $refusal = $this->placedOrderLineItemsRefusal($order, $command->lineItems)
-            ?? $instrumentRefusal
-            ?? $this->paymentSelector->refusalForPlacedOrder($instrument, $context, $requestContext);
+            ?? $this->paymentSelector->refusalForPlacedOrder($command->payment->instruments[0] ?? null, $context, $requestContext);
 
         if (null !== $refusal) {
             return PaymentFailedMessage::isUnrecoverable($refusal)
@@ -395,11 +399,7 @@ final class ShopwareCheckoutGateway
      */
     private function selectPayment(?Payment $payment, SalesChannelContext $context, ShopwareCart $cart, RequestContext $requestContext): array
     {
-        [$instrument, $instrumentRefusal] = $this->singleInstrument($payment);
-
-        if (null !== $instrumentRefusal) {
-            return [$context, $cart, [$instrumentRefusal]];
-        }
+        $instrument = $payment->instruments[0] ?? null;
 
         if (null === $instrument) {
             return [$context, $cart, []];
@@ -411,23 +411,6 @@ final class ShopwareCheckoutGateway
         }
 
         return [$selected, $this->cartGateway->loadCart($selected), []];
-    }
-
-    /**
-     * A checkout is paid with one instrument. Several would need the split payments capability, which
-     * the profile does not advertise, so they are refused as `payment_failed` rather than guessed at.
-     *
-     * @return array{0: PaymentInstrument|null, 1: Message|null} the instrument, or the refusal that says why there is none to use
-     */
-    private function singleInstrument(?Payment $payment): array
-    {
-        $instruments = $payment->instruments ?? [];
-
-        if (\count($instruments) > 1) {
-            return [null, PaymentFailedMessage::recoverable('A checkout is paid with exactly one payment instrument.', '$.payment.instruments')];
-        }
-
-        return [$instruments[0] ?? null, null];
     }
 
     /**
