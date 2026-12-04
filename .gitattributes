@@ -22,5 +22,6 @@
 /phpstan-baseline.neon export-ignore
 /phpstan-future-compatibility.neon.dist export-ignore
 /phpstan.neon.dist export-ignore
+/phpstan-sdk-v1-pending.php export-ignore
 /phpunit.xml.dist export-ignore
 /rector.php export-ignore
