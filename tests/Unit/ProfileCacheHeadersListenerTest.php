@@ -71,6 +71,43 @@ final class ProfileCacheHeadersListenerTest extends TestCase
         static::assertFalse($response->headers->hasCacheControlDirective('private'));
     }
 
+    /**
+     * The per-version profile is a published artifact too: overview "Hosting" rule 3 requires
+     * `public` and a max-age of at least 60 seconds on every one, not only the unversioned profile.
+     */
+    #[Test]
+    public function itRestoresTheDiscoveryCachePolicyOnAPerVersionProfile(): void
+    {
+        $listener = $this->listener();
+        $response = new Response();
+
+        $listener->onResponse($this->responseEvent('/.well-known/ucp/2026-04-08', $response));
+
+        // Simulate CacheControlListener::__invoke (no reverse proxy configured).
+        $response->headers->remove('cache-control');
+        $response->setPrivate();
+        $response->headers->addCacheControlDirective('no-cache');
+
+        $listener->onBeforeSendResponse($this->beforeSendEvent('/.well-known/ucp/2026-04-08', $response));
+
+        static::assertTrue($response->headers->hasCacheControlDirective('public'));
+        static::assertSame('60', $response->headers->getCacheControlDirective('max-age'));
+        static::assertFalse($response->headers->hasCacheControlDirective('no-cache'));
+        static::assertFalse($response->headers->hasCacheControlDirective('private'));
+        static::assertSame('1', $response->headers->get(AbstractSessionListener::NO_AUTO_CACHE_CONTROL_HEADER));
+    }
+
+    #[Test]
+    public function itIgnoresAPathThatOnlySharesTheProfilePrefix(): void
+    {
+        $response = new Response();
+        $response->setPrivate();
+
+        $this->listener()->onBeforeSendResponse($this->beforeSendEvent('/.well-known/ucp-other', $response));
+
+        static::assertFalse($response->headers->hasCacheControlDirective('public'));
+    }
+
     #[Test]
     public function itIgnoresUnrelatedPaths(): void
     {

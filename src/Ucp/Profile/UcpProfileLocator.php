@@ -20,6 +20,15 @@ final class UcpProfileLocator
     /**
      * An empty domain URL stands for the requested host and yields the root-relative profile path.
      */
+    /**
+     * The profile and its per-version variants (`/.well-known/ucp/2026-04-08`), which the SDK
+     * serves for every version it ships.
+     */
+    public static function isProfilePath(string $path): bool
+    {
+        return self::PROFILE_PATH === $path || str_starts_with($path, self::PROFILE_PATH.'/');
+    }
+
     public function profileUrl(string $domainUrl): ?string
     {
         if ('' !== rtrim((string) parse_url($domainUrl, \PHP_URL_PATH), '/')) {
