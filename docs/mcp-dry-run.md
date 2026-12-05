@@ -9,20 +9,19 @@ anything else that mutates is never called and gets graded on tool name alone.
 
 | Tool                | Default | `dryRun: true` behaviour                                       |
 | ------------------- | ------- | -------------------------------------------------------------- |
-| `create_cart`       | `true`  | transaction, rolled back                                       |
-| `update_cart`       | `true`  | transaction, rolled back                                       |
-| `cancel_cart`       | `true`  | transaction, rolled back                                       |
+| `create_cart`       | `false` | transaction, rolled back                                       |
+| `update_cart`       | `false` | transaction, rolled back                                       |
+| `cancel_cart`       | `false` | transaction, rolled back                                       |
 | `create_checkout`   | `false` | transaction, rolled back                                       |
 | `update_checkout`   | `false` | transaction, rolled back                                       |
 | `cancel_checkout`   | `false` | transaction, rolled back                                       |
 | `complete_checkout` | —       | no `dryRun`, see [below](#why-complete_checkout-has-no-dryrun) |
 
-The cart tools default to the preview, matching the core admin write tools
-(`shopware-entity-upsert`, `shopware-order-state`, …). The checkout tools commit unless the agent
-asks for a dry run, because the UCP checkout MCP binding (`shopping/checkout/mcp.md`, "Tools")
-defines each tool as doing what it names — `create_checkout` creates the checkout session — and an
-agent that follows the binding sends no `dryRun`. With a default of `true` such an agent could never
-create a checkout.
+Every tool commits unless the agent asks for a dry run, because the UCP cart and checkout MCP
+bindings (`shopping/cart/mcp.md` and `shopping/checkout/mcp.md`, "Tools") define each tool as doing
+what it names — `create_cart` creates a cart session, `create_checkout` creates the checkout session
+— and an agent that follows the bindings sends no `dryRun`. With a default of `true` such an agent
+could never create a cart or a checkout.
 
 Read-only already, so no `dryRun`: `get_cart`, `lookup_catalog`, `search_catalog`, `get_checkout`,
 `get_order`.

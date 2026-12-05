@@ -17,7 +17,7 @@ use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
  *
  * @internal
  */
-#[McpTool(name: self::NAME, title: 'UCP Cart Update', description: 'Set or change the quantity of a line item, add, remove, or replace the line items, or apply discount codes, in an existing cart through the shared UCP cart capability. Use this, NOT get_cart, for any change to the cart. The cart parameter is the UCP update_cart request: it carries the complete "line_items" array, and "discounts":{"codes":[...]} to apply codes; the cart id travels as the id parameter. line_items replaces the cart contents rather than patching them, so always resend every line you want to keep. Always use dryRun=true (the default) to validate the request without persisting it, then set dryRun=false to commit; the commit is a different call, so give it its own idempotency key.')]
+#[McpTool(name: self::NAME, title: 'UCP Cart Update', description: 'Set or change the quantity of a line item, add, remove, or replace the line items, or apply discount codes, in an existing cart through the shared UCP cart capability. Use this, NOT get_cart, for any change to the cart. The cart parameter is the UCP update_cart request: it carries the complete "line_items" array, and "discounts":{"codes":[...]} to apply codes; the cart id travels as the id parameter. line_items replaces the cart contents rather than patching them, so always resend every line you want to keep. With dryRun=true the request is validated and run without persisting anything; the default false commits, as the UCP binding defines the tool. A dry run spends its idempotency key, so give the commit its own.')]
 #[McpToolGroup(UcpMcpToolset::NAME)]
 #[Package('checkout')]
 final class UcpCartUpdateTool
@@ -34,7 +34,7 @@ final class UcpCartUpdateTool
      * @param array<string, mixed> $cart
      */
     #[Schema(properties: ['meta' => UcpMcpToolset::META_SCHEMA, 'cart' => ['type' => 'object']])]
-    public function __invoke(array $meta, string $id, array $cart, bool $dryRun = true): McpToolResult|string
+    public function __invoke(array $meta, string $id, array $cart, bool $dryRun = false): McpToolResult|string
     {
         return $this->toolContext->call(self::NAME, $dryRun);
     }

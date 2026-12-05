@@ -8,7 +8,6 @@
             <directory>tests/Unit</directory>
             <!-- Pending the SDK v1 migration; keep in step with the 'tests' list in
                  src/Resources/config/sdk_v1_pending.php. -->
-            <exclude>tests/Unit/ShopwareEmbeddedPageRendererTest.php</exclude>
             <exclude>tests/Unit/UcpExtensionCapabilityTest.php</exclude>
         </testsuite>
         <!-- DB-backed integration tests (real Doctrine connection via the kernel), e.g. the
@@ -42,7 +41,6 @@
             <!-- Pending the SDK v1 migration: its tests are excluded above, so these files would
                  count as uncovered. Keep in step with the 'src' list in
                  src/Resources/config/sdk_v1_pending.php. -->
-            <file>src/Ucp/Embedded/ShopwareEmbeddedPageRenderer.php</file>
         </exclude>
     </source>
     <php>

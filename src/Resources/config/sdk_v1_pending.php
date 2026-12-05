@@ -20,11 +20,9 @@ declare(strict_types=1);
 return [
     'src' => [
         'src/Resources/config/services_sdk_v1_pending.php',
-        'src/Ucp/Embedded/ShopwareEmbeddedPageRenderer.php',
     ],
     'tests' => [
         'tests/Functional/Ucp',
-        'tests/Unit/ShopwareEmbeddedPageRendererTest.php',
         'tests/Unit/UcpExtensionCapabilityTest.php',
     ],
 ];
