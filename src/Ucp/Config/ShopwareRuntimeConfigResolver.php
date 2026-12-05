@@ -7,7 +7,6 @@ namespace Swag\AgenticCommerce\Ucp\Config;
 use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
-use Ucp\Sdk\Config\ProtocolConfig;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Http\HttpRequest;
 use Ucp\Sdk\Enum\PlatformPolicy;
@@ -74,13 +73,10 @@ final class ShopwareRuntimeConfigResolver implements RuntimeConfigResolverInterf
 
         return $configured->toBuilder()
             ->withTenantId($salesChannelId)
-            ->withProtocol(new ProtocolConfig(
-                $config->resolveBaseUri($baseUrl),
-                self::VERSIONS[0],
-                self::VERSIONS,
-                $capabilities,
-                $configured->protocol->externalSupportedVersions,
-            ))
+            ->withProtocol($configured->protocol
+                ->withBaseUri($config->resolveBaseUri($baseUrl))
+                ->withPrimaryVersion(self::VERSIONS[0], self::VERSIONS)
+                ->withEnabledCapabilities($capabilities))
             ->withSecurity($configured->security
                 ->withSignaturePolicy(SignaturePolicy::from($config->signaturePolicy))
                 ->withPlatformPolicy(PlatformPolicy::from($config->platformPolicy))

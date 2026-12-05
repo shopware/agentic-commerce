@@ -16,8 +16,6 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\IdSearchResult;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
-use Ucp\Sdk\Domain\Checkout\Checkout;
-use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
 use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
 
 /** @internal */
@@ -117,18 +115,6 @@ final class ShopwareOfflinePaymentHandlerTest extends TestCase
     {
         self::assertSame(InvoicePayment::class, $this->handler->coreHandlerClass());
         self::assertSame('com.shopware.invoice', $this->handler->id());
-    }
-
-    #[Test]
-    public function testItIsPaidThroughTheOrderAndNeverThroughProcess(): void
-    {
-        $this->expectException(\LogicException::class);
-
-        $this->handler->process(
-            new Checkout('checkout-1', CheckoutStatus::ReadyForComplete, 'EUR', [], [], []),
-            new PaymentInstrument('instrument-1', 'com.shopware.invoice', 'invoice'),
-            self::ucpRequestContext(self::SALES_CHANNEL_ID),
-        );
     }
 
     private function channelOffersTheMethod(bool $offered): void

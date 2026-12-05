@@ -320,9 +320,9 @@ final class ShopwareCheckoutGatewayTest extends TestCase
     {
         $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::requestContext());
 
-        $checkout = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], extensions: ['discounts' => ['codes' => ['SUMMER10']]]), self::requestContext());
+        $checkout = $this->gateway->update(new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 1)], discountCodes: ['SUMMER10']), self::requestContext());
 
-        self::assertSame(['codes' => ['SUMMER10']], $checkout->extensions['discounts']);
+        self::assertSame(['SUMMER10'], $checkout->discounts?->codes);
     }
 
     #[Test]

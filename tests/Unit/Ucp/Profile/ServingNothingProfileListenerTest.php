@@ -33,6 +33,7 @@ use Ucp\Sdk\Repository\ManagedSigningKeyRepositoryInterface;
 use Ucp\Sdk\Repository\Record\SigningKeyRecord;
 use Ucp\Sdk\Service\ProfileBuilderInterface;
 use Ucp\Sdk\Service\SigningKeyManagerInterface;
+use Ucp\Sdk\Symfony\Bridge\PublishedSigningKeysResolver;
 
 /**
  * @internal
@@ -79,8 +80,7 @@ final class ServingNothingProfileListenerTest extends TestCase
                 new ShopwareRuntimeConfigResolver(RuntimeConfig::builder('https://bundle.example')->build(), $domainResolver, $configService, new ShopwareVersionDetector('6.7.0.0')),
                 $this->createMock(ProfileBuilderInterface::class),
                 new ProtocolPackRegistry([new ProtocolPack20260825(), new ProtocolPack20260408()]),
-                $signingKeys,
-                $signingKeyManager,
+                new PublishedSigningKeysResolver($signingKeys, $signingKeyManager),
             ),
         );
     }
