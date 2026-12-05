@@ -75,7 +75,8 @@ test.describe('MCP transport @UcpProtocol', () => {
         const checkoutCreation = await mcpConnection.call('tools/call', {
             name: 'create_checkout',
             arguments: {
-                meta: { 'ucp-agent': { profile: agent.identity.profileUrl } },
+                // The binding's own create_checkout example carries the key in meta (shopping/checkout/mcp.md, "Request Metadata"); the plugin requires it on every write by default.
+                meta: { 'ucp-agent': { profile: agent.identity.profileUrl }, 'idempotency-key': crypto.randomUUID() },
                 checkout: { line_items: [{ item: { id: product.id }, quantity: 1 }] },
             },
         }, { ucpAgentHeader: false, idempotencyKey: false });
