@@ -10,9 +10,16 @@ export interface McpSession {
     call(method: string, params?: Record<string, unknown>, options?: JsonRpcCallOptions): Promise<APIResponse>
 }
 
-export async function openMcpSession(agent: FixtureTypes['UcpAgent']): Promise<McpSession> {
+/**
+ * UCP MCP servers return the UCP response in `structuredContent` (UCP 2026-08-25, overview, "Response
+ * Format"), which MCP has carried since revision 2025-06-18. Open a session on that revision to read
+ * tool results; earlier revisions get core's legacy text envelope instead.
+ */
+export const MCP_STRUCTURED_CONTENT_REVISION = '2025-06-18';
+
+export async function openMcpSession(agent: FixtureTypes['UcpAgent'], protocolVersion = '2025-03-26'): Promise<McpSession> {
     const initializeResponse = await agent.mcp.call('initialize', {
-        protocolVersion: '2025-03-26',
+        protocolVersion,
         capabilities: {},
         clientInfo: { name: 'ucp-acceptance', version: '1.0.0' },
     });
