@@ -90,8 +90,9 @@ Moving the pin is a plugin release:
      `composer config repositories.ucp-sdk-*` lines, which apply only under `UCP_SDK_SOURCE=path`.
    - `src/Ucp/UcpProtocol.php` — only if the SDK release moved the spec date.
      `UcpProtocolVersionGuardTest` fails until `UcpProtocol::VERSION` follows, and it must follow
-     only after `ShopwareDataMapper` and `UcpCapabilityCatalog` have been reviewed against the new
-     schemas. Do not make the constant read the SDK's enum; the failing test is the point.
+     only after the mappers in `src/Ucp/Gateway` and `UcpCapabilityCatalog` have been reviewed
+     against the new schemas. Do not make the constant read the SDK's enum; the failing test is the
+     point.
    - `CHANGELOG.md` and `CHANGELOG_de-DE.md`.
 3. **Leave `UCP_SDK_REF` on `main`.** One job, `sdk-main-compatibility`, still builds the plugin
    against the moving SDK `main` branch so upcoming SDK breakage is caught early. Do not pin

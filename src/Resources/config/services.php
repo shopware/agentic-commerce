@@ -147,7 +147,9 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCompleteTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
+use Swag\AgenticCommerce\Ucp\Order\OrderWebhookMessageHandler;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCartProvider;
@@ -156,6 +158,7 @@ use Swag\AgenticCommerce\Ucp\Provider\ShopwareCheckoutProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingAuthorization;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingTokenVerifier;
+use Swag\AgenticCommerce\Ucp\Provider\ShopwareOrderProvider;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolverCacheInvalidator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
@@ -179,6 +182,7 @@ use Ucp\Sdk\Provider\IdentityLinkingAuthorizationInterface;
 use Ucp\Sdk\Provider\IdentityLinkingProviderInterface;
 use Ucp\Sdk\Provider\IdentityLinkingRefreshInterface;
 use Ucp\Sdk\Provider\IdentityLinkingTokenVerifierInterface;
+use Ucp\Sdk\Provider\OrderProviderInterface;
 use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
 use Ucp\Sdk\Symfony\Bridge\RequestUriExtractorInterface;
 use Ucp\Sdk\Symfony\Command\SigningKeyDeleteCommand;
@@ -308,6 +312,11 @@ return static function (ContainerConfigurator $container): void {
     $services->alias(CatalogProviderInterface::class, ShopwareCatalogProvider::class);
     $services->alias(CartProviderInterface::class, ShopwareCartProvider::class);
     $services->alias(CheckoutProviderInterface::class, ShopwareCheckoutProvider::class);
+    $services->alias(OrderProviderInterface::class, ShopwareOrderProvider::class);
+
+    // A worker reads the order of a queued webhook on the merchant side; no buyer request exists there.
+    $services->set(OrderWebhookMessageHandler::class)
+        ->arg('$orderRepository', service('order.repository'));
 
     $services->set(CheckoutLegalLinkBuilder::class)
         ->arg('$cmsPageRepository', service('cms_page.repository'));
@@ -446,6 +455,7 @@ return static function (ContainerConfigurator $container): void {
     $services->set(UcpCheckoutUpdateTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCheckoutCompleteTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCheckoutCancelTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpOrderGetTool::class)->tag('shopware.store_api_mcp.tool');
 
     // Public controllers.
 

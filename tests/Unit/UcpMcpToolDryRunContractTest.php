@@ -130,7 +130,7 @@ final class UcpMcpToolDryRunContractTest extends TestCase
 
     /**
      * Tools on the SDK v1 kernel. Their arguments are the UCP MCP binding's, which is what the kernel
-     * reads from the request; the order tool still takes its 0.0.x arguments.
+     * reads from the request.
      *
      * @return iterable<string, array{string, string}>
      */
@@ -147,6 +147,7 @@ final class UcpMcpToolDryRunContractTest extends TestCase
         yield 'update_checkout' => ['UcpCheckoutUpdateTool', 'update_checkout'];
         yield 'complete_checkout' => ['UcpCheckoutCompleteTool', 'complete_checkout'];
         yield 'cancel_checkout' => ['UcpCheckoutCancelTool', 'cancel_checkout'];
+        yield 'get_order' => ['UcpOrderGetTool', 'get_order'];
     }
 
     /**

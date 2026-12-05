@@ -23,6 +23,7 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpMcpToolContext;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
@@ -42,9 +43,11 @@ use Ucp\Sdk\Kernel\UcpKernel;
 use Ucp\Sdk\Module\CartModule;
 use Ucp\Sdk\Module\CatalogModule;
 use Ucp\Sdk\Module\CheckoutModule;
+use Ucp\Sdk\Module\OrderModule;
 use Ucp\Sdk\Provider\CartProviderInterface;
 use Ucp\Sdk\Provider\CatalogProviderInterface;
 use Ucp\Sdk\Provider\CheckoutProviderInterface;
+use Ucp\Sdk\Provider\OrderProviderInterface;
 use Ucp\Sdk\Service\DiagnosticLoggerInterface;
 use Ucp\Sdk\Service\PublicRequestUriResolverInterface;
 use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
@@ -67,6 +70,7 @@ use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 #[CoversClass(UcpCheckoutCreateTool::class)]
 #[CoversClass(UcpCheckoutGetTool::class)]
 #[CoversClass(UcpCheckoutUpdateTool::class)]
+#[CoversClass(UcpOrderGetTool::class)]
 final class UcpMcpToolOperationTest extends TestCase
 {
     private const META = ['ucp-agent' => ['profile' => 'https://agent.example/profile']];
@@ -81,6 +85,7 @@ final class UcpMcpToolOperationTest extends TestCase
             new CatalogModule($this->createMock(CatalogProviderInterface::class)),
             new CartModule($this->createMock(CartProviderInterface::class)),
             new CheckoutModule($this->createMock(CheckoutProviderInterface::class)),
+            new OrderModule($this->createMock(OrderProviderInterface::class)),
         ]));
 
         $stage = $this->createMock(PipelineStageInterface::class);
@@ -210,6 +215,14 @@ final class UcpMcpToolOperationTest extends TestCase
             ['meta' => self::META, 'id' => 'checkout-1'],
             'cancel_checkout',
             'checkout-1',
+            [],
+        ];
+        yield 'get_order sends the order id' => [
+            static fn (UcpMcpToolContext $context) => (new UcpOrderGetTool($context))(self::META, 'order-1'),
+            'get_order',
+            ['meta' => self::META, 'id' => 'order-1'],
+            'get_order',
+            'order-1',
             [],
         ];
     }

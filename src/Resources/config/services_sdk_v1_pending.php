@@ -8,27 +8,7 @@ declare(strict_types=1);
  * blocks it ports back into services.php, rewritten for v1, and deletes them here.
  */
 
-use Swag\AgenticCommerce\Ucp\Adapter\ShopwareOrderAdapter;
-use Swag\AgenticCommerce\Ucp\Capability\OrderCapability;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
-use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurator;
-use Ucp\Sdk\Adapter\OrderAdapterInterface;
-use Ucp\Sdk\Contract\OrderCapabilityInterface;
 
 return static function (ServicesConfigurator $services, bool $allowHttpLocalWebhookOverride): void {
-    $services->alias(ShopwareDataMapperInterface::class, ShopwareDataMapper::class);
-
-    $services->set(CheckoutWebhookUrlGuard::class)
-        ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride);
-
-    $services->alias(OrderAdapterInterface::class, ShopwareOrderAdapter::class);
-
-    $services->alias(OrderCapabilityInterface::class, OrderCapability::class);
-
-    // Store API MCP tools.
-
-    $services->set(UcpOrderGetTool::class)->tag('shopware.store_api_mcp.tool');
 };

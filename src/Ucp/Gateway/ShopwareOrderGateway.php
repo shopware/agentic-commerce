@@ -23,6 +23,20 @@ use Ucp\Sdk\Error\ResourceNotFoundException;
 #[Package('after-sales')]
 final class ShopwareOrderGateway implements OrderGatewayInterface
 {
+    /**
+     * What a UCP checkout and order read of a placed order: the order webhook loads the same.
+     *
+     * @var list<string>
+     */
+    public const ORDER_ASSOCIATIONS = [
+        'orderCustomer',
+        'currency',
+        'billingAddress',
+        'lineItems.cover',
+        'stateMachineState',
+        'transactions.stateMachineState',
+    ];
+
     public function __construct(
         private readonly AbstractCartOrderRoute $cartOrderRoute,
         private readonly AbstractOrderRoute $orderRoute,
@@ -117,15 +131,7 @@ final class ShopwareOrderGateway implements OrderGatewayInterface
 
     private function orderCriteria(string $orderId): Criteria
     {
-        $criteria = new Criteria([$orderId]);
-        $criteria->addAssociation('orderCustomer');
-        $criteria->addAssociation('currency');
-        $criteria->addAssociation('billingAddress');
-        $criteria->addAssociation('lineItems.cover');
-        $criteria->addAssociation('stateMachineState');
-        $criteria->addAssociation('transactions.stateMachineState');
-
-        return $criteria;
+        return (new Criteria([$orderId]))->addAssociations(self::ORDER_ASSOCIATIONS);
     }
 
     /**
