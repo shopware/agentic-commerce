@@ -8,47 +8,88 @@ use Shopware\Core\Framework\Log\Package;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Twig\Environment;
-use Ucp\Sdk\Contract\CartCapabilityInterface;
-use Ucp\Sdk\Contract\CheckoutCapabilityInterface;
-use Ucp\Sdk\Model\Http\HttpRequest;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\RuntimeConfigurationResolverInterface;
+use Ucp\Sdk\Config\RuntimeConfig;
+use Ucp\Sdk\Domain\Cart\CartReference;
+use Ucp\Sdk\Domain\Common\MinorUnits;
+use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Enum\UcpProtocolVersion;
+use Ucp\Sdk\Error\ProtocolErrorCatalog;
+use Ucp\Sdk\Error\ResourceNotFoundException;
+use Ucp\Sdk\Error\RestErrorRenderer;
+use Ucp\Sdk\Kernel\Operation\OperationRegistry;
+use Ucp\Sdk\Kernel\RequestContext;
+use Ucp\Sdk\Module\CheckoutModule;
+use Ucp\Sdk\Protocol\ProtocolPackRegistry;
+use Ucp\Sdk\Provider\CartProviderInterface;
+use Ucp\Sdk\Provider\CheckoutProviderInterface;
+use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
 use Ucp\Sdk\Symfony\Bridge\EmbeddedPageRendererInterface;
+use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 
-/** @internal */
+/**
+ * Renders the embedded cart and checkout pages for the SDK's EmbeddedController.
+ *
+ * The resource is read through the same SDK providers REST uses and encoded with the protocol
+ * pack of the request's UCP version, so the page and the `ucp.embedded.state` message it posts
+ * show the resource in its wire shape, without the `ucp` envelope. The controller has already
+ * resolved the runtime configuration and refused a disabled transport or a foreign Origin before
+ * it calls this renderer; the renderer resolves the configuration again because the controller
+ * does not pass it on.
+ *
+ * @internal
+ */
 #[Package('checkout')]
 final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterface
 {
+    private const CART_GET = 'get_cart';
+
     public function __construct(
-        private readonly CartCapabilityInterface $cartCapability,
-        private readonly CheckoutCapabilityInterface $checkoutCapability,
+        private readonly CartProviderInterface $cartProvider,
+        private readonly CheckoutProviderInterface $checkoutProvider,
+        private readonly OperationRegistry $operations,
+        private readonly ProtocolPackRegistry $packs,
+        private readonly RuntimeConfigResolverInterface $runtimeConfigResolver,
+        private readonly SymfonyHttpBridge $bridge,
+        private readonly RestErrorRenderer $errors,
         private readonly Environment $twig,
-        private readonly RuntimeConfigurationResolverInterface $runtimeConfigurationResolver,
     ) {
     }
 
     public function render(string $type, string $id, Request $request): ?Response
     {
-        $context = $this->context($request);
-
-        $data = match ($type) {
-            'cart' => $this->cartCapability->getCart($id, $context)->toArray(),
-            'checkout' => $this->checkoutCapability->getCheckout($id, $context)->toArray(),
+        $operation = match ($type) {
+            'cart' => self::CART_GET,
+            'checkout' => CheckoutModule::GET,
             default => null,
         };
+        $definition = null === $operation ? null : $this->operations->get($operation);
 
-        if (!\is_array($data)) {
+        if (null === $definition) {
             return null;
         }
 
+        $context = $this->context($request);
+
+        try {
+            $resource = 'cart' === $type
+                ? $this->cartProvider->get(new CartReference($id), $context)
+                : $this->checkoutProvider->get($id, $context);
+        } catch (ResourceNotFoundException $notFound) {
+            // REST answers a missing resource as a business outcome with HTTP 200; a page load
+            // answers 404, so that a browser or crawler does not treat the error body as the page.
+            return SymfonyHttpBridge::toSymfonyResponse($this->errors->render(ProtocolErrorCatalog::resolve($notFound)))
+                ->setStatusCode(Response::HTTP_NOT_FOUND);
+        }
+
+        $data = $context->requirePack()->wireEncoder()->encode($definition, $resource);
+
         // The listener supplies the sales-channel allowlist for origin-less iframe loads.
         $allowedOrigins = $request->attributes->get('ucp_embedded_allowed_origins', []);
-        $targetOrigin = $request->headers->get('origin');
         $state = [
             'channel' => 'ucp.embedded',
             'type' => $type,
             'id' => $id,
-            'targetOrigin' => $targetOrigin,
+            'targetOrigin' => $request->headers->get('origin'),
             'allowedOrigins' => $allowedOrigins,
             'data' => $data,
         ];
@@ -56,8 +97,9 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
         return new Response($this->twig->render('@SwagAgenticCommerce/ucp/embedded/page.html.twig', [
             'type' => $type,
             'id' => $id,
-            'title' => $this->title($type),
+            'title' => 'checkout' === $type ? 'Checkout session' : 'Cart',
             'data' => $data,
+            'minorUnitExponent' => $this->minorUnitExponent($data),
             'stateJson' => json_encode($state, \JSON_THROW_ON_ERROR | \JSON_HEX_TAG | \JSON_HEX_APOS | \JSON_HEX_AMP | \JSON_HEX_QUOT),
         ]), Response::HTTP_OK, [
             'Content-Type' => 'text/html; charset=UTF-8',
@@ -65,49 +107,42 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
         ]);
     }
 
-    private function title(string $type): string
-    {
-        return 'checkout' === $type ? 'Checkout session' : 'Cart';
-    }
-
     private function context(Request $request): RequestContext
     {
-        $context = $request->attributes->get('ucp_request_context');
-        if ($context instanceof RequestContext) {
-            return $context;
-        }
+        $http = $this->bridge->toSdkRequest($request, false);
+        $config = $this->runtimeConfigResolver->resolve($http);
+        $version = $this->version($request, $config);
 
         return new RequestContext(
-            parse_url($request->getUri(), \PHP_URL_HOST) ?: '',
-            $this->headers($request),
-            runtimeConfiguration: $this->runtimeConfigurationResolver->resolve($this->toHttpRequest($request)),
-        );
-    }
-
-    private function toHttpRequest(Request $request): HttpRequest
-    {
-        $query = $request->query->all();
-        ksort($query);
-
-        return new HttpRequest(
-            $request->getMethod(),
-            $request->getUri(),
-            $this->headers($request),
-            array_map(static fn (mixed $value): string => \is_scalar($value) ? (string) $value : (string) json_encode($value, \JSON_THROW_ON_ERROR), $query),
-            '',
+            Transport::Embedded,
+            $http,
+            $config,
+            bin2hex(random_bytes(16)),
+            $version,
+            $this->packs->get($version),
         );
     }
 
     /**
-     * @return array<string, string>
+     * The version of the versioned embedded route, else the primary version, as the controller
+     * picks it.
      */
-    private function headers(Request $request): array
+    private function version(Request $request, RuntimeConfig $config): UcpProtocolVersion
     {
-        $headers = [];
-        foreach ($request->headers->all() as $name => $value) {
-            $headers[$name] = implode(', ', array_map(static fn (?string $entry): string => (string) $entry, $value));
-        }
+        $routeVersion = $request->attributes->get('_ucp_version');
 
-        return $headers;
+        return (\is_string($routeVersion) ? UcpProtocolVersion::tryFrom($routeVersion) : null) ?? $config->protocol->primaryVersion;
+    }
+
+    /**
+     * Amounts on the wire are minor units; the page divides them by 10^exponent of the currency.
+     *
+     * @param array<array-key, mixed> $data
+     */
+    private function minorUnitExponent(array $data): int
+    {
+        $currency = $data['currency'] ?? null;
+
+        return \is_string($currency) && '' !== $currency ? MinorUnits::exponent($currency) : 2;
     }
 }

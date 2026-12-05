@@ -124,6 +124,7 @@ use Swag\AgenticCommerce\Ucp\Config\SystemConfigLegacyConfigStore;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedResponseListener;
+use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
@@ -585,6 +586,9 @@ return static function (ContainerConfigurator $container): void {
     $services->alias(LegacyConfigStoreInterface::class, SystemConfigLegacyConfigStore::class);
     // Fetched from the container by the plugin's activate()/update() hooks.
     $services->alias(AgenticFilesCoreBridgeInterface::class, CoreSalesChannelFileBridge::class)->public();
+
+    // Autoconfigured with the SDK's `ucp_sdk.embedded_renderer` tag, which EmbeddedController iterates.
+    $services->set(ShopwareEmbeddedPageRenderer::class);
 
     // Event listeners.
 
