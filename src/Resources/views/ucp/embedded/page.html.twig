@@ -59,11 +59,19 @@
                     {% for lineItem in lineItems %}
                         {% set item = lineItem.item is defined and lineItem.item is iterable ? lineItem.item : {} %}
                         {% set quantity = lineItem.quantity is defined ? lineItem.quantity : 1 %}
-                        {% set price = item.price is defined ? item.price : null %}
+                        {% set lineTotal = null %}
+                        {% for lineItemTotal in (lineItem.totals is defined and lineItem.totals is iterable ? lineItem.totals : []) %}
+                            {% if lineItemTotal.type is defined and lineItemTotal.type == 'total' and lineItemTotal.amount is defined %}
+                                {% set lineTotal = lineItemTotal.amount %}
+                            {% endif %}
+                        {% endfor %}
+                        {% if lineTotal is null and item.price is defined %}
+                            {% set lineTotal = item.price * quantity %}
+                        {% endif %}
                         <tr>
                             <td>{{ item.title|default(item.id|default('Item')) }}</td>
                             <td>{{ quantity }}</td>
-                            <td>{% if price is not null %}{{ (price * quantity)|number_format(2) }}{% endif %}</td>
+                            <td>{% if lineTotal is not null %}{{ (lineTotal / 10 ** minorUnitExponent)|number_format(minorUnitExponent) }}{% endif %}</td>
                         </tr>
                     {% endfor %}
                     </tbody>
@@ -76,8 +84,8 @@
                 <div class="totals">
                     {% for total in totals %}
                         <div class="total">
-                            <span>{{ (total.type is defined ? total.type : 'total')|replace({'_': ' '})|capitalize }}</span>
-                            <span>{{ total.display_text is defined ? total.display_text : (total.amount is defined ? total.amount : '') }}</span>
+                            <span>{{ total.display_text is defined and total.display_text is not empty ? total.display_text : (total.type is defined ? total.type : 'total')|replace({'_': ' '})|capitalize }}</span>
+                            <span>{% if total.amount is defined %}{{ (total.amount / 10 ** minorUnitExponent)|number_format(minorUnitExponent) }}{% endif %}</span>
                         </div>
                     {% endfor %}
                 </div>
