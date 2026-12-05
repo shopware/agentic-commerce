@@ -22,7 +22,7 @@ export const knownBlockers: KnownBlocker[] = [
     },
     {
         key: 'D5',
-        description: 'The MCP tools read the request from payload, where the MCP binding of UCP 2026-08-25 sends it in checkout or cart with an id and meta, so a spec-conformant create_checkout is refused with "$.line_items is required". The idempotency key is read only from the HTTP request, not from meta. tools/list offers no get_product.',
+        description: 'tools/list offers no get_product, which the catalog MCP binding of UCP 2026-08-25 defines.',
         owner: 'dgrothaus-sw',
         issueUrl: 'https://github.com/shopware/agentic-commerce/issues/329',
         reviewBy: '2026-12-31',

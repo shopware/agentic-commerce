@@ -1,25 +1,31 @@
 # `dryRun` on the UCP MCP tools
 
-Every mutating UCP MCP tool takes `dryRun: bool`, defaulting to `true`, matching the core admin
-write tools (`shopware-entity-upsert`, `shopware-order-state`, …). An agent previews first and
-commits explicitly.
+Every mutating UCP MCP tool except `complete_checkout` takes `dryRun: bool`. A dry run runs the real
+operation and reports its real result without persisting it.
 
 This exists so an eval harness can actually _call_ these tools: the safety classification is
 mechanical — a tool whose `inputSchema` declares `dryRun` is called with `dryRun: true` forced on,
 anything else that mutates is never called and gets graded on tool name alone.
 
-| Tool                | `dryRun: true` behaviour         |
-| ------------------- | -------------------------------- |
-| `create_cart`       | transaction, rolled back         |
-| `update_cart`       | transaction, rolled back         |
-| `cancel_cart`       | transaction, rolled back         |
-| `create_checkout`   | transaction, rolled back         |
-| `update_checkout`   | transaction, rolled back         |
-| `cancel_checkout`   | transaction, rolled back         |
-| `complete_checkout` | **read-only preview**, see below |
+| Tool                | Default | `dryRun: true` behaviour                                       |
+| ------------------- | ------- | -------------------------------------------------------------- |
+| `create_cart`       | `true`  | transaction, rolled back                                       |
+| `update_cart`       | `true`  | transaction, rolled back                                       |
+| `cancel_cart`       | `true`  | transaction, rolled back                                       |
+| `create_checkout`   | `false` | transaction, rolled back                                       |
+| `update_checkout`   | `false` | transaction, rolled back                                       |
+| `cancel_checkout`   | `false` | transaction, rolled back                                       |
+| `complete_checkout` | —       | no `dryRun`, see [below](#why-complete_checkout-has-no-dryrun) |
 
-Read-only already, so no `dryRun`: `cart-get`, `catalog-lookup`, `catalog-search`, `checkout-get`,
-`order-get`.
+The cart tools default to the preview, matching the core admin write tools
+(`shopware-entity-upsert`, `shopware-order-state`, …). The checkout tools commit unless the agent
+asks for a dry run, because the UCP checkout MCP binding (`shopping/checkout/mcp.md`, "Tools")
+defines each tool as doing what it names — `create_checkout` creates the checkout session — and an
+agent that follows the binding sends no `dryRun`. With a default of `true` such an agent could never
+create a checkout.
+
+Read-only already, so no `dryRun`: `get_cart`, `lookup_catalog`, `search_catalog`, `get_checkout`,
+`get_order`.
 
 ## Response shape
 
@@ -57,66 +63,25 @@ itself, with the metadata next to `data` and the error details inside `error`:
 { "success": false, "error": { "type": "validation", "message": "…", "code": "invalid_request", "severity": "recoverable" } }
 ```
 
-## Why `checkout-complete` is different
+## Why `complete_checkout` has no `dryRun`
 
 The other tools run the real operation inside a DBAL transaction that is always rolled back — the
 same mechanism as Shopware's `McpToolResponse::executeWithDryRun`. That is sound only for effects a
 rollback undoes.
 
-`CheckoutCompleter::complete()` synchronously `POST`s an `order.created` webhook to the merchant's
-endpoint through the SDK's `DefaultOrderWebhookDispatcher`. No database rollback recalls an HTTP
-request, so a rolled-back "preview" of a completion would tell the merchant about an order that
-never existed — on the one tool in the catalogue that can take money.
+Completing a checkout places the order through Shopware's `CartOrderRoute` and runs the payment
+through `HandlePaymentMethodRoute`. A payment handler may call its payment service provider, and the
+order flows may send the order confirmation mail. No database rollback recalls either, so a
+rolled-back "preview" of a completion could charge a buyer or confirm an order that never existed.
 
-So `checkout-complete` previews instead of executing: it reads the checkout back through the same
-`checkout.get` path `get_checkout` uses, and reports what a commit would do. It supplies that
-preview to `UcpMcpToolContext::executeMutating()` as a callback rather than branching before the
-call, so it is still the one entry point every mutating tool goes through — see
-[Idempotency](#idempotency). The current checkout is the `data`, the preview sits next to `dryRun`
-in the metadata:
-
-```json
-{
-  "dryRun": true,
-  "preview": {
-    "operation": "checkout.complete",
-    "committed": false,
-    "wouldSucceed": false,
-    "blockers": ["Checkout is incomplete: finish it with update_checkout before completing."]
-  }
-}
-```
-
-Blocker derivation lives in `UcpCheckoutCompletionPreview` — split out of the tool because the tool
-depends on the final `ShoppingOperationExecutor` and cannot be constructed with a mock.
-
-The payment part of the preview lives in `UcpCheckoutCompletionPaymentCheck`.
-
-A payload that does not carry exactly one payment instrument adds the refusal the UCP SDK answers a
-commit with, because the preview never reaches the SDK's check. A single instrument naming a handler
-the profile does not advertise adds the refusal of `CompletionPaymentGate`. In both cases the
-preview says what a commit would answer with `payment_failed`. A checkout that is already completed
-has no such blocker, because a completion replays its order before the gate runs.
-
-An advertised handler whose payment method the sales channel does not offer, or the buyer may not
-use because of an availability rule, adds the refusal of the default applier. The preview asks
-`RegisteredHandlerPaymentMethodResolver`, which the default applier uses as well, for the payment
-method of the handler and its availability in the context of the checkout. It switches nothing. It
-checks with the context the checkout has before the guest customer is registered, so a rule that
-depends on the buyer's address can still refuse the commit.
-
-A payment method that changes the total of the checkout cannot be told without switching to it, so
-the preview does not report it. A commit refuses it unless the checkout was updated with that
-instrument first.
-
-A checkout whose payment failed reads `incomplete` with a `payment_failed` message. A commit pays
-its order again, so the preview names no status blocker for it. When the message is `unrecoverable`,
-the preview says that the order cannot be paid again through the checkout. For a placed order that
-can be paid again, the preview reports the refusal of a payment method without _Allow payment change
-after checkout_ on the Shopware versions that enforce it, as described in
-[completion-payment.md](completion-payment.md). Once an Update Checkout has accepted a new
-instrument, the checkout reads `ready_for_complete` and the preview names no blocker for it either.
-See [completion-payment.md](completion-payment.md).
+Before SDK v1 the tool previewed instead: it read the checkout back and derived blockers in the
+plugin (`UcpCheckoutCompletionPreview`, `UcpCheckoutCompletionPaymentCheck`). On SDK v1 every tool
+hands the signed `tools/call` to the SDK kernel, which runs the operation it names; it cannot be
+asked to read the checkout instead, and the preview repeated the SDK's payment mapping and the
+plugin's payment gate in a second place. So the tool has no `dryRun`. An agent reads the checkout
+with `get_checkout`, which answers `ready_for_complete` once nothing is missing, and completes it
+once the buyer has confirmed. A refused payment instrument places no order: the checkout keeps its
+status with a `payment_failed` message.
 
 ## Limits of the rolled-back dry run
 
@@ -128,17 +93,17 @@ cover
   exist on 6.5, so reading it would break the container there. Leftover carts expire on their own
   (`shopware.cart.expire_days`), which is why this is documented rather than guarded.
 - **Anything a capability sends outbound** — webhooks, mails, messenger messages on a non-Doctrine
-  transport. Of the rolled-back tools none currently do this; `checkout-complete`, which does, is
-  previewed instead. Keep this in mind when adding a `dryRun` to a new tool: check what it
-  dispatches before assuming a rollback is enough.
+  transport. Of the rolled-back tools none currently do this; `complete_checkout`, which does, has
+  no dry run. Keep this in mind when adding a `dryRun` to a new tool: check what it dispatches
+  before assuming a rollback is enough.
 - **Flows.** Core's helper adds `Context::SKIP_TRIGGER_FLOW` before the write. The UCP capabilities
   build their own `SalesChannelContext` internally and expose no seam for it, so a dry run cannot
-  suppress flows. Order placement is the flow-heavy path and it is excluded via the preview above.
+  suppress flows. Order placement is the flow-heavy path, and `complete_checkout` has no dry run.
 
 ## Idempotency
 
-The catalog and cart tools hand their `tools/call` to the SDK v1 kernel, and a dry run is the same
-kernel call inside the rolled-back transaction. The SDK keeps its idempotency records on a
+The catalog, cart and checkout tools hand their `tools/call` to the SDK v1 kernel, and a dry run is
+the same kernel call inside the rolled-back transaction. The SDK keeps its idempotency records on a
 connection of its own, so the rollback does not undo them: a dry run spends its
 `meta["idempotency-key"]` like any other call. `dryRun` is one of the call's arguments and the SDK
 fingerprints the arguments, so a commit sent with the dry run's key is a different call and is
@@ -148,10 +113,8 @@ replays the stored preview.
 Validation a commit performs still applies, the idempotency key included: the kernel runs the same
 stages for both.
 
-The checkout and order tools still run on SDK 0.0.x until they are ported (see
-`src/Resources/config/sdk_v1_pending.php`). There a dry run runs **before**
-`IdempotencyService::claim()`, and `checkout-complete` hands its read-only preview to
-`executeMutating()` so the same check applies to it.
+The order tool still runs on SDK 0.0.x until it is ported (see
+`src/Resources/config/sdk_v1_pending.php`).
 
 ## Not in this repository
 

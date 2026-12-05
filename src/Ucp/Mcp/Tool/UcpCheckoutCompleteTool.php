@@ -10,96 +10,36 @@ use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Mcp\Attribute\McpToolGroup;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
-use Ucp\Sdk\Model\RequestContext;
-use Ucp\Sdk\Service\ProtocolValidatorInterface;
-use Ucp\Sdk\Symfony\Operation\ShoppingOperationExecutor;
-use Ucp\Sdk\Symfony\Operation\ShoppingOperationRequest;
 
 /**
- * @phpstan-import-type UcpMcpNestedJsonObject from UcpMcpToolContext
+ * The parameters advertise the UCP MCP binding's arguments; the SDK kernel reads the call from the
+ * signed request (see UcpMcpToolContext).
+ *
+ * Unlike the other mutating tools this one has no `dryRun`: completing runs Shopware's payment
+ * handling and order flows, whose outbound effects a rolled-back transaction does not recall, and
+ * the kernel cannot preview an operation without running it. See docs/mcp-dry-run.md.
  *
  * @internal
  */
-#[McpTool(name: 'complete_checkout', title: 'UCP Checkout Complete', description: 'Complete a checkout session through the shared UCP checkout capability. This places the order and takes payment. With dryRun=true (the default) nothing is placed: the current checkout is read back and reported together with anything that would block a commit. Set dryRun=false only once the buyer has confirmed the purchase. The payload parameter is a JSON object matching the UCP checkout.complete request; UCP requires a payment object here. It must carry exactly one instrument whose handler_id is a payment handler the business profile advertises for the sales channel. Otherwise no order is placed and the checkout keeps its status with a recoverable payment_failed error.')]
+#[McpTool(name: self::NAME, title: 'UCP Checkout Complete', description: 'Complete a checkout session through the shared UCP checkout capability: this places the order and takes payment, so call it only once the buyer has confirmed the purchase. There is no dry run; read the checkout with get_checkout first and complete it only when its status is ready_for_complete. The checkout parameter is the UCP complete_checkout request and must carry "payment" with an instrument whose handler_id is a payment handler the business profile advertises; otherwise no order is placed and the checkout keeps its status with a payment_failed message. UCP requires meta["idempotency-key"] on this call.')]
 #[McpToolGroup(UcpMcpToolset::NAME)]
 #[Package('checkout')]
 final class UcpCheckoutCompleteTool
 {
+    public const NAME = 'complete_checkout';
+
     public function __construct(
-        private readonly ShoppingOperationExecutor $operationExecutor,
         private readonly UcpMcpToolContext $toolContext,
-        private readonly UcpCheckoutCompletionPreview $completionPreview,
-        private readonly UcpCheckoutCompletionPayment $completionPayment,
-        private readonly ProtocolValidatorInterface $protocolValidator,
-        private readonly UcpCheckoutCompletionPaymentCheck $completionPaymentCheck,
     ) {
     }
 
     /**
-     * @param UcpMcpNestedJsonObject $payload
+     * @param array<string, mixed> $meta
+     * @param array<string, mixed> $checkout
      */
-    #[Schema(properties: ['payload' => ['type' => 'object', 'default' => new \stdClass()]])]
-    public function __invoke(string $id, array $payload = [], bool $dryRun = true): McpToolResult|string
+    #[Schema(properties: ['meta' => UcpMcpToolset::META_SCHEMA, 'checkout' => ['type' => 'object']])]
+    public function __invoke(array $meta, string $id, array $checkout): McpToolResult|string
     {
-        try {
-            $requestPayload = $this->completionPayment->apply($payload);
-
-            return $this->toolContext->executeMutating(
-                'checkout.complete',
-                ['id' => $id, 'payload' => $requestPayload],
-                fn (RequestContext $context) => $this->operationExecutor->execute(new ShoppingOperationRequest(
-                    'checkout.complete',
-                    $requestPayload,
-                    $context,
-                    $id,
-                )),
-                $dryRun,
-                fn (RequestContext $context) => $this->preview($id, $requestPayload, $context),
-            );
-        } catch (\Throwable $exception) {
-            return $this->toolContext->failure($exception);
-        }
-    }
-
-    /**
-     * Reads the checkout back and reports what completing it would do.
-     *
-     * Unlike the other mutating tools this cannot run the operation inside a
-     * rolled-back transaction: completion synchronously POSTs an `order.created`
-     * webhook to the merchant, and a rollback does not recall an HTTP request. The
-     * preview is therefore built from the read-only `checkout.get` path — the same
-     * one get_checkout uses — plus the blockers its status and its payment imply.
-     *
-     * That read never looks at the payload, so the request is validated here explicitly --
-     * otherwise an invalid payment object previews clean and fails on commit, which is the one
-     * blocker dryRun exists to surface.
-     *
-     * @param UcpMcpNestedJsonObject $requestPayload
-     */
-    private function preview(string $id, array $requestPayload, RequestContext $context): McpToolResult|string
-    {
-        $this->protocolValidator->validateRequest('checkout.complete', $requestPayload, $context);
-
-        $checkout = $this->operationExecutor->execute(new ShoppingOperationRequest(
-            'checkout.get',
-            [],
-            $context,
-            $id,
-        ));
-
-        $current = $checkout->jsonSerialize();
-        $messages = $current['messages'] ?? [];
-        $paymentRefusal = $this->completionPaymentCheck->refusal(
-            $this->completionPayment->instruments($requestPayload),
-            $current['status'] ?? null,
-            $id,
-            $context,
-        );
-
-        return $this->toolContext->preview(
-            'checkout.complete',
-            $checkout,
-            $this->completionPreview->blockers($current['status'] ?? null, $paymentRefusal, \is_array($messages) ? $messages : []),
-        );
+        return $this->toolContext->call(self::NAME, false);
     }
 }

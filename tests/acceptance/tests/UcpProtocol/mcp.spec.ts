@@ -1,7 +1,8 @@
 import { satisfies } from 'compare-versions';
 import { expect, test } from '@fixtures/AcceptanceTest';
 import { advertisedTransports, fetchDiscoveryDocument } from '@services/discovery';
-import { openMcpSession, STORE_API_MCP_MISSING } from '@services/mcpSession';
+import { MCP_STRUCTURED_CONTENT_REVISION, openMcpSession, STORE_API_MCP_MISSING, toolOutput } from '@services/mcpSession';
+import { CHECKOUT_SESSIONS_PATH } from '@services/shoppingRoutes';
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- typescript-eslint does not see the {@link} reference below
 import type { knownBlockers } from '../../known-blockers';
 
@@ -62,6 +63,54 @@ test.describe('MCP transport @UcpProtocol', () => {
 
         const unsignedRefusal = await agent.unsigned.send('POST', '/ucp/mcp', { body: initializeRequest });
         expect(unsignedRefusal.status(), await unsignedRefusal.text()).toBe(401);
+    });
+
+    test('create_checkout with meta and checkout arguments creates the checkout', async ({ TestDataService, UcpAgent }) => {
+        const mcpChannel = await TestDataService.createStorefrontSalesChannel();
+        await TestDataService.activateUcp(mcpChannel.salesChannel.id, { enabledTransports: ['rest', 'mcp'] });
+        const product = await TestDataService.createBasicProduct({ visibilities: [{ salesChannelId: mcpChannel.salesChannel.id, visibility: 30 }] });
+        const agent = UcpAgent.at(mcpChannel.url);
+        const mcpConnection = await openMcpSession(agent, MCP_STRUCTURED_CONTENT_REVISION);
+
+        const checkoutCreation = await mcpConnection.call('tools/call', {
+            name: 'create_checkout',
+            arguments: {
+                // The binding's own create_checkout example carries the key in meta (shopping/checkout/mcp.md, "Request Metadata"); the plugin requires it on every write by default.
+                meta: { 'ucp-agent': { profile: agent.identity.profileUrl }, 'idempotency-key': crypto.randomUUID() },
+                checkout: { line_items: [{ item: { id: product.id }, quantity: 1 }] },
+            },
+        }, { ucpAgentHeader: false, idempotencyKey: false });
+
+        expect(checkoutCreation.status(), await checkoutCreation.text()).toBe(200);
+        const { id: checkoutId } = (await toolOutput(checkoutCreation)) as { id?: string };
+        expect(checkoutId, await checkoutCreation.text()).toEqual(expect.any(String));
+        const storedCheckout = await agent.rest.send('GET', `${CHECKOUT_SESSIONS_PATH}/${checkoutId}`);
+        expect(storedCheckout.status(), await storedCheckout.text()).toBe(200);
+        const { line_items: storedLineItems } = (await storedCheckout.json()) as { line_items: { item: { id: string } }[] };
+        expect(storedLineItems.map(lineItem => lineItem.item.id)).toEqual([product.id]);
+    });
+
+    test('cancel_checkout with the idempotency key in meta cancels the checkout', async ({ TestDataService, UcpAgent }) => {
+        const mcpChannel = await TestDataService.createStorefrontSalesChannel();
+        await TestDataService.activateUcp(mcpChannel.salesChannel.id, { enabledTransports: ['rest', 'mcp'] });
+        const product = await TestDataService.createBasicProduct({ visibilities: [{ salesChannelId: mcpChannel.salesChannel.id, visibility: 30 }] });
+        const agent = UcpAgent.at(mcpChannel.url);
+        const checkoutSession = await agent.rest.send('POST', CHECKOUT_SESSIONS_PATH, { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
+        expect(checkoutSession.ok(), await checkoutSession.text()).toBeTruthy();
+        const { id: checkoutId } = (await checkoutSession.json()) as { id: string };
+        const mcpConnection = await openMcpSession(agent, MCP_STRUCTURED_CONTENT_REVISION);
+
+        const checkoutCancellation = await mcpConnection.call('tools/call', {
+            name: 'cancel_checkout',
+            arguments: {
+                meta: { 'ucp-agent': { profile: agent.identity.profileUrl }, 'idempotency-key': crypto.randomUUID() },
+                id: checkoutId,
+            },
+        }, { ucpAgentHeader: false, idempotencyKey: false });
+
+        expect(checkoutCancellation.status(), await checkoutCancellation.text()).toBe(200);
+        const { status } = (await toolOutput(checkoutCancellation)) as { status?: string };
+        expect(status, await checkoutCancellation.text()).toBe('canceled');
     });
 });
 
