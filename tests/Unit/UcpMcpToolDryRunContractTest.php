@@ -47,28 +47,16 @@ final class UcpMcpToolDryRunContractTest extends TestCase
     }
 
     /**
-     * Mutating tools whose dry run is a rolled-back transaction, which therefore default to the
-     * preview. The checkout tools are not among them: see checkoutToolProvider().
+     * The cart and checkout bindings define each tool as doing what it names -- `create_cart`
+     * "Create a cart session" (`shopping/cart/mcp.md`), `create_checkout` "Create a checkout session"
+     * (`shopping/checkout/mcp.md`, "Tools") -- and an agent following them sends no `dryRun`, so a
+     * dry run has to be asked for.
      *
      * @return iterable<string, array{string}>
      */
-    public static function previewByDefaultToolProvider(): iterable
+    public static function commitByDefaultToolProvider(): iterable
     {
-        foreach (['UcpCartCreateTool', 'UcpCartUpdateTool', 'UcpCartCancelTool'] as $tool) {
-            yield $tool => [$tool];
-        }
-    }
-
-    /**
-     * The checkout binding defines each tool as doing what it names -- `create_checkout` "Create a
-     * checkout session" (`shopping/checkout/mcp.md`, "Tools") -- and an agent following it sends no
-     * `dryRun`, so a dry run has to be asked for.
-     *
-     * @return iterable<string, array{string}>
-     */
-    public static function checkoutToolProvider(): iterable
-    {
-        foreach (['UcpCheckoutCreateTool', 'UcpCheckoutUpdateTool', 'UcpCheckoutCancelTool'] as $tool) {
+        foreach (['UcpCartCreateTool', 'UcpCartUpdateTool', 'UcpCartCancelTool', 'UcpCheckoutCreateTool', 'UcpCheckoutUpdateTool', 'UcpCheckoutCancelTool'] as $tool) {
             yield $tool => [$tool];
         }
     }
@@ -113,16 +101,9 @@ final class UcpMcpToolDryRunContractTest extends TestCase
         self::assertTrue($parameter->isDefaultValueAvailable(), 'dryRun must be optional.');
     }
 
-    #[DataProvider('previewByDefaultToolProvider')]
+    #[DataProvider('commitByDefaultToolProvider')]
     #[Test]
-    public function testCartToolsPreviewUnlessTheAgentCommits(string $tool): void
-    {
-        self::assertTrue($this->parameters($tool)['dryRun']->getDefaultValue());
-    }
-
-    #[DataProvider('checkoutToolProvider')]
-    #[Test]
-    public function testCheckoutToolsCommitUnlessTheAgentAsksForADryRun(string $tool): void
+    public function testWritingToolsCommitUnlessTheAgentAsksForADryRun(string $tool): void
     {
         self::assertFalse($this->parameters($tool)['dryRun']->getDefaultValue());
     }
