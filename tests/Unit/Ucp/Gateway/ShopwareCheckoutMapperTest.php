@@ -24,9 +24,10 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
+use Ucp\Sdk\Domain\Cart\AppliedDiscount;
+use Ucp\Sdk\Domain\Cart\Discounts;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
 use Ucp\Sdk\Domain\Common\Buyer;
-use Ucp\Sdk\Domain\Common\JsonObject;
 use Ucp\Sdk\Domain\Common\Link;
 use Ucp\Sdk\Domain\Common\Message;
 use Ucp\Sdk\Domain\Common\MessageType;
@@ -145,7 +146,7 @@ final class ShopwareCheckoutMapperTest extends TestCase
     }
 
     #[Test]
-    public function testAHeldPromotionIsReportedAsDiscountsInTheWireShape(): void
+    public function testAHeldPromotionIsReportedAsTheCheckoutDiscounts(): void
     {
         $cart = $this->cartWithProduct();
         $promotion = $this->lineItem('line-2', LineItem::PROMOTION_LINE_ITEM_TYPE, 'Summer Sale', -2.0);
@@ -154,7 +155,8 @@ final class ShopwareCheckoutMapperTest extends TestCase
 
         $checkout = $this->mapper->toCheckout($cart, $this->salesChannelContext(), 'cart-token', CheckoutStatus::Incomplete, null, null, []);
 
-        self::assertSame(['discounts' => ['codes' => ['SUMMER10'], 'applied' => [['code' => 'SUMMER10', 'title' => 'Summer Sale', 'amount' => 200]]]], $checkout->extensions);
+        self::assertEquals(new Discounts(['SUMMER10'], [new AppliedDiscount('Summer Sale', 200, 'SUMMER10')]), $checkout->discounts);
+        self::assertSame([], $checkout->extensions);
     }
 
     #[Test]
@@ -165,15 +167,15 @@ final class ShopwareCheckoutMapperTest extends TestCase
 
         $checkout = $this->mapper->toCheckout($cart, $this->salesChannelContext(), 'cart-token', CheckoutStatus::Incomplete, null, null, []);
 
-        self::assertSame(['discounts' => ['applied' => [['title' => 'Summer Sale', 'amount' => 200, 'automatic' => true]]]], $checkout->extensions);
+        self::assertEquals(new Discounts([], [new AppliedDiscount('Summer Sale', 200, automatic: true)]), $checkout->discounts);
     }
 
     #[Test]
-    public function testARequestThatClearedTheCodesIsAnsweredWithAnEmptyDiscountsObject(): void
+    public function testARequestThatClearedTheCodesIsAnsweredWithEmptyDiscounts(): void
     {
         $checkout = $this->mapper->toCheckout($this->cartWithProduct(), $this->salesChannelContext(), 'cart-token', CheckoutStatus::Incomplete, null, null, [], [], []);
 
-        self::assertEquals(['discounts' => JsonObject::empty()], $checkout->extensions);
+        self::assertEquals(new Discounts(), $checkout->discounts);
     }
 
     #[Test]

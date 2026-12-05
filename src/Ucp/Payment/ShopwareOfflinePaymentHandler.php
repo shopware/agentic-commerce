@@ -5,10 +5,8 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Payment;
 
 use Shopware\Core\Framework\Log\Package;
-use Ucp\Sdk\Domain\Checkout\Checkout;
 use Ucp\Sdk\Domain\Checkout\PaymentHandlerDescriptor;
 use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
-use Ucp\Sdk\Domain\Checkout\PaymentOutcome;
 use Ucp\Sdk\Kernel\RequestContext;
 
 /**
@@ -74,16 +72,6 @@ final class ShopwareOfflinePaymentHandler implements ShopwarePaymentHandlerInter
     public function supports(PaymentInstrument $instrument): bool
     {
         return $instrument->handlerId === $this->id;
-    }
-
-    /**
-     * Shopware settles an offline method on the order's transaction, after the order exists, and
-     * the SDK never calls this: `ShopwareCheckoutGateway` selects the payment method through
-     * `paymentMethodId()` and runs Shopware's own payment handling.
-     */
-    public function process(Checkout $checkout, PaymentInstrument $instrument, RequestContext $context): PaymentOutcome
-    {
-        throw new \LogicException(\sprintf('The payment handler "%s" is paid through the Shopware order, not through process().', $this->id));
     }
 
     public function paymentMethodId(string $salesChannelId): ?string

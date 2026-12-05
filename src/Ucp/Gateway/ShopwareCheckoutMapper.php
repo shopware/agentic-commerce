@@ -9,12 +9,9 @@ use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
-use Ucp\Sdk\Domain\Cart\AppliedDiscount;
-use Ucp\Sdk\Domain\Cart\Discounts;
 use Ucp\Sdk\Domain\Checkout\Checkout;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
 use Ucp\Sdk\Domain\Common\Buyer;
-use Ucp\Sdk\Domain\Common\JsonObject;
 use Ucp\Sdk\Domain\Common\Link;
 use Ucp\Sdk\Domain\Common\Message;
 
@@ -86,10 +83,7 @@ final class ShopwareCheckoutMapper
         ?array $fulfillment = null,
     ): Checkout {
         $ucpCart = $this->cartMapper->toCart($cart, $context, $submittedCodes);
-        $extensions = null !== $ucpCart->discounts ? ['discounts' => $this->discounts($ucpCart->discounts)] : [];
-        if (null !== $fulfillment) {
-            $extensions['fulfillment'] = $fulfillment;
-        }
+        $extensions = null !== $fulfillment ? ['fulfillment' => $fulfillment] : [];
 
         return new Checkout(
             $checkoutId,
@@ -102,6 +96,7 @@ final class ShopwareCheckoutMapper
             messages: [...$ucpCart->messages, ...$messages],
             continueUrl: $continueUrl,
             extensions: $extensions,
+            discounts: $ucpCart->discounts,
         );
     }
 
@@ -136,32 +131,5 @@ final class ShopwareCheckoutMapper
             continueUrl: $payment->continueUrl($continueUrl),
             order: CheckoutStatus::Completed === $payment->status ? ['id' => $order->getId(), 'permalink_url' => $permalinkUrl] : null,
         );
-    }
-
-    /**
-     * A checkout carries `discounts` in its `extensions` as the wire shape, so this writes the
-     * members of `shopping/discount.json` by hand, as the cart codec does for a cart.
-     *
-     * @return array<string, mixed>|JsonObject
-     */
-    private function discounts(Discounts $discounts): array|JsonObject
-    {
-        $wire = [];
-
-        if ([] !== $discounts->codes) {
-            $wire['codes'] = $discounts->codes;
-        }
-
-        if ([] !== $discounts->applied) {
-            $wire['applied'] = array_map(static fn (AppliedDiscount $applied): array => array_filter([
-                'code' => $applied->code,
-                'title' => $applied->title,
-                'amount' => $applied->amount,
-                'automatic' => $applied->automatic ? true : null,
-            ], static fn (mixed $value): bool => null !== $value), $discounts->applied);
-        }
-
-        // An empty list of codes still reports `discounts`, and as an object rather than `[]`.
-        return [] === $wire ? JsonObject::empty() : $wire;
     }
 }

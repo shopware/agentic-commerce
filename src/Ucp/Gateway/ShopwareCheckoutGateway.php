@@ -116,7 +116,7 @@ final class ShopwareCheckoutGateway
 
             $submittedCodes = null;
         } else {
-            $submittedCodes = $this->discountCodes($command->extensions);
+            $submittedCodes = $command->discountCodes;
             [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($this->contextTokenGenerator->generate(), $command->lineItems, $submittedCodes ?? [], $requestContext);
         }
 
@@ -198,7 +198,7 @@ final class ShopwareCheckoutGateway
 
         // Everything that can still refuse the request runs before the shipping method is switched.
         $addresses = $this->addressResolver->resolveAddresses($selection->addressSource(), $metadata, $command->payment);
-        $submittedCodes = $this->discountCodes($command->extensions);
+        $submittedCodes = $command->discountCodes;
         [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($token, $command->lineItems, $submittedCodes ?? [], $requestContext);
         [$context, $cart, $paymentMessages] = $this->selectPayment($command->payment, $context, $cart, $requestContext);
         [$context, $cart] = $this->selectShippingMethod($selection, $context, $cart, $requestContext);
@@ -522,20 +522,6 @@ final class ShopwareCheckoutGateway
             null,
             $this->legalLinkBuilder->build($context),
         );
-    }
-
-    /**
-     * @param array<string, mixed> $extensions
-     *
-     * @return list<string>|null null when the request carried no `discounts.codes`; the cart is then
-     *                           synchronized with none, as the request replaces the codes
-     */
-    private function discountCodes(array $extensions): ?array
-    {
-        $discounts = $extensions['discounts'] ?? null;
-        $codes = \is_array($discounts) ? ($discounts['codes'] ?? null) : null;
-
-        return \is_array($codes) ? array_values(array_filter($codes, static fn (mixed $code): bool => \is_string($code))) : null;
     }
 
     /**
