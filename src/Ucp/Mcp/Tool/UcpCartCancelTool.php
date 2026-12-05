@@ -17,7 +17,7 @@ use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
  *
  * @internal
  */
-#[McpTool(name: self::NAME, title: 'UCP Cart Cancel', description: 'Cancel a cart through the shared UCP cart capability. Always use dryRun=true (the default) to validate the request without persisting it, then set dryRun=false to commit; the commit is a different call, so give it its own idempotency key.')]
+#[McpTool(name: self::NAME, title: 'UCP Cart Cancel', description: 'Cancel a cart through the shared UCP cart capability. With dryRun=true the request is validated and run without persisting anything; the default false commits, as the UCP binding defines the tool. A dry run spends its idempotency key, so give the commit its own.')]
 #[McpToolGroup(UcpMcpToolset::NAME)]
 #[Package('checkout')]
 final class UcpCartCancelTool
@@ -33,7 +33,7 @@ final class UcpCartCancelTool
      * @param array<string, mixed> $meta
      */
     #[Schema(properties: ['meta' => UcpMcpToolset::META_SCHEMA])]
-    public function __invoke(array $meta, string $id, bool $dryRun = true): McpToolResult|string
+    public function __invoke(array $meta, string $id, bool $dryRun = false): McpToolResult|string
     {
         return $this->toolContext->call(self::NAME, $dryRun);
     }
