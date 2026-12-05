@@ -47,7 +47,7 @@ profile). The plugin does not build one, for the reasons in the SDK policy docum
 The plugin requires the SDK at the exact version it was tested against (`0.0.10` today), so a new
 SDK release never reaches a shop on its own. It arrives with a plugin release in which:
 
-- `UcpProtocol::VERSION` has been moved to the new date, after `ShopwareDataMapper` and
+- `UcpProtocol::VERSION` has been moved to the new date, after the mappers in `src/Ucp/Gateway` and
   `UcpCapabilityCatalog` were reviewed against the new schemas;
 - the pin in `composer.json` was moved to the new SDK release;
 - the changelog names the new UCP version.
