@@ -141,6 +141,11 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCancelTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCompleteTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
@@ -435,6 +440,11 @@ return static function (ContainerConfigurator $container): void {
     $services->set(UcpCartGetTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCartUpdateTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCartCancelTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCheckoutCreateTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCheckoutGetTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCheckoutUpdateTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCheckoutCompleteTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCheckoutCancelTool::class)->tag('shopware.store_api_mcp.tool');
 
     // Public controllers.
 

@@ -14,11 +14,6 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
 use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareDataMapperInterface;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCancelTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCompleteTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
-use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ServicesConfigurator;
 use Ucp\Sdk\Adapter\OrderAdapterInterface;
@@ -38,10 +33,5 @@ return static function (ServicesConfigurator $services, bool $allowHttpLocalWebh
 
     // Store API MCP tools.
 
-    $services->set(UcpCheckoutCreateTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCheckoutGetTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCheckoutUpdateTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCheckoutCompleteTool::class)->tag('shopware.store_api_mcp.tool');
-    $services->set(UcpCheckoutCancelTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpOrderGetTool::class)->tag('shopware.store_api_mcp.tool');
 };
