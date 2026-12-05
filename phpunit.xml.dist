@@ -8,12 +8,8 @@
             <directory>tests/Unit</directory>
             <!-- Pending the SDK v1 migration; keep in step with the 'tests' list in
                  src/Resources/config/sdk_v1_pending.php. -->
-            <exclude>tests/Unit/CheckoutWebhookUrlGuardTest.php</exclude>
-            <exclude>tests/Unit/OrderStateSubscriberTest.php</exclude>
-            <exclude>tests/Unit/ShopwareDataMapperTest.php</exclude>
             <exclude>tests/Unit/ShopwareEmbeddedPageRendererTest.php</exclude>
             <exclude>tests/Unit/UcpExtensionCapabilityTest.php</exclude>
-            <exclude>tests/Unit/UcpResponseSchemaTest.php</exclude>
         </testsuite>
         <!-- DB-backed integration tests (real Doctrine connection via the kernel), e.g. the
              migration tests. Mock-only, no-kernel tests belong in the unit suite. -->
@@ -46,15 +42,7 @@
             <!-- Pending the SDK v1 migration: its tests are excluded above, so these files would
                  count as uncovered. Keep in step with the 'src' list in
                  src/Resources/config/sdk_v1_pending.php. -->
-            <file>src/Ucp/Adapter/ShopwareOrderAdapter.php</file>
-            <file>src/Ucp/Capability/CapabilityGuard.php</file>
-            <file>src/Ucp/Capability/OrderCapability.php</file>
-            <file>src/Ucp/Checkout/CheckoutWebhookUrlGuard.php</file>
             <file>src/Ucp/Embedded/ShopwareEmbeddedPageRenderer.php</file>
-            <file>src/Ucp/Gateway/ShopwareDataMapper.php</file>
-            <file>src/Ucp/Gateway/ShopwareDataMapperInterface.php</file>
-            <file>src/Ucp/Mcp/Tool/UcpOrderGetTool.php</file>
-            <file>src/Ucp/Order/OrderStateSubscriber.php</file>
         </exclude>
     </source>
     <php>

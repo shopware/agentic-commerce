@@ -16,6 +16,8 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\PaymentFailedMessage;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutMapper;
+use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
+use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Ucp\Sdk\Domain\Checkout\Checkout;
@@ -52,6 +54,7 @@ final class CheckoutCompleter
         private readonly OrderPermalinkBuilder $orderPermalinkBuilder,
         private readonly CompletionPaymentProcessor $completionPayment,
         private readonly CheckoutLegalLinkBuilder $legalLinkBuilder,
+        private readonly OrderWebhookEmitter $webhookEmitter,
     ) {
     }
 
@@ -122,7 +125,10 @@ final class CheckoutCompleter
             // The order is tied to the checkout before the payment runs, so a crash in between cannot lose it.
             // The session comes first: a reader that finds the completion row needs its rotated context token.
             $this->saveSession($checkoutId, $customerContext, $buyer, $metadata, $order, $paymentOutcome ?? CompletionPaymentResult::inProgress());
-            $this->completionStore->complete($checkoutId, $order->getId());
+            $this->completionStore->complete($checkoutId, $order->getId(), OrderPlatform::fromRequestContext($requestContext));
+
+            // "Order created" goes out before the payment runs: its transaction changes queue `order updated` webhooks.
+            $this->webhookEmitter->emit($order->getId(), $salesChannelId);
 
             if (null === $paymentOutcome) {
                 $paymentOutcome = $this->completionPayment->pay(

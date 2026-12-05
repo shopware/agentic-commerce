@@ -47,8 +47,16 @@ final class OrderPermalinkBuilder
 {
     public function build(OrderEntity $order, RequestContext $context): string
     {
-        // The SDK keeps the base URI free of a trailing slash.
-        $baseUri = $context->config->protocol->baseUri;
+        return $this->buildForBaseUri($order, $context->config->protocol->baseUri);
+    }
+
+    /**
+     * For the order webhook, which is sent outside any UCP request.
+     *
+     * @param string $baseUri the business base URI, which the SDK keeps free of a trailing slash
+     */
+    public function buildForBaseUri(OrderEntity $order, string $baseUri): string
+    {
         $deepLinkCode = $order->getDeepLinkCode();
 
         // `deep_link_code` is nullable in the DAL and a permalink is required, so there has

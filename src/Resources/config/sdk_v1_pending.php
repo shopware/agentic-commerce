@@ -20,23 +20,11 @@ declare(strict_types=1);
 return [
     'src' => [
         'src/Resources/config/services_sdk_v1_pending.php',
-        'src/Ucp/Adapter/ShopwareOrderAdapter.php',
-        'src/Ucp/Capability/CapabilityGuard.php',
-        'src/Ucp/Capability/OrderCapability.php',
-        'src/Ucp/Checkout/CheckoutWebhookUrlGuard.php',
         'src/Ucp/Embedded/ShopwareEmbeddedPageRenderer.php',
-        'src/Ucp/Gateway/ShopwareDataMapper.php',
-        'src/Ucp/Gateway/ShopwareDataMapperInterface.php',
-        'src/Ucp/Mcp/Tool/UcpOrderGetTool.php',
-        'src/Ucp/Order/OrderStateSubscriber.php',
     ],
     'tests' => [
         'tests/Functional/Ucp',
-        'tests/Unit/CheckoutWebhookUrlGuardTest.php',
-        'tests/Unit/OrderStateSubscriberTest.php',
-        'tests/Unit/ShopwareDataMapperTest.php',
         'tests/Unit/ShopwareEmbeddedPageRendererTest.php',
         'tests/Unit/UcpExtensionCapabilityTest.php',
-        'tests/Unit/UcpResponseSchemaTest.php',
     ],
 ];

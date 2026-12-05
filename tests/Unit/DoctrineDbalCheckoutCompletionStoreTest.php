@@ -11,6 +11,7 @@ use PHPUnit\Framework\TestCase;
 use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Swag\AgenticCommerce\Ucp\Checkout\DoctrineDbalCheckoutCompletionStore;
+use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 
 /**
  * @internal
@@ -35,6 +36,7 @@ final class DoctrineDbalCheckoutCompletionStoreTest extends TestCase
                     static::assertSame(Uuid::fromHexToBytes(self::ORDER_ID), $payload['order_id']);
                     static::assertSame(Uuid::fromHexToBytes(Defaults::LIVE_VERSION), $payload['order_version_id']);
                     static::assertArrayNotHasKey('sales_channel_id', $payload);
+                    static::assertNull($payload['platform_scope']);
                     static::assertIsString($payload['created_at']);
 
                     return true;
@@ -42,6 +44,54 @@ final class DoctrineDbalCheckoutCompletionStoreTest extends TestCase
             );
 
         (new DoctrineDbalCheckoutCompletionStore($connection))->complete(self::CHECKOUT_ID, self::ORDER_ID);
+    }
+
+    #[Test]
+    public function testCompleteRecordsThePlatformThatCompletedTheCheckout(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->expects(static::once())
+            ->method('insert')
+            ->with(
+                self::TABLE,
+                static::callback(static function (array $payload): bool {
+                    static::assertSame('scope-hash', $payload['platform_scope']);
+                    static::assertSame('https://platform.example/webhooks', $payload['order_webhook_url']);
+                    static::assertSame('https://shop.example', $payload['business_base_uri']);
+
+                    return true;
+                }),
+            );
+
+        (new DoctrineDbalCheckoutCompletionStore($connection))->complete(
+            self::CHECKOUT_ID,
+            self::ORDER_ID,
+            new OrderPlatform('scope-hash', 'https://platform.example/webhooks', 'https://shop.example'),
+        );
+    }
+
+    #[Test]
+    public function testOrderPlatformReadsTheRecordedPlatform(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->expects(static::once())
+            ->method('fetchAssociative')
+            ->with(static::stringContains(self::TABLE), ['orderId' => Uuid::fromHexToBytes(self::ORDER_ID)])
+            ->willReturn(['platform_scope' => 'scope-hash', 'order_webhook_url' => null, 'business_base_uri' => 'https://shop.example']);
+
+        static::assertEquals(
+            new OrderPlatform('scope-hash', null, 'https://shop.example'),
+            (new DoctrineDbalCheckoutCompletionStore($connection))->orderPlatform(self::ORDER_ID),
+        );
+    }
+
+    #[Test]
+    public function testOrderPlatformIsNullForACompletionThatPredatesRecordingIt(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('fetchAssociative')->willReturn(['platform_scope' => null, 'order_webhook_url' => null, 'business_base_uri' => null]);
+
+        static::assertNull((new DoctrineDbalCheckoutCompletionStore($connection))->orderPlatform(self::ORDER_ID));
     }
 
     #[Test]
