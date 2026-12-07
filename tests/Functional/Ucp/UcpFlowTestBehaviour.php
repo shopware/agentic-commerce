@@ -130,7 +130,7 @@ trait UcpFlowTestBehaviour
     protected function ucpRequest(string $method, string $path, ?array $json = null, array $extraServer = []): Response
     {
         $server = [
-            'HTTP_UCP_AGENT' => \sprintf('platform; profile="%s/.well-known/ucp"', $this->ucpDomain),
+            'HTTP_UCP_AGENT' => \sprintf('profile="%s/.well-known/ucp"', $this->ucpDomain),
             'HTTP_IDEMPOTENCY_KEY' => 'it-'.Uuid::randomHex(),
         ] + $extraServer;
         $body = null;

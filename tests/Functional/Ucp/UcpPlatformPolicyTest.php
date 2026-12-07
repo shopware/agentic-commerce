@@ -75,7 +75,7 @@ final class UcpPlatformPolicyTest extends TestCase
     {
         $this->browser->getCookieJar()->clear();
         $this->browser->request('POST', $this->ucpDomain.'/ucp/v1/catalog/search', [], [], [
-            'HTTP_UCP_AGENT' => \sprintf('platform; profile="%s"', $profileUri),
+            'HTTP_UCP_AGENT' => \sprintf('profile="%s"', $profileUri),
             'HTTP_IDEMPOTENCY_KEY' => 'it-'.Uuid::randomHex(),
             'CONTENT_TYPE' => 'application/json',
         ], json_encode(['query' => 'Kernel', 'pagination' => ['limit' => 1]], \JSON_THROW_ON_ERROR));
