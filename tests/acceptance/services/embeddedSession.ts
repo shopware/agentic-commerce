@@ -10,7 +10,7 @@ export type EmbeddedSurface = 'cart' | 'checkout';
 const CREATION_PATH_BY_SURFACE: Record<EmbeddedSurface, string> = { cart: CARTS_PATH, checkout: CHECKOUT_SESSIONS_PATH };
 
 export interface EmbeddedSession {
-    /** The embedded page, already authenticated, without the host's `ec_*` or `ep_*` parameters. */
+    /** The session's `continue_url`: the embedded page with its auth token, without the host's version or other parameters. */
     url: string
     id: string
     productName: string
@@ -21,8 +21,8 @@ export interface EmbeddedSession {
 /**
  * Creates a cart or checkout on a new channel that serves the embedded transport to
  * `TRUSTED_HOST_ORIGIN` (and lets `FRAMING_ONLY_HOST_ORIGIN` frame it), and returns the URL a host
- * loads. The URL comes from the admin `embedded-auth` route today; once responses hand out
- * `continue_url` with `ec_auth`, only this helper changes.
+ * loads: the `continue_url` of the creation response, which a channel serving the embedded page
+ * points at that page with its auth token.
  */
 export async function createEmbeddedSession(
     TestDataService: FixtureTypes['TestDataService'],
@@ -40,9 +40,8 @@ export async function createEmbeddedSession(
     const product = await TestDataService.createBasicProduct({ visibilities: [{ salesChannelId: embeddingChannel.salesChannel.id, visibility: 30 }] });
     const embeddedSessionResponse = await UcpAgent.at(embeddingChannel.url).rest.send('POST', CREATION_PATH_BY_SURFACE[surface], { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
     expect(embeddedSessionResponse.ok(), await embeddedSessionResponse.text()).toBeTruthy();
-    const { id, ucp } = (await embeddedSessionResponse.json()) as { id: string, ucp: { version: string } };
-
-    const url = await TestDataService.embeddedPageUrl(embeddingChannel.salesChannel.id, embeddingChannel.url, surface, id);
+    const { id, ucp, continue_url: url = '' } = (await embeddedSessionResponse.json()) as { id: string, ucp: { version: string }, continue_url?: string };
+    expect(url, 'the session continues on its embedded page').toContain(`${embeddingChannel.url}ucp/embedded/${surface}/${id}?ec_auth=`);
 
     return { url, id, productName: product.name, version: ucp.version };
 }

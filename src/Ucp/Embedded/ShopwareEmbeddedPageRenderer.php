@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Embedded;
 
 use Shopware\Core\Framework\Log\Package;
+use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
 use Symfony\Component\HttpFoundation\Response;
 use Twig\Environment;
 use Ucp\Sdk\Domain\Common\MinorUnits;
+use Ucp\Sdk\Enum\Transport;
 use Ucp\Sdk\Enum\UcpResponseStatus;
 use Ucp\Sdk\Error\ResourceNotFoundException;
 use Ucp\Sdk\Symfony\Bridge\EmbeddedPage;
@@ -25,6 +27,10 @@ use Ucp\Sdk\Symfony\Bridge\EmbeddedPageRendererInterface;
  * Origin and asked the authenticators; `read()` refuses an unauthenticated load with `403
  * access_denied`, which the controller renders with the embedded headers.
  *
+ * The "Continue checkout" link hands the buyer over to the session's `continue_url`. A session
+ * offered for embedding ({@see EmbeddedSessionOffer}) continues on this very page, so its link is
+ * the merchant's `continueUrlTemplate` instead, and there is none without a template.
+ *
  * @internal
  */
 #[Package('checkout')]
@@ -32,6 +38,7 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
 {
     public function __construct(
         private readonly Environment $twig,
+        private readonly CheckoutContinueUrlBuilderInterface $continueUrlBuilder,
     ) {
     }
 
@@ -58,6 +65,9 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
         $resource = $result->body;
         $data = $resource;
         unset($data['ucp']);
+        $continueUrl = self::offersEmbedding($result->body)
+            ? $this->merchantContinueUrl($page)
+            : (\is_string($data['continue_url'] ?? null) ? $data['continue_url'] : null);
 
         $isCheckout = 'checkout' === $page->type;
         // The checkout binding names its query parameters `ec_*`, the cart binding `ep_*`
@@ -78,6 +88,9 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
             'allowedOrigins' => $allowedOrigins,
             // `checkout.json` and `cart.json` require `ucp`, so `ec.start` carries the resource with it.
             'resource' => $resource,
+            // The buyer handoff a session error names (`embedded-protocol.md`, "Session Error"): the
+            // link the page shows, never this page itself.
+            'continueUrl' => $continueUrl,
         ];
 
         return new Response($this->twig->render('@SwagAgenticCommerce/ucp/embedded/page.html.twig', [
@@ -86,6 +99,7 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
             'title' => $isCheckout ? 'Checkout session' : 'Cart',
             'data' => $data,
             'colorScheme' => $this->colorScheme($query[$parameterPrefix.'color_scheme'] ?? null),
+            'continueUrl' => $continueUrl,
             'minorUnitExponent' => $this->minorUnitExponent($data),
             'stateJson' => json_encode($state, \JSON_THROW_ON_ERROR | \JSON_HEX_TAG | \JSON_HEX_APOS | \JSON_HEX_AMP | \JSON_HEX_QUOT),
         ]), Response::HTTP_OK, [
@@ -105,6 +119,29 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
             'light', 'dark' => $requested,
             default => null,
         };
+    }
+
+    /**
+     * @param array<array-key, mixed> $body
+     */
+    private static function offersEmbedding(array $body): bool
+    {
+        foreach ($body['ucp']['services'] ?? [] as $bindings) {
+            foreach (\is_array($bindings) ? $bindings : [] as $binding) {
+                if (Transport::Embedded->value === ($binding['transport'] ?? null)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function merchantContinueUrl(EmbeddedPage $page): ?string
+    {
+        $salesChannelId = $page->context->config->tenantId;
+
+        return 'checkout' === $page->type && null !== $salesChannelId ? $this->continueUrlBuilder->build($page->id, $salesChannelId) : null;
     }
 
     /**

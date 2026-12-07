@@ -7,6 +7,7 @@ namespace Swag\AgenticCommerce\Tests\Unit;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
 use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
 use Symfony\Component\HttpFoundation\Request;
 use Twig\Environment;
@@ -49,6 +50,12 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
 
     private ?OperationCall $executedCall = null;
 
+    /** @var array<string, list<array<string, mixed>>>|null the `ucp.services` of the read, as the SDK writes an embedded binding */
+    private ?array $services = null;
+
+    /** @var array<string, string> the merchant's continue URL per checkout id, as `continueUrlTemplate` yields it */
+    private array $merchantContinueUrls = [];
+
     private OperationRegistry $operations;
 
     private ShopwareEmbeddedPageRenderer $renderer;
@@ -74,7 +81,10 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
         $loader = new FilesystemLoader();
         $loader->addPath(__DIR__.'/../../src/Resources/views', 'SwagAgenticCommerce');
 
-        $this->renderer = new ShopwareEmbeddedPageRenderer(new Environment($loader));
+        $continueUrls = $this->createMock(CheckoutContinueUrlBuilderInterface::class);
+        $continueUrls->method('build')->willReturnCallback(fn (string $checkoutId, string $salesChannelId): ?string => 'sales-channel-id' === $salesChannelId ? ($this->merchantContinueUrls[$checkoutId] ?? null) : null);
+
+        $this->renderer = new ShopwareEmbeddedPageRenderer(new Environment($loader), $continueUrls);
     }
 
     #[Test]
@@ -206,6 +216,44 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
     }
 
     #[Test]
+    public function aCheckoutOfferedForEmbeddingLinksTheMerchantsContinueUrlInsteadOfThisPage(): void
+    {
+        $this->checkout = new Checkout('checkout-id', CheckoutStatus::Incomplete, 'EUR', [], [new Total('total', 0)], [], continueUrl: 'https://shop.example/ucp/embedded/checkout/checkout-id?ec_auth=v1.a.b');
+        $this->services = ['dev.ucp.shopping' => [['version' => '2026-08-25', 'transport' => 'embedded', 'config' => ['delegate' => []]]]];
+        $this->merchantContinueUrls = ['checkout-id' => 'https://shop.example/continue/checkout-id'];
+
+        $response = $this->renderer->render($this->page('checkout', 'checkout-id'));
+
+        self::assertNotNull($response);
+        self::assertStringContainsString('href="https://shop.example/continue/checkout-id">Continue checkout</a>', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function aSessionErrorOfACheckoutOfferedForEmbeddingHandsTheBuyerToTheMerchantsContinueUrl(): void
+    {
+        $this->checkout = new Checkout('checkout-id', CheckoutStatus::Incomplete, 'EUR', [], [new Total('total', 0)], [], continueUrl: 'https://shop.example/ucp/embedded/checkout/checkout-id?ec_auth=v1.a.b');
+        $this->services = ['dev.ucp.shopping' => [['version' => '2026-08-25', 'transport' => 'embedded', 'config' => ['delegate' => []]]]];
+        $this->merchantContinueUrls = ['checkout-id' => 'https://shop.example/continue/checkout-id'];
+
+        $response = $this->renderer->render($this->page('checkout', 'checkout-id'));
+
+        self::assertNotNull($response);
+        self::assertStringContainsString('"continueUrl":"https:\/\/shop.example\/continue\/checkout-id"', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function aCheckoutOfferedForEmbeddingWithoutAMerchantContinueUrlHasNoContinueLink(): void
+    {
+        $this->checkout = new Checkout('checkout-id', CheckoutStatus::Incomplete, 'EUR', [], [new Total('total', 0)], [], continueUrl: 'https://shop.example/ucp/embedded/checkout/checkout-id?ec_auth=v1.a.b');
+        $this->services = ['dev.ucp.shopping' => [['version' => '2026-08-25', 'transport' => 'embedded', 'config' => ['delegate' => []]]]];
+
+        $response = $this->renderer->render($this->page('checkout', 'checkout-id'));
+
+        self::assertNotNull($response);
+        self::assertStringNotContainsString('Continue checkout</a>', (string) $response->getContent());
+    }
+
+    #[Test]
     public function anOriginLessLoadDoesNotAssumeTheShopIsTheParent(): void
     {
         $response = $this->renderer->render($this->page('cart', 'cart-id'));
@@ -273,7 +321,7 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
         $context = new RequestContext(
             Transport::Embedded,
             (new SymfonyHttpBridge())->toSdkRequest($request, false),
-            RuntimeConfig::builder('https://shop.example')->build(),
+            RuntimeConfig::builder('https://shop.example')->withTenantId('sales-channel-id')->build(),
             'request-id',
             UcpProtocolVersion::V20260825,
             new ProtocolPack(),
@@ -287,7 +335,7 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
         $this->executedCall = $call;
         $definition = $this->operations->get($call->operation);
         self::assertNotNull($definition);
-        $envelope = ['ucp' => ['version' => $context->version()->value, 'status' => 'success']];
+        $envelope = ['ucp' => ['version' => $context->version()->value, 'status' => 'success', ...(null !== $this->services ? ['services' => $this->services] : [])]];
 
         if (null !== $this->errorMessages) {
             return new OperationResult($definition, [...$envelope, 'messages' => $this->errorMessages], 200, UcpResponseStatus::Error);

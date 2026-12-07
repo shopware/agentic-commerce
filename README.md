@@ -257,11 +257,18 @@ UCP leaves the format of `ec_auth` to the business, and the business must docume
   HMAC-SHA256(`APP_SECRET`, `swag-agentic-commerce/ucp-embedded-auth`).
 
 A token opens one page of one sales channel for one hour. Changing `APP_SECRET` invalidates every
-issued token. Only the shop can issue one: an Administration user with the `ucp.editor` privilege
-requests it with `POST /api/_admin/ucp/sales-channels/{salesChannelId}/embedded-auth` and the body
-`{"type": "checkout", "id": "<checkout id>"}`, and appends it to the page URL as `?ec_auth=<token>`.
-Checkout responses do not hand a token to agents yet, because the extension does not offer the
-embedded checkout to agents yet (no embedded service binding in `ucp.services`).
+issued token. Only the shop issues one, in the `continue_url` of a cart or checkout response:
+
+- When the sales channel serves the embedded transport and has `embeddedAllowedOrigins`, an open
+  cart or checkout carries the embedded service binding in `ucp.services` (with an empty
+  `config.delegate`, because the page handles no delegations), and its `continue_url` is the
+  embedded page with a fresh token, for example
+  `https://shop.example/ucp/embedded/checkout/<checkout id>?ec_auth=<token>`. The host appends
+  `ec_version` and its other `ec_*` parameters and loads that URL in an iframe. Every response
+  carries a new token, so a host that waited longer than an hour reads the session again.
+- Any other checkout is redirect-only: its `continue_url` is the `continueUrlTemplate`, or absent
+  without one. On the embedded checkout page, the _Continue checkout_ link leads to the
+  `continueUrlTemplate`.
 
 Signed-request handling, idempotency, replay nonce storage, profile cache storage, OAuth state, and
 retired signing keys are owned by the SDK bundle. The plugin maps those contracts to Shopware sales

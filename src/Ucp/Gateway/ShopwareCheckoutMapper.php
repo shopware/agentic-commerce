@@ -12,6 +12,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Ucp\Sdk\Domain\Checkout\Checkout;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
 use Ucp\Sdk\Domain\Common\Buyer;
+use Ucp\Sdk\Domain\Common\EmbeddedSession;
 use Ucp\Sdk\Domain\Common\Link;
 use Ucp\Sdk\Domain\Common\Message;
 
@@ -69,6 +70,7 @@ final class ShopwareCheckoutMapper
      * @param list<Message>             $messages       reported after the cart's own messages
      * @param list<string>|null         $submittedCodes the discount codes the request carried; null reports the codes the cart holds
      * @param array<string, mixed>|null $fulfillment    the `fulfillment` member, as `ShopwareFulfillmentMapper` writes it
+     * @param EmbeddedSession|null      $embedded       the embedded binding, when the host may load `continue_url` embedded
      */
     public function toCheckout(
         ShopwareCart $cart,
@@ -81,6 +83,7 @@ final class ShopwareCheckoutMapper
         array $messages = [],
         ?array $submittedCodes = null,
         ?array $fulfillment = null,
+        ?EmbeddedSession $embedded = null,
     ): Checkout {
         $ucpCart = $this->cartMapper->toCart($cart, $context, $submittedCodes);
         $extensions = null !== $fulfillment ? ['fulfillment' => $fulfillment] : [];
@@ -97,6 +100,7 @@ final class ShopwareCheckoutMapper
             continueUrl: $continueUrl,
             extensions: $extensions,
             discounts: $ucpCart->discounts,
+            embedded: $embedded,
         );
     }
 

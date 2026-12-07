@@ -6,12 +6,21 @@ namespace Swag\AgenticCommerce\Tests\Functional\Ucp;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Shopware\Core\Framework\Uuid\Uuid;
+use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
-use Symfony\Component\HttpFoundation\Response;
+use Ucp\Sdk\Security\Exception\UnsafeUrlException;
+use Ucp\Sdk\Security\UrlSafetyValidator;
+use Ucp\Sdk\Security\ValidatedProfileUri;
 
 /**
  * A platform whose profile is hosted outside the shop, under each platform policy.
+ *
+ * The SDK enforces the platform policy where it fetches the platform profile, and the functional
+ * suite replaces that fetch with `StaticAgentProfileFetcher`, so a request through the stub would
+ * pass under any policy. These tests therefore take the runtime configuration the plugin builds for
+ * the channel and hand its security settings to the SDK's own `UrlSafetyValidator`, the check the
+ * fetch runs first, with DNS answered locally. The signed end-to-end case is
+ * `tests/acceptance/tests/UcpProtocol/platform-policy.spec.ts`.
  *
  * @internal
  */
@@ -27,15 +36,9 @@ final class UcpPlatformPolicyTest extends TestCase
         $this->configureUcpRuntime();
         $this->savePlatformPolicy('listed');
 
-        $response = $this->catalogSearchAs(self::UNLISTED_PROFILE);
+        $this->expectException(UnsafeUrlException::class);
 
-        // UCP names 403 for this refusal. The SDK answers 401 until
-        // https://github.com/agentic-commerce-alliance/ucp-php-sdk/issues/219 is fixed.
-        self::assertContains(
-            $response->getStatusCode(),
-            [Response::HTTP_UNAUTHORIZED, Response::HTTP_FORBIDDEN],
-            (string) $response->getContent(),
-        );
+        $this->validateProfileUri(self::UNLISTED_PROFILE);
     }
 
     #[Test]
@@ -44,9 +47,9 @@ final class UcpPlatformPolicyTest extends TestCase
         $this->configureUcpRuntime();
         $this->savePlatformPolicy('all');
 
-        $response = $this->catalogSearchAs(self::UNLISTED_PROFILE);
+        $validated = $this->validateProfileUri(self::UNLISTED_PROFILE);
 
-        self::assertSame(Response::HTTP_OK, $response->getStatusCode(), (string) $response->getContent());
+        self::assertSame('platform.example', $validated->host);
     }
 
     #[Test]
@@ -58,9 +61,9 @@ final class UcpPlatformPolicyTest extends TestCase
             'platformAllowlist' => ['platform.example'],
         ], $this->ucpSalesChannelId);
 
-        $response = $this->catalogSearchAs(self::UNLISTED_PROFILE);
+        $validated = $this->validateProfileUri(self::UNLISTED_PROFILE);
 
-        self::assertSame(Response::HTTP_OK, $response->getStatusCode(), (string) $response->getContent());
+        self::assertSame('platform.example', $validated->host);
     }
 
     private function savePlatformPolicy(string $platformPolicy): void
@@ -71,15 +74,16 @@ final class UcpPlatformPolicyTest extends TestCase
         );
     }
 
-    private function catalogSearchAs(string $profileUri): Response
+    private function validateProfileUri(string $profileUri): ValidatedProfileUri
     {
-        $this->browser->getCookieJar()->clear();
-        $this->browser->request('POST', $this->ucpDomain.'/ucp/v1/catalog/search', [], [], [
-            'HTTP_UCP_AGENT' => \sprintf('platform; profile="%s"', $profileUri),
-            'HTTP_IDEMPOTENCY_KEY' => 'it-'.Uuid::randomHex(),
-            'CONTENT_TYPE' => 'application/json',
-        ], json_encode(['query' => 'Kernel', 'limit' => 1], \JSON_THROW_ON_ERROR));
+        $container = static::getContainer();
+        $runtimeConfig = $container->get(ShopwareRuntimeConfigResolver::class)->forChannel(
+            $container->get(UcpConfigService::class)->getConfig($this->ucpSalesChannelId),
+            $this->ucpSalesChannelId,
+            $this->ucpDomain,
+        );
+        self::assertNotNull($runtimeConfig, 'Expected the saved UCP config to serve something.');
 
-        return $this->browser->getResponse();
+        return (new UrlSafetyValidator($runtimeConfig->security, false, static fn (): array => ['93.184.216.34']))->validate($profileUri);
     }
 }

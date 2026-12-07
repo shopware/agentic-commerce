@@ -154,13 +154,6 @@ export const knownBlockers: KnownBlocker[] = [
         reviewBy: '2026-12-31',
     },
     {
-        key: 'D36',
-        description: 'Checkout responses carry no ucp.services, also when the embedded transport is enabled, where UCP 2026-08-25 requires an embedded service binding with config.delegate in the checkout response for a checkout that can be embedded. The SDK envelope has no member for it, and the plugin cannot advertise one honestly before its embedded page speaks the Embedded Protocol (D37).',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/agentic-commerce-alliance/ucp-php-sdk/issues/243',
-        reviewBy: '2026-12-31',
-    },
-    {
         key: 'D39',
         description: 'The SDK rejects an agent profile whose payment_handlers entries have the shape of UCP 2026-08-25 (id, version, spec, schema), because it requires name, config_schema and instrument_schemas. It negotiates on the entry id, where the specification keys the registry by handler name and makes id an instance identifier.',
         owner: 'dgrothaus-sw',

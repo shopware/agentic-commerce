@@ -19,6 +19,7 @@ use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Cart\CartSessionStore;
+use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedSessionOffer;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Symfony\Component\HttpFoundation\Request;
 use Ucp\Sdk\Domain\Cart\Cart;
@@ -52,6 +53,7 @@ final class ShopwareCartGateway
         private readonly ShopwareVersionDetector $versionDetector,
         private readonly CartSessionStore $cartSessions,
         private readonly AbstractProductListRoute $productListRoute,
+        private readonly EmbeddedSessionOffer $embeddedOffer,
     ) {
     }
 
@@ -67,7 +69,7 @@ final class ShopwareCartGateway
         $cart = $this->synchronize($context, $lineItems, $discountCodes);
         $this->cartSessions->register($context);
 
-        return $this->mapper->toCart($cart, $context, $discountCodes);
+        return $this->openCart($cart, $context, $discountCodes, $requestContext);
     }
 
     /**
@@ -78,7 +80,7 @@ final class ShopwareCartGateway
         $context = $this->contextResolver->resolve($token, $requestContext);
         $this->requireKnownCart($token, $context);
 
-        return $this->mapper->toCart($this->loadCart($context), $context);
+        return $this->openCart($this->loadCart($context), $context, null, $requestContext);
     }
 
     /**
@@ -94,7 +96,7 @@ final class ShopwareCartGateway
         $this->requireKnownCart($token, $context);
         $cart = $this->synchronize($context, $lineItems, $discountCodes);
 
-        return $this->mapper->toCart($cart, $context, $discountCodes);
+        return $this->openCart($cart, $context, $discountCodes, $requestContext);
     }
 
     /**
@@ -370,6 +372,20 @@ final class ShopwareCartGateway
         }
 
         throw ResourceNotFoundException::forResource('cart', $token);
+    }
+
+    /**
+     * A cart that is still open continues on the embedded cart page when the sales channel serves
+     * it; a cart has no redirect `continue_url` of its own.
+     *
+     * @param list<string>|null $discountCodes
+     */
+    private function openCart(ShopwareCart $cart, SalesChannelContext $context, ?array $discountCodes, RequestContext $requestContext): Cart
+    {
+        // The id ShopwareCartMapper gives the cart.
+        $continuation = $this->embeddedOffer->continuation('cart', $cart->getToken() ?: $context->getToken(), null, $requestContext);
+
+        return $this->mapper->toCart($cart, $context, $discountCodes, $continuation->continueUrl, $continuation->embedded);
     }
 
     public function loadCart(SalesChannelContext $context): ShopwareCart

@@ -12,8 +12,8 @@ declare(strict_types=1);
  * services_sdk_v1_pending.php are deleted.
  *
  * The lists were taken from PHPStan: every file with an error against SDK v1 that it does not
- * have against 0.0.10. tests/Functional is not analysed, so its UCP flow tests are listed by
- * directory.
+ * have against 0.0.10. tests/Functional is not analysed, so its parked UCP flow test is listed by
+ * file.
  *
  * Paths are relative to the plugin root.
  */
@@ -22,7 +22,7 @@ return [
         'src/Resources/config/services_sdk_v1_pending.php',
     ],
     'tests' => [
-        'tests/Functional/Ucp',
+        'tests/Functional/Ucp/UcpRequestContextGuardTest.php',
         'tests/Unit/UcpExtensionCapabilityTest.php',
     ],
 ];

@@ -99,8 +99,8 @@
             {% endblock %}
 
             {% block ucp_embedded_cta %}
-            {% if data.continue_url is defined and data.continue_url is not empty %}
-                <a class="cta" target="_top" rel="noopener noreferrer" href="{{ data.continue_url }}">Continue checkout</a>
+            {% if continueUrl is not empty %}
+                <a class="cta" target="_top" rel="noopener noreferrer" href="{{ continueUrl }}">Continue checkout</a>
             {% endif %}
             {% endblock %}
         </div>
@@ -223,8 +223,8 @@
             ucp: { version: state.version, status: 'error' },
             messages: [{ type: 'error', code: 'version_unsupported', content: `This ${state.resourceName} is served with UCP ${state.version}, not ${sessionVersion}.`, severity: 'unrecoverable' }],
         };
-        if (typeof state.resource.continue_url === 'string' && state.resource.continue_url !== '') {
-            error.continue_url = state.resource.continue_url;
+        if (typeof state.continueUrl === 'string' && state.continueUrl !== '') {
+            error.continue_url = state.continueUrl;
         }
         stopped = true;
         send({ jsonrpc: '2.0', method: method('error'), params: { error } });
