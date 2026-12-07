@@ -3,6 +3,7 @@ import { CARTS_PATH, CHECKOUT_SESSIONS_PATH } from '@services/shoppingRoutes';
 
 const ALLOWED_HOST_ORIGIN = 'http://allowed-host.example';
 const FOREIGN_HOST_ORIGIN = 'http://foreign-host.example';
+const EMBEDDED_VERSION = '2026-08-25';
 
 test.describe('Embedded allowed origin reading the page @UcpEmbedded', () => {
     for (const [surface, creationPath] of [['cart', CARTS_PATH], ['checkout', CHECKOUT_SESSIONS_PATH]] as const) {
@@ -33,6 +34,40 @@ test.describe('Embedded allowed origin reading the page @UcpEmbedded', () => {
                 expect(foreignOriginResponse.headers()['access-control-allow-origin']).not.toBe(FOREIGN_HOST_ORIGIN);
             });
         }
+
+        test(`a GET to the versioned embedded ${surface} route gets the same origin and framing headers as the unversioned one`, async ({ TestDataService, UcpAgent, request }) => {
+            const embeddingChannel = await TestDataService.createStorefrontSalesChannel();
+            await TestDataService.activateUcp(embeddingChannel.salesChannel.id, {
+                enabledTransports: ['rest', 'embedded'],
+                embeddedAllowedOrigins: [ALLOWED_HOST_ORIGIN],
+                embeddedFrameAncestors: [ALLOWED_HOST_ORIGIN],
+            });
+            const product = await TestDataService.createBasicProduct({ visibilities: [{ salesChannelId: embeddingChannel.salesChannel.id, visibility: 30 }] });
+            const createdEmbeddedSession = await UcpAgent.at(embeddingChannel.url).rest.send('POST', creationPath, { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
+            expect(createdEmbeddedSession.ok(), await createdEmbeddedSession.text()).toBeTruthy();
+            const { id } = (await createdEmbeddedSession.json()) as { id: string };
+            const unversionedUrl = await TestDataService.embeddedPageUrl(embeddingChannel.salesChannel.id, embeddingChannel.url, surface, id);
+            const versionedUrl = unversionedUrl.replace('/ucp/embedded/', `/ucp/${EMBEDDED_VERSION}/embedded/`);
+            expect(versionedUrl).not.toBe(unversionedUrl);
+
+            const allowedOriginResponse = await request.get(versionedUrl, { headers: { Origin: ALLOWED_HOST_ORIGIN } });
+
+            expect(allowedOriginResponse.status(), await allowedOriginResponse.text()).toBe(200);
+            expect(allowedOriginResponse.headers()['access-control-allow-origin']).toBe(ALLOWED_HOST_ORIGIN);
+            expect(allowedOriginResponse.headers()['content-security-policy']).toBe(`frame-ancestors ${ALLOWED_HOST_ORIGIN}`);
+            expect(allowedOriginResponse.headers()['x-frame-options']).toBeUndefined();
+            expect(allowedOriginResponse.headers()['referrer-policy']).toBe('no-referrer');
+
+            const foreignOriginResponse = await request.get(versionedUrl, { headers: { Origin: FOREIGN_HOST_ORIGIN } });
+
+            expect(foreignOriginResponse.status()).toBe(403);
+            expect(foreignOriginResponse.headers()['access-control-allow-origin']).not.toBe(FOREIGN_HOST_ORIGIN);
+
+            const preflightResponse = await request.fetch(versionedUrl, { method: 'OPTIONS', headers: { Origin: ALLOWED_HOST_ORIGIN, 'Access-Control-Request-Method': 'GET' } });
+
+            expect(preflightResponse.status()).toBe(204);
+            expect(preflightResponse.headers()['access-control-allow-origin']).toBe(ALLOWED_HOST_ORIGIN);
+        });
 
         test(`the embedded ${surface} is refused without a token, with another resource's token and with a forged one`, async ({ TestDataService, UcpAgent, request }) => {
             const embeddingChannel = await TestDataService.createStorefrontSalesChannel();
