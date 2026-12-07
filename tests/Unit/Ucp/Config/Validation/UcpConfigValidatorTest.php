@@ -185,6 +185,41 @@ class UcpConfigValidatorTest extends TestCase
         $this->assertFindingSeverity($findings, 'embedded_allowed_origins_missing', Severity::Warning);
     }
 
+    public function testIdentityLinkingOnAnHttpDomainIsAWarning(): void
+    {
+        $findings = $this->validate(
+            $this->config(profileDomain: null, capabilities: ['catalog', 'identity_linking']),
+            [$this->activeKey()],
+            [['url' => 'https://shop.example.com'], ['url' => 'http://shop.example.com']],
+        );
+
+        $this->assertFindingSeverity($findings, 'identity_linking_requires_https', Severity::Warning);
+        static::assertStringContainsString('http://shop.example.com', $findings[0]->message);
+        static::assertStringNotContainsString('https://shop.example.com', $findings[0]->message);
+    }
+
+    public function testIdentityLinkingBehindAnHttpsProfileDomainDoesNotWarn(): void
+    {
+        $findings = $this->validate(
+            $this->config(profileDomain: 'https://shop.example.com', capabilities: ['catalog', 'identity_linking']),
+            [$this->activeKey()],
+            [['url' => 'http://shop.example.com']],
+        );
+
+        static::assertNotContains('identity_linking_requires_https', $this->codes($findings));
+    }
+
+    public function testAnHttpDomainWithoutIdentityLinkingDoesNotWarn(): void
+    {
+        $findings = $this->validate(
+            $this->config(profileDomain: null),
+            [$this->activeKey()],
+            [['url' => 'http://shop.example.com']],
+        );
+
+        static::assertSame([], $findings);
+    }
+
     /**
      * @param list<array<string, mixed>> $keys
      * @param list<array{url: string}>   $domains

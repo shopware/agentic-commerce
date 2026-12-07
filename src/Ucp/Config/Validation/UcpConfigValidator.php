@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Config\Validation;
 
 use Shopware\Core\Framework\Log\Package;
+use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 
 /**
@@ -68,6 +69,7 @@ class UcpConfigValidator
         $this->checkPathPrefixedDomains($domains, $add);
         $this->checkIdempotency($config, $salesChannelId, $add);
         $this->checkEmbedded($config, $salesChannelId, $add);
+        $this->checkIdentityLinkingScheme($config, $domains, $add);
 
         return $findings;
     }
@@ -271,6 +273,37 @@ class UcpConfigValidator
             'embedded_allowed_origins_missing',
             'embeddedFrameAncestors is set but embeddedAllowedOrigins is empty; embedded pages will return a controlled error for cross-origin requests.',
             \sprintf('bin/console ucp:config:set --sales-channel=%s --embedded-allowed-origins=<origin>', $salesChannelId),
+        );
+    }
+
+    /**
+     * Mirrors ShopwareRuntimeConfigResolver, which leaves identity linking out on a base URI that is
+     * not https: the base URI is the OAuth issuer, and RFC 8414 section 2 requires https.
+     *
+     * @param array<mixed> $domains
+     */
+    private function checkIdentityLinkingScheme(UcpConfig $config, array $domains, callable $add): void
+    {
+        if (!\in_array(UcpCapabilityCatalog::CONFIG_IDENTITY_LINKING, $config->enabledCapabilities, true)) {
+            return;
+        }
+
+        $baseUris = null !== $config->profileDomain && '' !== $config->profileDomain
+            ? [$config->profileDomain]
+            : array_filter(array_map(static fn (mixed $domain): mixed => \is_array($domain) ? ($domain['url'] ?? null) : null, $domains), \is_string(...));
+        $httpBaseUris = array_filter($baseUris, static fn (string $uri): bool => !str_starts_with($uri, 'https://'));
+        if ([] === $httpBaseUris) {
+            return;
+        }
+
+        $add(
+            Severity::Warning,
+            'identity_linking_requires_https',
+            \sprintf(
+                'Identity linking is enabled but is not served through %s. The base URI is the OAuth issuer, which RFC 8414 requires to be https (section 2: https://www.rfc-editor.org/rfc/rfc8414.html#section-2).',
+                implode(', ', $httpBaseUris),
+            ),
+            'Serve the channel on an https domain, or set an https profileDomain.',
         );
     }
 }
