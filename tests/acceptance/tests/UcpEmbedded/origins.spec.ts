@@ -51,8 +51,8 @@ test.describe('Embedded allowed origin reading the page @UcpEmbedded', () => {
             const product = await TestDataService.createBasicProduct({ visibilities: [{ salesChannelId: embeddingChannel.salesChannel.id, visibility: 30 }] });
             const createdEmbeddedSession = await UcpAgent.at(embeddingChannel.url).rest.send('POST', creationPath, { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
             expect(createdEmbeddedSession.ok(), await createdEmbeddedSession.text()).toBeTruthy();
-            const { id } = (await createdEmbeddedSession.json()) as { id: string };
-            const unversionedUrl = await TestDataService.embeddedPageUrl(embeddingChannel.salesChannel.id, embeddingChannel.url, surface, id);
+            const { id, continue_url: unversionedUrl = '' } = (await createdEmbeddedSession.json()) as EmbeddableSession;
+            expect(unversionedUrl, 'the session continues on its embedded page').toContain(`${embeddingChannel.url}ucp/embedded/${surface}/${id}?ec_auth=`);
             const versionedUrl = unversionedUrl.replace('/ucp/embedded/', `/ucp/${EMBEDDED_VERSION}/embedded/`);
             expect(versionedUrl).not.toBe(unversionedUrl);
 
