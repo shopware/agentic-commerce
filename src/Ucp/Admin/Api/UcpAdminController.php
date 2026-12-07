@@ -12,6 +12,7 @@ use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigException;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedAuthToken;
 use Swag\AgenticCommerce\Ucp\Profile\ProfilePreviewBuilder;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelView;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
@@ -31,6 +32,7 @@ final class UcpAdminController
         private readonly UcpConfigService $configService,
         private readonly ProfilePreviewBuilder $profilePreviewBuilder,
         private readonly ShopwareVersionDetector $versionDetector,
+        private readonly EmbeddedAuthToken $embeddedAuthTokens,
         private readonly bool $allowHttpLocalWebhookOverride = false,
     ) {
     }
@@ -100,6 +102,41 @@ final class UcpAdminController
 
         return new JsonResponse([
             'data' => $this->configService->saveConfig($payload, $salesChannelId)->toArray(),
+        ]);
+    }
+
+    /**
+     * Issues the `ec_auth` token that opens one embedded cart or checkout page of this sales
+     * channel; see {@see EmbeddedAuthToken} for the format. Until the plugin hands the token out in
+     * the embedded `continue_url` (known blocker D36), this is how a merchant or a test opens the
+     * page. The token shows a buyer's session, so issuing it needs `ucp.editor`.
+     */
+    #[Route(path: '/api/_admin/ucp/sales-channels/{salesChannelId}/embedded-auth', name: 'api.action.swag_agentic_commerce.ucp.embedded_auth', methods: ['POST'], defaults: [PlatformRequest::ATTRIBUTE_ACL => ['ucp.editor']])]
+    public function embeddedAuth(string $salesChannelId, Request $request): JsonResponse
+    {
+        try {
+            $payload = $request->toArray();
+        } catch (JsonException) {
+            throw UcpConfigException::invalidJsonPayload();
+        }
+
+        $type = $payload['type'] ?? null;
+        if (!\in_array($type, ['cart', 'checkout'], true)) {
+            throw UcpConfigException::invalidValue('$.type', 'must be "cart" or "checkout"');
+        }
+
+        $id = $payload['id'] ?? null;
+        if (!\is_string($id) || '' === $id) {
+            throw UcpConfigException::invalidValue('$.id', 'must be a non-empty string');
+        }
+
+        $issued = $this->embeddedAuthTokens->issue($salesChannelId, $type, $id);
+
+        return new JsonResponse([
+            'data' => [
+                'token' => $issued->token,
+                'expiresAt' => gmdate(\DATE_ATOM, $issued->expiresAt),
+            ],
         ]);
     }
 

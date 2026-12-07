@@ -123,7 +123,9 @@ use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
 use Swag\AgenticCommerce\Ucp\Config\SystemConfigLegacyConfigStore;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedAuthToken;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedResponseListener;
+use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageAuthenticator;
 use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
@@ -599,6 +601,9 @@ return static function (ContainerConfigurator $container): void {
 
     // Autoconfigured with the SDK's `ucp_sdk.embedded_renderer` tag, which EmbeddedController iterates.
     $services->set(ShopwareEmbeddedPageRenderer::class);
+    $services->set(EmbeddedAuthToken::class)
+        ->arg('$appSecret', param('kernel.secret'));
+    $services->set(ShopwareEmbeddedPageAuthenticator::class);
 
     // Event listeners.
 
