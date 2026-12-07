@@ -40,11 +40,35 @@ final class UcpMcpToolDryRunContractTest extends TestCase
             'UcpCartCancelTool',
             'UcpCheckoutCreateTool',
             'UcpCheckoutUpdateTool',
-            'UcpCheckoutCompleteTool',
             'UcpCheckoutCancelTool',
         ] as $tool) {
             yield $tool => [$tool];
         }
+    }
+
+    /**
+     * The cart and checkout bindings define each tool as doing what it names -- `create_cart`
+     * "Create a cart session" (`shopping/cart/mcp.md`), `create_checkout` "Create a checkout session"
+     * (`shopping/checkout/mcp.md`, "Tools") -- and an agent following them sends no `dryRun`, so a
+     * dry run has to be asked for.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function commitByDefaultToolProvider(): iterable
+    {
+        foreach (['UcpCartCreateTool', 'UcpCartUpdateTool', 'UcpCartCancelTool', 'UcpCheckoutCreateTool', 'UcpCheckoutUpdateTool', 'UcpCheckoutCancelTool'] as $tool) {
+            yield $tool => [$tool];
+        }
+    }
+
+    /**
+     * Mutating, but without `dryRun`: an eval harness never calls them.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function notDryRunnableToolProvider(): iterable
+    {
+        yield 'UcpCheckoutCompleteTool' => ['UcpCheckoutCompleteTool'];
     }
 
     /**
@@ -65,7 +89,7 @@ final class UcpMcpToolDryRunContractTest extends TestCase
 
     #[DataProvider('mutatingToolProvider')]
     #[Test]
-    public function testMutatingToolsDeclareABooleanDryRunDefaultingToTrue(string $tool): void
+    public function testMutatingToolsDeclareAnOptionalBooleanDryRun(string $tool): void
     {
         $parameter = $this->parameters($tool)['dryRun'] ?? null;
 
@@ -75,7 +99,24 @@ final class UcpMcpToolDryRunContractTest extends TestCase
         self::assertInstanceOf(\ReflectionNamedType::class, $type);
         self::assertSame('bool', $type->getName(), 'dryRun must be a bool so the generated schema declares a boolean.');
         self::assertTrue($parameter->isDefaultValueAvailable(), 'dryRun must be optional.');
-        self::assertTrue($parameter->getDefaultValue(), 'dryRun must default to true so an agent previews before committing.');
+    }
+
+    #[DataProvider('commitByDefaultToolProvider')]
+    #[Test]
+    public function testWritingToolsCommitUnlessTheAgentAsksForADryRun(string $tool): void
+    {
+        self::assertFalse($this->parameters($tool)['dryRun']->getDefaultValue());
+    }
+
+    /**
+     * Completing runs Shopware's payment handling and order flows, whose outbound effects a rollback
+     * does not recall, and the kernel cannot preview an operation without running it.
+     */
+    #[DataProvider('notDryRunnableToolProvider')]
+    #[Test]
+    public function testCompletionDeclaresNoDryRunBecauseARollbackCannotRecallAPayment(string $tool): void
+    {
+        self::assertArrayNotHasKey('dryRun', $this->parameters($tool));
     }
 
     #[DataProvider('mutatingToolProvider')]
@@ -89,7 +130,7 @@ final class UcpMcpToolDryRunContractTest extends TestCase
 
     /**
      * Tools on the SDK v1 kernel. Their arguments are the UCP MCP binding's, which is what the kernel
-     * reads from the request; the checkout and order tools still take the 0.0.x `payload` argument.
+     * reads from the request.
      *
      * @return iterable<string, array{string, string}>
      */
@@ -101,6 +142,12 @@ final class UcpMcpToolDryRunContractTest extends TestCase
         yield 'get_cart' => ['UcpCartGetTool', 'get_cart'];
         yield 'update_cart' => ['UcpCartUpdateTool', 'update_cart'];
         yield 'cancel_cart' => ['UcpCartCancelTool', 'cancel_cart'];
+        yield 'create_checkout' => ['UcpCheckoutCreateTool', 'create_checkout'];
+        yield 'get_checkout' => ['UcpCheckoutGetTool', 'get_checkout'];
+        yield 'update_checkout' => ['UcpCheckoutUpdateTool', 'update_checkout'];
+        yield 'complete_checkout' => ['UcpCheckoutCompleteTool', 'complete_checkout'];
+        yield 'cancel_checkout' => ['UcpCheckoutCancelTool', 'cancel_checkout'];
+        yield 'get_order' => ['UcpOrderGetTool', 'get_order'];
     }
 
     /**
@@ -157,12 +204,11 @@ final class UcpMcpToolDryRunContractTest extends TestCase
     public function testEveryToolInTheNamespaceIsClassified(): void
     {
         $classified = [];
-        foreach ([...self::mutatingToolProvider(), ...self::readOnlyToolProvider()] as $row) {
+        foreach ([...self::mutatingToolProvider(), ...self::notDryRunnableToolProvider(), ...self::readOnlyToolProvider()] as $row) {
             $classified[] = $row[0];
         }
 
-        // UcpMcpToolContext and UcpCheckoutCompletionPreview are shared helpers, not
-        // tools, and fall outside this glob by name.
+        // UcpMcpToolContext is a shared helper, not a tool, and falls outside this glob by name.
         $files = glob(__DIR__.'/../../src/Ucp/Mcp/Tool/*Tool.php');
         self::assertNotFalse($files);
 
@@ -179,6 +225,7 @@ final class UcpMcpToolDryRunContractTest extends TestCase
      * active, the legacy `{"success": …}` string before. A tool narrowed to either type breaks the other.
      */
     #[DataProvider('mutatingToolProvider')]
+    #[DataProvider('notDryRunnableToolProvider')]
     #[DataProvider('readOnlyToolProvider')]
     #[Test]
     public function testEveryToolReturnsAToolResultOrTheLegacyString(string $tool): void

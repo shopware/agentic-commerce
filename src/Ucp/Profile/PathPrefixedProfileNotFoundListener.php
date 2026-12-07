@@ -31,7 +31,7 @@ final class PathPrefixedProfileNotFoundListener implements EventSubscriberInterf
     public function onRequest(RequestEvent $event): void
     {
         $request = $event->getRequest();
-        if (!$event->isMainRequest() || !self::isProfilePath($request->getPathInfo())) {
+        if (!$event->isMainRequest() || !UcpProfileLocator::isProfilePath($request->getPathInfo())) {
             return;
         }
 
@@ -41,14 +41,5 @@ final class PathPrefixedProfileNotFoundListener implements EventSubscriberInterf
         }
 
         throw new NotFoundHttpException();
-    }
-
-    /**
-     * The profile and its per-version variants (`/.well-known/ucp/2026-04-08`), which the SDK
-     * serves for every version it ships.
-     */
-    private static function isProfilePath(string $path): bool
-    {
-        return UcpProfileLocator::PROFILE_PATH === $path || str_starts_with($path, UcpProfileLocator::PROFILE_PATH.'/');
     }
 }

@@ -22,6 +22,7 @@ use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionEnti
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Checkout\Payment\PaymentMethodEntity;
+use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\System\Currency\CurrencyEntity;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
@@ -32,6 +33,7 @@ use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachine
 use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Swag\AgenticCommerce\AgenticFiles\SalesChannelBaseUrlResolver;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
+use Swag\AgenticCommerce\System\SalesChannel\AbstractSalesChannelTypeResolver;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompleter;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
@@ -43,24 +45,37 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\AdvertisedPaymentHandlers;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentProcessor;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\PlacedOrderPaymentMethodGate;
+use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
+use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
+use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
+use Swag\AgenticCommerce\Ucp\Order\OrderWebhookMessage;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\SharedLockInterface;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\RouterInterface;
 use Ucp\Sdk\Domain\Checkout\Checkout;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
 use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
+use Ucp\Sdk\Domain\Common\JsonObject;
 use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Domain\Profile\PlatformProfile;
+use Ucp\Sdk\Domain\Profile\ProfileEntity;
 use Ucp\Sdk\Error\BusinessOutcomeException;
 use Ucp\Sdk\Error\MessageSeverity;
 use Ucp\Sdk\Error\ProtocolErrorCode;
 use Ucp\Sdk\Error\UcpProtocolException;
+use Ucp\Sdk\Kernel\RequestContext;
 
 /** @internal */
 #[CoversClass(CheckoutCompleter::class)]
@@ -79,6 +94,9 @@ final class CheckoutCompleterTest extends TestCase
 
     /** @var list<string> */
     private array $calls = [];
+
+    /** @var list<object> */
+    private array $webhookMessages = [];
 
     private OrderGatewayInterface&MockObject $orderGateway;
 
@@ -104,6 +122,7 @@ final class CheckoutCompleterTest extends TestCase
     {
         $this->saves = [];
         $this->calls = [];
+        $this->webhookMessages = [];
 
         $this->customerContext = $this->context(self::CUSTOMER_TOKEN);
         $this->orderGateway = $this->createMock(OrderGatewayInterface::class);
@@ -113,6 +132,8 @@ final class CheckoutCompleterTest extends TestCase
         $this->completionStore->method('complete')->willReturnCallback(function (): void {
             $this->calls[] = 'completion-row';
         });
+        $this->completionStore->method('completedCheckoutId')->willReturn(self::CHECKOUT_ID);
+        $this->completionStore->method('orderPlatform')->willReturn(new OrderPlatform('platform-scope', 'https://platform.test/webhooks', 'https://shop.test'));
         $this->lock = $this->createMock(SharedLockInterface::class);
         $this->lock->method('acquire')->willReturn(true);
         $this->lockFactory = $this->createMock(LockFactory::class);
@@ -177,11 +198,45 @@ final class CheckoutCompleterTest extends TestCase
 
         $checkout = $this->complete();
 
-        self::assertSame(['completion-row', 'payment'], $this->calls);
+        self::assertSame(['completion-row', 'order-webhook', 'payment'], $this->calls);
         self::assertSame(CheckoutStatus::Completed, $checkout->status);
         self::assertSame(self::CHECKOUT_ID, $checkout->id);
         self::assertSame(['id' => self::ORDER_ID, 'permalink_url' => 'https://shop.test/account/order/deep-link-code'], $checkout->order);
         self::assertSame('ada@example.com', $checkout->buyer?->email);
+    }
+
+    #[Test]
+    public function testTheCompletionQueuesTheOrderWebhookForTheUrlThePlatformPublished(): void
+    {
+        $this->orderGateway->method('placeOrder')->willReturn($this->order());
+
+        $this->complete();
+
+        self::assertEquals([new OrderWebhookMessage(self::ORDER_ID, 'sales-channel-id', 'https://platform.test/webhooks', 'https://shop.test')], $this->webhookMessages);
+    }
+
+    #[Test]
+    public function testTheCompletionRecordsThePlatformItsWebhookUrlAndTheBusinessProfileItUsed(): void
+    {
+        $this->orderGateway->method('placeOrder')->willReturn($this->order());
+        $this->completionStore->expects(static::once())->method('complete')->with(
+            self::CHECKOUT_ID,
+            self::ORDER_ID,
+            new OrderPlatform(hash('sha256', 'https://platform.test/profile.json'), 'https://platform.test/webhooks', 'https://shop.test'),
+        );
+        $platformProfile = new PlatformProfile('https://platform.test/profile.json', '2026-08-25', capabilities: [
+            'dev.ucp.shopping.order' => [new ProfileEntity('dev.ucp.shopping.order', '2026-08-25', config: new JsonObject(['webhook_url' => 'https://platform.test/webhooks']))],
+        ]);
+
+        $this->completer->complete(
+            self::CHECKOUT_ID,
+            $this->session(),
+            new Cart('cart'),
+            $this->context('cart'),
+            self::ucpRequestContext()->withAttribute(RequestContext::ATTR_PLATFORM_PROFILE, $platformProfile),
+            CheckoutStatus::ReadyForComplete,
+            $this->instrument(),
+        );
     }
 
     #[Test]
@@ -222,6 +277,22 @@ final class CheckoutCompleterTest extends TestCase
         $this->orderGateway->expects(static::once())->method('placeOrder')->with(static::anything(), static::anything(), $instrument)->willReturn($this->order());
 
         $this->completer->complete(self::CHECKOUT_ID, $this->session(), new Cart('cart'), $this->context('cart'), self::ucpRequestContext(), CheckoutStatus::ReadyForComplete, $instrument);
+    }
+
+    #[Test]
+    public function testTheOrderPlacementIsMarkedAsAnAgentCompletionForItsDurationOnly(): void
+    {
+        $frameworkContext = Context::createDefaultContext();
+        $this->customerContext->method('getContext')->willReturn($frameworkContext);
+        $this->orderGateway->expects(static::once())->method('placeOrder')->willReturnCallback(function () use ($frameworkContext): OrderEntity {
+            self::assertTrue($frameworkContext->hasState(CheckoutCompleter::AGENT_COMPLETION_STATE), 'OrderPlacedSubscriber must leave this order to the completer');
+
+            return $this->order();
+        });
+
+        $this->complete();
+
+        self::assertFalse($frameworkContext->hasState(CheckoutCompleter::AGENT_COMPLETION_STATE));
     }
 
     #[Test]
@@ -480,7 +551,26 @@ final class CheckoutCompleterTest extends TestCase
                 new SalesChannelBaseUrlResolver($this->createMock(EntityRepository::class)),
                 $this->createMock(EntityRepository::class),
             ),
+            new OrderWebhookEmitter(
+                $this->completionStore,
+                new UcpConfigService($this->createMock(UcpConfigRepositoryInterface::class), $this->createMock(LegacyConfigStoreInterface::class)),
+                new SalesChannelViewProvider($this->createMock(EntityRepository::class), $this->createMock(AbstractSalesChannelTypeResolver::class)),
+                $this->messageBus(),
+            ),
         );
+    }
+
+    private function messageBus(): MessageBusInterface
+    {
+        $messageBus = $this->createMock(MessageBusInterface::class);
+        $messageBus->method('dispatch')->willReturnCallback(function (object $message): Envelope {
+            $this->calls[] = 'order-webhook';
+            $this->webhookMessages[] = $message;
+
+            return new Envelope($message);
+        });
+
+        return $messageBus;
     }
 
     private function context(string $token): SalesChannelContext&MockObject

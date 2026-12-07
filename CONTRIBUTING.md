@@ -346,8 +346,7 @@ Current worst offenders, all service classes, none of them good: `CheckoutComple
 - A cross-cutting dependency (logger, clock, cache pool) landing on several classes at once is a
   sign the behaviour wants its own collaborator rather than a constructor parameter on each.
 - Adding a dependency only to make one method testable usually means that method wants to be its own
-  class — `UcpCheckoutCompletionPayment` exists precisely because the SDK executor is `final` and
-  the tool could not be mocked.
+  class.
 
 ### Answering reviews
 

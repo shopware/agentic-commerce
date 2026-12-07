@@ -7,11 +7,7 @@ namespace Swag\AgenticCommerce\Ucp\Config;
 use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
-use Ucp\Sdk\Config\IdempotencyConfig;
-use Ucp\Sdk\Config\ProtocolConfig;
 use Ucp\Sdk\Config\RuntimeConfig;
-use Ucp\Sdk\Config\SecurityConfig;
-use Ucp\Sdk\Config\TransportConfig;
 use Ucp\Sdk\Domain\Http\HttpRequest;
 use Ucp\Sdk\Enum\PlatformPolicy;
 use Ucp\Sdk\Enum\SignaturePolicy;
@@ -77,34 +73,21 @@ final class ShopwareRuntimeConfigResolver implements RuntimeConfigResolverInterf
 
         return $configured->toBuilder()
             ->withTenantId($salesChannelId)
-            ->withProtocol(new ProtocolConfig(
-                $config->resolveBaseUri($baseUrl),
-                self::VERSIONS[0],
-                self::VERSIONS,
-                $capabilities,
-                $configured->protocol->externalSupportedVersions,
-            ))
-            ->withSecurity(new SecurityConfig(
-                SignaturePolicy::from($config->signaturePolicy),
-                $configured->security->responseSigningEnabled,
-                $configured->security->signatureMaxLifetimeSeconds,
-                PlatformPolicy::from($config->platformPolicy),
-                $config->allowedProfileHosts($baseUrl),
-                $config->allowedAgentDomains($baseUrl),
-                $configured->security->maxRequestBodyBytes,
-                $configured->security->ap2Enabled,
-            ))
-            ->withTransport(new TransportConfig(
-                $transports,
-                $config->transportEndpoints($baseUrl, $storeApiMcpAvailable),
-                $config->embeddedAllowedOrigins,
-                $configured->transport->versionEndpoints,
-            ))
-            ->withIdempotency(new IdempotencyConfig(
-                $config->idempotencyRequired,
-                $configured->idempotency->ttlSeconds,
-                $configured->idempotency->maxStoredResponseBytes,
-            ))
+            ->withProtocol($configured->protocol
+                ->withBaseUri($config->resolveBaseUri($baseUrl))
+                ->withPrimaryVersion(self::VERSIONS[0], self::VERSIONS)
+                ->withEnabledCapabilities($capabilities))
+            ->withSecurity($configured->security
+                ->withSignaturePolicy(SignaturePolicy::from($config->signaturePolicy))
+                ->withPlatformPolicy(PlatformPolicy::from($config->platformPolicy))
+                ->withAllowedProfileHosts($config->allowedProfileHosts($baseUrl))
+                ->withAllowedAgentDomains($config->allowedAgentDomains($baseUrl)))
+            ->withTransport($configured->transport
+                ->withEnabled($transports, $config->transportEndpoints($baseUrl, $storeApiMcpAvailable))
+                ->withAllowedEmbeddedOrigins($config->embeddedAllowedOrigins)
+                ->withEmbeddedFrameAncestors($config->embeddedFrameAncestors))
+            ->withIdempotency($configured->idempotency
+                ->withRequired($config->idempotencyRequired))
             ->build();
     }
 

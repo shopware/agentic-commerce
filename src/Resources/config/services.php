@@ -101,6 +101,7 @@ use Swag\AgenticCommerce\TestData\Seeder\TestDataTax;
 use Swag\AgenticCommerce\TestData\ShopLanguagesLoader;
 use Swag\AgenticCommerce\TestData\TestDataEnvironment;
 use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
+use Swag\AgenticCommerce\Ucp\Admin\Api\UcpEmbeddedAuthController;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
@@ -123,7 +124,10 @@ use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
 use Swag\AgenticCommerce\Ucp\Config\SystemConfigLegacyConfigStore;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedAuthToken;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedResponseListener;
+use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageAuthenticator;
+use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
@@ -141,7 +145,14 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCancelTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCompleteTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Swag\AgenticCommerce\Ucp\Negotiation\VersionNegotiationCounter;
+use Swag\AgenticCommerce\Ucp\Order\OrderWebhookMessageHandler;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCartProvider;
@@ -150,6 +161,7 @@ use Swag\AgenticCommerce\Ucp\Provider\ShopwareCheckoutProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingAuthorization;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingTokenVerifier;
+use Swag\AgenticCommerce\Ucp\Provider\ShopwareOrderProvider;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolverCacheInvalidator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
@@ -173,6 +185,7 @@ use Ucp\Sdk\Provider\IdentityLinkingAuthorizationInterface;
 use Ucp\Sdk\Provider\IdentityLinkingProviderInterface;
 use Ucp\Sdk\Provider\IdentityLinkingRefreshInterface;
 use Ucp\Sdk\Provider\IdentityLinkingTokenVerifierInterface;
+use Ucp\Sdk\Provider\OrderProviderInterface;
 use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
 use Ucp\Sdk\Symfony\Bridge\RequestUriExtractorInterface;
 use Ucp\Sdk\Symfony\Command\SigningKeyDeleteCommand;
@@ -302,6 +315,11 @@ return static function (ContainerConfigurator $container): void {
     $services->alias(CatalogProviderInterface::class, ShopwareCatalogProvider::class);
     $services->alias(CartProviderInterface::class, ShopwareCartProvider::class);
     $services->alias(CheckoutProviderInterface::class, ShopwareCheckoutProvider::class);
+    $services->alias(OrderProviderInterface::class, ShopwareOrderProvider::class);
+
+    // A worker reads the order of a queued webhook on the merchant side; no buyer request exists there.
+    $services->set(OrderWebhookMessageHandler::class)
+        ->arg('$orderRepository', service('order.repository'));
 
     $services->set(CheckoutLegalLinkBuilder::class)
         ->arg('$cmsPageRepository', service('cms_page.repository'));
@@ -435,6 +453,12 @@ return static function (ContainerConfigurator $container): void {
     $services->set(UcpCartGetTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCartUpdateTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCartCancelTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCheckoutCreateTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCheckoutGetTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCheckoutUpdateTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCheckoutCompleteTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCheckoutCancelTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpOrderGetTool::class)->tag('shopware.store_api_mcp.tool');
 
     // Public controllers.
 
@@ -450,6 +474,9 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(UcpAdminController::class)
         ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
+        ->tag('controller.service_arguments');
+
+    $services->set(UcpEmbeddedAuthController::class)
         ->tag('controller.service_arguments');
 
     // ── Test-only helpers (issue #53) ─────────────────────────────────────────
@@ -575,6 +602,12 @@ return static function (ContainerConfigurator $container): void {
     $services->alias(LegacyConfigStoreInterface::class, SystemConfigLegacyConfigStore::class);
     // Fetched from the container by the plugin's activate()/update() hooks.
     $services->alias(AgenticFilesCoreBridgeInterface::class, CoreSalesChannelFileBridge::class)->public();
+
+    // Autoconfigured with the SDK's `ucp_sdk.embedded_renderer` tag, which EmbeddedController iterates.
+    $services->set(ShopwareEmbeddedPageRenderer::class);
+    $services->set(EmbeddedAuthToken::class)
+        ->arg('$appSecret', param('kernel.secret'));
+    $services->set(ShopwareEmbeddedPageAuthenticator::class);
 
     // Event listeners.
 

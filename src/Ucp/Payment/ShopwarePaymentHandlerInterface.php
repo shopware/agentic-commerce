@@ -19,8 +19,8 @@ use Ucp\Sdk\Provider\PaymentHandlerInterface;
  *
  * Implement it to let agents pay with the payment method of your extension. Autoconfiguration tags
  * the service as an SDK payment handler, so it is published in the profile and the default applier
- * switches to the method `paymentMethodId()` returns. The plugin never calls `process()`: the
- * payment runs through the Shopware payment handler of the order's payment method.
+ * switches to the method `paymentMethodId()` returns. The payment runs through the Shopware payment
+ * handler of the order's payment method, so a handler has no `process()` to offer.
  *
  * @see docs/completion-payment.md
  */
@@ -28,9 +28,9 @@ use Ucp\Sdk\Provider\PaymentHandlerInterface;
 interface ShopwarePaymentHandlerInterface extends PaymentHandlerInterface
 {
     /**
-     * Whether the instrument names this handler. Declared here because the SDK moves `supports()`
-     * from `PaymentHandlerInterface` to its optional `PaymentProcessorInterface`, which a Shopware
-     * payment handler has no reason to implement.
+     * Whether the instrument names this handler. Declared here because the SDK declares `supports()`
+     * only on its optional `PaymentProcessorInterface`, which a Shopware payment handler has no
+     * reason to implement.
      */
     public function supports(PaymentInstrument $instrument): bool;
 

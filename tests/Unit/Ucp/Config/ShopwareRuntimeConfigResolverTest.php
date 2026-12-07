@@ -109,6 +109,19 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
         self::assertFalse($config->idempotency->required);
     }
 
+    public function testItTakesTheEmbeddedFrameAncestorsFromTheChannel(): void
+    {
+        $this->channelConfig = UcpConfig::fromArray([
+            'active' => true,
+            'enabledTransports' => ['rest', 'embedded'],
+            'embeddedFrameAncestors' => ["'self'", 'https://assistant.example'],
+        ]);
+
+        $config = $this->resolve('https://shop.example/ucp/v1/carts');
+
+        self::assertSame(["'self'", 'https://assistant.example'], $config->transport->embeddedFrameAncestors);
+    }
+
     public function testItRefusesAHostNoSalesChannelDomainMatches(): void
     {
         $this->expectRefusal();

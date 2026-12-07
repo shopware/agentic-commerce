@@ -8,7 +8,9 @@ use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\MessageQueue\AsyncMessageInterface;
 
 /**
- * An order webhook waiting in the message queue, so that no request waits for the agent platform.
+ * An order webhook waiting to be sent. It carries ids rather than the order: the handler sends the
+ * order as it is when the message is handled, the current-state snapshot `shopping/order/index.md`
+ * ("Events") asks for.
  *
  * @internal
  */
@@ -16,16 +18,13 @@ use Shopware\Core\Framework\MessageQueue\AsyncMessageInterface;
 final class OrderWebhookMessage implements AsyncMessageInterface
 {
     /**
-     * @param array<string, mixed> $payload
-     * @param string               $baseUri the shop URL the order was addressed with; the profile under it names the signing keys
+     * @param string $businessBaseUri the base URI of the business profile the order was placed with
      */
     public function __construct(
-        public readonly string $targetUrl,
-        public readonly string $event,
         public readonly string $orderId,
-        public readonly array $payload,
         public readonly string $salesChannelId,
-        public readonly string $baseUri,
+        public readonly string $targetUrl,
+        public readonly string $businessBaseUri,
     ) {
     }
 }

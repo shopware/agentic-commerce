@@ -12,14 +12,13 @@ use Shopware\Core\PlatformRequest;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompleter;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManagerInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Lock\LockFactory;
-use Ucp\Sdk\Enum\CheckoutStatus;
-use Ucp\Sdk\Model\Common\Buyer;
+use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
+use Ucp\Sdk\Domain\Common\Buyer;
 
 /**
  * Records the order the buyer places, for example in the storefront after following
@@ -29,6 +28,9 @@ use Ucp\Sdk\Model\Common\Buyer;
  * never reached the completion store, so the checkout read `incomplete` forever and no order
  * webhook ever fired.
  *
+ * No UCP request places this order, so the completion records no platform: the webhook goes to the
+ * sales channel's webhook URL override, and the order has no platform read (decisions log, MM9).
+ *
  * @internal
  */
 #[Package('checkout')]
@@ -36,7 +38,6 @@ final class OrderPlacedSubscriber implements EventSubscriberInterface
 {
     public function __construct(
         private readonly CheckoutSessionStore $sessionStore,
-        private readonly CheckoutSessionManagerInterface $sessionManager,
         private readonly CheckoutCompletionStoreInterface $completionStore,
         private readonly OrderWebhookEmitter $webhookEmitter,
         private readonly LockFactory $lockFactory,
@@ -74,7 +75,8 @@ final class OrderPlacedSubscriber implements EventSubscriberInterface
             return;
         }
 
-        $metadata = $this->sessionStore->load($salesChannelContext->getToken(), $event->getSalesChannelId());
+        $salesChannelId = $event->getSalesChannelId();
+        $metadata = $this->sessionStore->load($salesChannelContext->getToken(), $salesChannelId);
         if ([] === $metadata) {
             return;
         }
@@ -89,19 +91,14 @@ final class OrderPlacedSubscriber implements EventSubscriberInterface
             return;
         }
 
-        // The completer's lock key: held there for the whole agent-driven completion, so an
+        // The completer's lock: held there for the whole agent-driven completion, so an
         // in-flight `checkout.complete` records its own order and this one backs off.
-        $lock = $this->lockFactory->createLock(
-            'ucp.checkout.completion.'.$checkoutId.'.'.$event->getSalesChannelId(),
-            300.0,
-        );
-
+        $lock = $this->lockFactory->createLock(CheckoutCompleter::LOCK_KEY_PREFIX.$checkoutId.'.'.$salesChannelId, 300.0);
         if (!$lock->acquire(false)) {
             return;
         }
 
         $order = $event->getOrder();
-
         try {
             if (null !== $this->completionStore->completedOrderId($checkoutId)) {
                 return;
@@ -109,23 +106,21 @@ final class OrderPlacedSubscriber implements EventSubscriberInterface
 
             // Saved before the completion row: a reader that finds the row loads the session
             // afterwards and needs its rotated context token.
-            $payment = CompletionPaymentResult::ofBuyerPlacedOrder($order);
-            $this->sessionManager->saveForCheckoutId(
+            $this->sessionStore->savePlacedOrder(
                 $checkoutId,
                 $salesChannelContext,
-                $payment->status->value,
                 $this->buyer($order, $metadata),
-                orderId: $order->getId(),
-                orderDeepLinkCode: $order->getDeepLinkCode(),
-                payment: $payment,
+                $this->sessionStore->guestAddress($metadata),
+                $this->sessionStore->guestShippingAddress($metadata),
+                $order,
+                CompletionPaymentResult::ofBuyerPlacedOrder($order),
             );
-
             $this->completionStore->complete($checkoutId, $order->getId());
         } finally {
             $lock->release();
         }
 
-        $this->webhookEmitter->publish('order.created', $order, $checkoutId, $event->getContext());
+        $this->webhookEmitter->emit($order->getId(), $salesChannelId);
     }
 
     /**
@@ -167,9 +162,9 @@ final class OrderPlacedSubscriber implements EventSubscriberInterface
         }
 
         return new Buyer(
-            email: $orderCustomer->getEmail(),
             firstName: $orderCustomer->getFirstName(),
             lastName: $orderCustomer->getLastName(),
+            email: $orderCustomer->getEmail(),
         );
     }
 }

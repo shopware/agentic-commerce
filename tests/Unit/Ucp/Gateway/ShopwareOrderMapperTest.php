@@ -17,9 +17,15 @@ use Shopware\Core\Checkout\Order\Aggregate\OrderCustomer\OrderCustomerEntity;
 use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemCollection;
 use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemEntity;
 use Shopware\Core\Checkout\Order\OrderEntity;
+use Shopware\Core\Checkout\Order\OrderStates;
 use Shopware\Core\Content\Media\MediaEntity;
+use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachineStateEntity;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
+use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Domain\Common\MessageType;
 use Ucp\Sdk\Domain\Common\Total;
+use Ucp\Sdk\Enum\OrderAdjustmentStatus;
+use Ucp\Sdk\Enum\OrderLineStatus;
 
 /** @internal */
 #[CoversClass(ShopwareOrderMapper::class)]
@@ -111,6 +117,58 @@ final class ShopwareOrderMapperTest extends TestCase
     public function testAnOrderWithoutACustomerHasNoBuyer(): void
     {
         self::assertNull($this->mapper->buyer($this->order([])));
+    }
+
+    #[Test]
+    public function testTheOrderNamesItsCheckoutAndPermalinkAndReportsEachLineAsOrderedAndNotYetShipped(): void
+    {
+        $order = $this->mapper->toOrder($this->order([$this->lineItem('line-a', 'product-a', 2, 5.0, 10.0)]), 'checkout-1', 'https://shop.example/account/order/code', 'EUR');
+
+        self::assertSame('order-1', $order->id);
+        self::assertSame('checkout-1', $order->checkoutId);
+        self::assertSame('https://shop.example/account/order/code', $order->permalinkUrl);
+        self::assertSame('EUR', $order->currency);
+        self::assertCount(1, $order->lineItems);
+        self::assertSame('line-a', $order->lineItems[0]->id);
+        self::assertSame('product-a', $order->lineItems[0]->item->id);
+        self::assertSame([2, 2, 0], [$order->lineItems[0]->quantity->original, $order->lineItems[0]->quantity->total, $order->lineItems[0]->quantity->fulfilled]);
+        self::assertSame(OrderLineStatus::Processing, $order->lineItems[0]->status());
+        self::assertSame([['subtotal', 1000], ['fulfillment', 0], ['tax', 0], ['total', 1000]], array_map(static fn (Total $total): array => [$total->type, $total->amount], $order->totals));
+    }
+
+    #[Test]
+    public function testAnOrderInProgressSaysSoInAnInfoMessage(): void
+    {
+        $order = $this->mapper->toOrder($this->orderInState(OrderStates::STATE_IN_PROGRESS), 'checkout-1', 'https://shop.example/account/order', 'EUR');
+
+        self::assertSame([[MessageType::Info, 'order_in_progress', 'The merchant is processing this order.']], array_map(static fn (Message $message): array => [$message->type, $message->code, $message->content], $order->messages));
+        self::assertSame([], $order->adjustments);
+    }
+
+    #[Test]
+    public function testACancelledOrderReportsACompletedCancellation(): void
+    {
+        $shopwareOrder = $this->orderInState(OrderStates::STATE_CANCELLED);
+        $shopwareOrder->setUpdatedAt(new \DateTimeImmutable('2026-12-05T10:00:00+00:00'));
+
+        $order = $this->mapper->toOrder($shopwareOrder, 'checkout-1', 'https://shop.example/account/order', 'EUR');
+
+        self::assertCount(1, $order->adjustments);
+        self::assertSame('order-1-cancellation', $order->adjustments[0]->id);
+        self::assertSame('cancellation', $order->adjustments[0]->type);
+        self::assertSame('2026-12-05T10:00:00+00:00', $order->adjustments[0]->occurredAt);
+        self::assertSame(OrderAdjustmentStatus::Completed, $order->adjustments[0]->status);
+        self::assertSame([], $order->messages);
+    }
+
+    private function orderInState(string $technicalName): OrderEntity
+    {
+        $state = new StateMachineStateEntity();
+        $state->setTechnicalName($technicalName);
+        $order = $this->order([]);
+        $order->setStateMachineState($state);
+
+        return $order;
     }
 
     /**

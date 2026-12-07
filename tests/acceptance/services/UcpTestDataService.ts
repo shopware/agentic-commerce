@@ -526,6 +526,18 @@ export class UcpTestDataService extends TestDataService {
     }
 
     /**
+     * The URL of the embedded cart or checkout page with an `ec_auth` token the plugin issued for
+     * it through the admin API; without the token the page refuses to show the resource.
+     */
+    async embeddedPageUrl(salesChannelId: string, salesChannelUrl: string, type: 'cart' | 'checkout', id: string): Promise<string> {
+        const issued = await this.AdminApiClient.fetch(`./_admin/ucp/sales-channels/${salesChannelId}/embedded-auth`, { method: 'POST', data: { type, id } });
+        expect(issued.ok(), await issued.text()).toBeTruthy();
+        const { data } = (await issued.json()) as { data: { token: string } };
+
+        return `${salesChannelUrl}ucp/embedded/${type}/${id}?ec_auth=${encodeURIComponent(data.token)}`;
+    }
+
+    /**
      * Turns UCP on with every capability, the REST transport and the agent host allowlisted, so
      * the worker's agent profile passes the SDK's per-channel host checks.
      */

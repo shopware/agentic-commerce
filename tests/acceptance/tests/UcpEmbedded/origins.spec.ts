@@ -19,7 +19,7 @@ test.describe('Embedded allowed origin reading the page @UcpEmbedded', () => {
                 const createdEmbeddedSession = await UcpAgent.at(embeddingChannel.url).rest.send('POST', creationPath, { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
                 expect(createdEmbeddedSession.ok(), await createdEmbeddedSession.text()).toBeTruthy();
                 const { id } = (await createdEmbeddedSession.json()) as { id: string };
-                const embeddedUrl = `${embeddingChannel.url}ucp/embedded/${surface}/${id}`;
+                const embeddedUrl = await TestDataService.embeddedPageUrl(embeddingChannel.salesChannel.id, embeddingChannel.url, surface, id);
 
                 const allowedOriginResponse = await request.get(embeddedUrl, { headers: { Origin: ALLOWED_HOST_ORIGIN } });
 
@@ -33,5 +33,33 @@ test.describe('Embedded allowed origin reading the page @UcpEmbedded', () => {
                 expect(foreignOriginResponse.headers()['access-control-allow-origin']).not.toBe(FOREIGN_HOST_ORIGIN);
             });
         }
+
+        test(`the embedded ${surface} is refused without a token, with another resource's token and with a forged one`, async ({ TestDataService, UcpAgent, request }) => {
+            const embeddingChannel = await TestDataService.createStorefrontSalesChannel();
+            await TestDataService.activateUcp(embeddingChannel.salesChannel.id, {
+                enabledTransports: ['rest', 'embedded'],
+                embeddedAllowedOrigins: [ALLOWED_HOST_ORIGIN],
+                embeddedFrameAncestors: [ALLOWED_HOST_ORIGIN],
+            });
+            const product = await TestDataService.createBasicProduct({ visibilities: [{ salesChannelId: embeddingChannel.salesChannel.id, visibility: 30 }] });
+            const createSession = async () => {
+                const created = await UcpAgent.at(embeddingChannel.url).rest.send('POST', creationPath, { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
+                expect(created.ok(), await created.text()).toBeTruthy();
+
+                return ((await created.json()) as { id: string }).id;
+            };
+            const id = await createSession();
+            const otherUrl = new URL(await TestDataService.embeddedPageUrl(embeddingChannel.salesChannel.id, embeddingChannel.url, surface, await createSession()));
+            const bareUrl = `${embeddingChannel.url}ucp/embedded/${surface}/${id}`;
+            const otherToken = otherUrl.searchParams.get('ec_auth') ?? '';
+
+            for (const url of [bareUrl, `${bareUrl}?ec_auth=${encodeURIComponent(otherToken)}`, `${bareUrl}?ec_auth=v1.forged.token`]) {
+                const refused = await request.get(url, { headers: { Origin: ALLOWED_HOST_ORIGIN } });
+
+                expect(refused.status(), url).toBe(403);
+                expect(await refused.text()).toContain('access_denied');
+                expect(refused.headers()['cache-control']).toContain('no-store');
+            }
+        });
     }
 });

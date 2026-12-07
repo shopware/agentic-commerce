@@ -264,12 +264,29 @@ one of them for the others:
   navigations, so an _absent_ `Origin` is deliberately not treated as a denial signal — rejecting it
   would break every real browser load of the embedded page. `embeddedAllowedOrigins` is a CORS
   control, not a server-side authorization gate, and cannot constrain a non-browser client.
-- **Authorization for the payload** is possession of the cart or checkout token in the URL. That
-  path segment is the Shopware sales-channel context token; anyone holding it can already read and
-  write that cart through the REST and A2A transports. **Treat the embedded URL as a secret.**
+- **Authorization for the payload** is the `ec_auth` token in the URL. A cart or checkout page
+  without a valid token answers `403` with `access_denied`, whatever its `Origin`. **Treat the
+  embedded URL as a secret**: the token is a bearer credential for that one page until it expires.
   Embedded responses are sent with `Cache-Control: no-store, private`,
   `Referrer-Policy: no-referrer`, and `X-Robots-Tag: noindex, nofollow` so the token does not leak
   into shared caches, search indexes, or `Referer` headers, and they vary by `Origin`.
+
+#### The `ec_auth` token
+
+UCP leaves the format of `ec_auth` to the business, and the business must document it
+(`shopping/checkout/embedded.md`, "Authentication"). This extension's token is `v1.<payload>.<mac>`:
+
+- `<payload>` is the unpadded base64url encoding of the JSON object
+  `{"sc": "<sales channel id>", "t": "cart" | "checkout", "id": "<cart or checkout id>", "exp": <unix time>}`;
+- `<mac>` is the unpadded base64url HMAC-SHA256 of `v1.<payload>`, with the key
+  HMAC-SHA256(`APP_SECRET`, `swag-agentic-commerce/ucp-embedded-auth`).
+
+A token opens one page of one sales channel for one hour. Changing `APP_SECRET` invalidates every
+issued token. Only the shop can issue one: an Administration user with the `ucp.editor` privilege
+requests it with `POST /api/_admin/ucp/sales-channels/{salesChannelId}/embedded-auth` and the body
+`{"type": "checkout", "id": "<checkout id>"}`, and appends it to the page URL as `?ec_auth=<token>`.
+Checkout responses do not hand a token to agents yet, because the extension does not offer the
+embedded checkout to agents yet (no embedded service binding in `ucp.services`).
 
 Signed-request handling, idempotency, replay nonce storage, profile cache storage, OAuth state, and
 retired signing keys are owned by the SDK bundle. The plugin maps those contracts to Shopware sales

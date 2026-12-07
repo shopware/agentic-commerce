@@ -8,10 +8,14 @@ use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStat
 use Shopware\Core\Checkout\Order\Event\OrderStateMachineStateChangeEvent;
 use Shopware\Core\Checkout\Order\OrderStates;
 use Shopware\Core\Framework\Log\Package;
-use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
-/** @internal */
+/**
+ * Sends the order again on every change of its state or of its payment, because the business
+ * "MUST send full order entity on updates" (`shopping/order/index.md` "Events", Guidelines).
+ *
+ * @internal
+ */
 #[Package('after-sales')]
 final class OrderStateSubscriber implements EventSubscriberInterface
 {
@@ -25,7 +29,7 @@ final class OrderStateSubscriber implements EventSubscriberInterface
 
     /**
      * The checkout status of a placed order is read from its newest transaction, so a payment
-     * transition changes what `checkout.get` answers and the agent has to hear about it.
+     * transition changes what `checkout.get` answers and the platform has to hear about it.
      *
      * @var list<string>
      */
@@ -45,7 +49,6 @@ final class OrderStateSubscriber implements EventSubscriberInterface
     ];
 
     public function __construct(
-        private readonly CheckoutCompletionStoreInterface $completionStore,
         private readonly OrderWebhookEmitter $webhookEmitter,
     ) {
     }
@@ -68,11 +71,7 @@ final class OrderStateSubscriber implements EventSubscriberInterface
     public function onOrderStateChanged(OrderStateMachineStateChangeEvent $event): void
     {
         $order = $event->getOrder();
-        $checkoutId = $this->completionStore->completedCheckoutId($order->getId());
-        if (null === $checkoutId) {
-            return;
-        }
 
-        $this->webhookEmitter->publish('order.updated', $order, $checkoutId, $event->getContext());
+        $this->webhookEmitter->emit($order->getId(), $order->getSalesChannelId());
     }
 }

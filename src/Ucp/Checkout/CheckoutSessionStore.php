@@ -18,6 +18,7 @@ final class CheckoutSessionStore
     private const PAYLOAD_KEY = 'swagAgenticCommerce';
     private const CHECKOUT_KEY = 'ucpCheckout';
     private const CONTEXT_TOKEN_KEY = 'shopwareContextToken';
+    private const CHECKOUT_ID_KEY = 'ucpCheckoutId';
     private const STATUS_KEY = 'status';
     private const STATUS_OPEN = 'open';
     private const STATUS_CANCELED = 'canceled';
@@ -58,7 +59,7 @@ final class CheckoutSessionStore
         $this->saveUnderCheckoutId(
             $context,
             $checkoutId,
-            $this->metadata($context, $canceled ? self::STATUS_CANCELED : self::STATUS_OPEN, $buyer, $billingAddress, $shippingAddress),
+            $this->metadata($checkoutId ?? $context->getToken(), $context, $canceled ? self::STATUS_CANCELED : self::STATUS_OPEN, $buyer, $billingAddress, $shippingAddress),
         );
     }
 
@@ -79,7 +80,7 @@ final class CheckoutSessionStore
         CompletionPaymentResult $payment,
     ): void {
         $metadata = [
-            ...$this->metadata($context, $payment->status->value, $buyer, $billingAddress, $shippingAddress),
+            ...$this->metadata($checkoutId, $context, $payment->status->value, $buyer, $billingAddress, $shippingAddress),
             self::ORDER_ID_KEY => $order->getId(),
             self::ORDER_DEEP_LINK_CODE_KEY => $order->getDeepLinkCode(),
             ...$payment->sessionData(),
@@ -94,11 +95,14 @@ final class CheckoutSessionStore
      *
      * @return array<string, mixed>
      */
-    private function metadata(SalesChannelContext $context, string $status, ?Buyer $buyer, ?array $billingAddress, ?array $shippingAddress): array
+    private function metadata(string $checkoutId, SalesChannelContext $context, string $status, ?Buyer $buyer, ?array $billingAddress, ?array $shippingAddress): array
     {
         $metadata = [
             self::STATUS_KEY => $status,
             self::CONTEXT_TOKEN_KEY => $context->getToken(),
+            // The token moves on with guest registration, so an order placed under it later still
+            // needs to know which checkout it completes.
+            self::CHECKOUT_ID_KEY => $checkoutId,
             'buyer' => null === $buyer ? null : [
                 'email' => $buyer->email,
                 'firstName' => $buyer->firstName,
@@ -183,6 +187,20 @@ final class CheckoutSessionStore
     public function contextToken(array $metadata, string $fallbackToken): string
     {
         return $this->storedContextToken($metadata) ?? $fallbackToken;
+    }
+
+    /**
+     * The checkout the session belongs to. A session written without the key, by a plugin version
+     * before it, falls back to the context token of its last save, which was the checkout id until
+     * guest registration rotated the token.
+     *
+     * @param array<string, mixed> $metadata
+     */
+    public function checkoutId(array $metadata): ?string
+    {
+        $checkoutId = $metadata[self::CHECKOUT_ID_KEY] ?? null;
+
+        return \is_string($checkoutId) && '' !== $checkoutId ? $checkoutId : $this->storedContextToken($metadata);
     }
 
     /**

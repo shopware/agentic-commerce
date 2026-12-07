@@ -22,7 +22,7 @@ export const knownBlockers: KnownBlocker[] = [
     },
     {
         key: 'D5',
-        description: 'The MCP tools read the request from payload, where the MCP binding of UCP 2026-08-25 sends it in checkout or cart with an id and meta, so a spec-conformant create_checkout is refused with "$.line_items is required". The idempotency key is read only from the HTTP request, not from meta. tools/list offers no get_product.',
+        description: 'tools/list offers no get_product, which the catalog MCP binding of UCP 2026-08-25 defines.',
         owner: 'dgrothaus-sw',
         issueUrl: 'https://github.com/shopware/agentic-commerce/issues/329',
         reviewBy: '2026-12-31',
@@ -147,34 +147,6 @@ export const knownBlockers: KnownBlocker[] = [
         reviewBy: '2026-12-31',
     },
     {
-        key: 'D28',
-        description: 'The SDK signs order webhooks over @method, @target-uri and content-digest and adds alg, where UCP 2026-08-25 signs them by REST request signing over @method, @authority, @path, ucp-agent, content-digest and content-type without alg. A platform that verifies by the UCP routine treats the webhook as unsigned.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/agentic-commerce-alliance/ucp-php-sdk/issues/240',
-        reviewBy: '2026-12-31',
-    },
-    {
-        key: 'D29',
-        description: 'The SDK derives Webhook-Id from the event name and the order id, so every order.updated webhook of an order repeats the first one\'s id, where UCP 2026-08-25 asks for a unique event identifier in the format uuid.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/agentic-commerce-alliance/ucp-php-sdk/issues/241',
-        reviewBy: '2026-12-31',
-    },
-    {
-        key: 'D30',
-        description: 'On a sales channel without a profile domain, the order.updated webhook carries no UCP-Agent header and an order permalink_url without a host, because OrderStateSubscriber passes an empty base URI.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/shopware/agentic-commerce/issues/332',
-        reviewBy: '2026-12-31',
-    },
-    {
-        key: 'D31',
-        description: 'Order webhooks go only to the merchant\'s webhook URL override, never to the webhook_url that the agent publishes for the order capability. Their body is {event, order_id, order}, where UCP 2026-08-25 sends the order itself.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/shopware/agentic-commerce/issues/280',
-        reviewBy: '2026-12-31',
-    },
-    {
         key: 'D32',
         description: 'The SDK serves the REST shopping routes also when rest is not among the enabled transports, so a channel with only a2a still creates carts over REST. Only the A2A and embedded controllers check their transport.',
         owner: 'dgrothaus-sw',
@@ -183,7 +155,7 @@ export const knownBlockers: KnownBlocker[] = [
     },
     {
         key: 'D36',
-        description: 'The SDK answers checkout operations with an empty ucp.services, also when the embedded transport is enabled, where UCP 2026-08-25 requires an embedded service binding with config.delegate in the checkout response for a checkout that can be embedded.',
+        description: 'Checkout responses carry no ucp.services, also when the embedded transport is enabled, where UCP 2026-08-25 requires an embedded service binding with config.delegate in the checkout response for a checkout that can be embedded. The SDK envelope has no member for it, and the plugin cannot advertise one honestly before its embedded page speaks the Embedded Protocol (D37).',
         owner: 'dgrothaus-sw',
         issueUrl: 'https://github.com/agentic-commerce-alliance/ucp-php-sdk/issues/243',
         reviewBy: '2026-12-31',

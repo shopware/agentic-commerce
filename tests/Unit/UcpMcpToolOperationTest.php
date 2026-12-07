@@ -17,7 +17,13 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCancelTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCompleteTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCreateTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutGetTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutUpdateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpMcpToolContext;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpOrderGetTool;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
@@ -36,8 +42,12 @@ use Ucp\Sdk\Kernel\ResponseEnvelopeAssembler;
 use Ucp\Sdk\Kernel\UcpKernel;
 use Ucp\Sdk\Module\CartModule;
 use Ucp\Sdk\Module\CatalogModule;
+use Ucp\Sdk\Module\CheckoutModule;
+use Ucp\Sdk\Module\OrderModule;
 use Ucp\Sdk\Provider\CartProviderInterface;
 use Ucp\Sdk\Provider\CatalogProviderInterface;
+use Ucp\Sdk\Provider\CheckoutProviderInterface;
+use Ucp\Sdk\Provider\OrderProviderInterface;
 use Ucp\Sdk\Service\DiagnosticLoggerInterface;
 use Ucp\Sdk\Service\PublicRequestUriResolverInterface;
 use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
@@ -55,6 +65,12 @@ use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 #[CoversClass(UcpCartUpdateTool::class)]
 #[CoversClass(UcpCatalogLookupTool::class)]
 #[CoversClass(UcpCatalogSearchTool::class)]
+#[CoversClass(UcpCheckoutCancelTool::class)]
+#[CoversClass(UcpCheckoutCompleteTool::class)]
+#[CoversClass(UcpCheckoutCreateTool::class)]
+#[CoversClass(UcpCheckoutGetTool::class)]
+#[CoversClass(UcpCheckoutUpdateTool::class)]
+#[CoversClass(UcpOrderGetTool::class)]
 final class UcpMcpToolOperationTest extends TestCase
 {
     private const META = ['ucp-agent' => ['profile' => 'https://agent.example/profile']];
@@ -68,6 +84,8 @@ final class UcpMcpToolOperationTest extends TestCase
         $binding = new McpTransportBinding(new OperationRegistry([
             new CatalogModule($this->createMock(CatalogProviderInterface::class)),
             new CartModule($this->createMock(CartProviderInterface::class)),
+            new CheckoutModule($this->createMock(CheckoutProviderInterface::class)),
+            new OrderModule($this->createMock(OrderProviderInterface::class)),
         ]));
 
         $stage = $this->createMock(PipelineStageInterface::class);
@@ -157,6 +175,54 @@ final class UcpMcpToolOperationTest extends TestCase
             ['meta' => self::META, 'id' => 'cart-1', 'dryRun' => false],
             'cancel_cart',
             'cart-1',
+            [],
+        ];
+        yield 'create_checkout sends the checkout' => [
+            static fn (UcpMcpToolContext $context) => (new UcpCheckoutCreateTool($context))(self::META, ['line_items' => [['item' => ['id' => 'p-1'], 'quantity' => 1]]]),
+            'create_checkout',
+            ['meta' => self::META, 'checkout' => ['line_items' => [['item' => ['id' => 'p-1'], 'quantity' => 1]]]],
+            'create_checkout',
+            null,
+            ['line_items' => [['item' => ['id' => 'p-1'], 'quantity' => 1]]],
+        ];
+        yield 'get_checkout sends the checkout id' => [
+            static fn (UcpMcpToolContext $context) => (new UcpCheckoutGetTool($context))(self::META, 'checkout-1'),
+            'get_checkout',
+            ['meta' => self::META, 'id' => 'checkout-1'],
+            'get_checkout',
+            'checkout-1',
+            [],
+        ];
+        yield 'update_checkout sends the checkout id and the checkout' => [
+            static fn (UcpMcpToolContext $context) => (new UcpCheckoutUpdateTool($context))(self::META, 'checkout-1', ['line_items' => [], 'discounts' => ['codes' => ['SAVE10']]]),
+            'update_checkout',
+            ['meta' => self::META, 'id' => 'checkout-1', 'checkout' => ['line_items' => [], 'discounts' => ['codes' => ['SAVE10']]]],
+            'update_checkout',
+            'checkout-1',
+            ['line_items' => [], 'discounts' => ['codes' => ['SAVE10']]],
+        ];
+        yield 'complete_checkout sends the checkout id and the payment' => [
+            static fn (UcpMcpToolContext $context) => (new UcpCheckoutCompleteTool($context))(self::META, 'checkout-1', ['payment' => ['instruments' => [['id' => 'i-1', 'handler_id' => 'invoice', 'type' => 'offline']]]]),
+            'complete_checkout',
+            ['meta' => self::META, 'id' => 'checkout-1', 'checkout' => ['payment' => ['instruments' => [['id' => 'i-1', 'handler_id' => 'invoice', 'type' => 'offline']]]]],
+            'complete_checkout',
+            'checkout-1',
+            ['payment' => ['instruments' => [['id' => 'i-1', 'handler_id' => 'invoice', 'type' => 'offline']]]],
+        ];
+        yield 'cancel_checkout sends the checkout id' => [
+            static fn (UcpMcpToolContext $context) => (new UcpCheckoutCancelTool($context))(self::META, 'checkout-1'),
+            'cancel_checkout',
+            ['meta' => self::META, 'id' => 'checkout-1'],
+            'cancel_checkout',
+            'checkout-1',
+            [],
+        ];
+        yield 'get_order sends the order id' => [
+            static fn (UcpMcpToolContext $context) => (new UcpOrderGetTool($context))(self::META, 'order-1'),
+            'get_order',
+            ['meta' => self::META, 'id' => 'order-1'],
+            'get_order',
+            'order-1',
             [],
         ];
     }
