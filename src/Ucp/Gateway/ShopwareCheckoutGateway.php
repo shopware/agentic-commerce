@@ -369,6 +369,19 @@ final class ShopwareCheckoutGateway
         $order = $this->orderGateway->getOrderForSalesChannelContext($orderId, $context, $metadata);
         $payment = CompletionPaymentResult::ofPlacedOrder($metadata, $order);
 
+        // shopping/checkout "Accepted completion": an Update during `complete_in_progress` leaves the
+        // checkout unchanged and answers with it and a recoverable error.
+        if ($payment->buyerPays) {
+            return $this->placedCheckout($order, $command->id, $context, $requestContext, $payment, [new Message(
+                MessageType::Error,
+                'The buyer is still paying the order. The checkout can be updated once that payment fails.',
+                'payment_in_progress',
+                null,
+                'plain',
+                MessageSeverity::Recoverable,
+            )]);
+        }
+
         if (!$payment->canBePaidAgain()) {
             throw new BusinessOutcomeException('checkout_immutable', 'Completed checkout sessions cannot be updated.');
         }

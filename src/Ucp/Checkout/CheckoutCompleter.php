@@ -16,6 +16,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\PaymentFailedMessage;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutMapper;
+use Swag\AgenticCommerce\Ucp\Order\OrderPlacedSubscriber;
 use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
 use Symfony\Component\Lock\LockFactory;
@@ -43,6 +44,14 @@ use Ucp\Sdk\Kernel\RequestContext;
 #[Package('checkout')]
 final class CheckoutCompleter
 {
+    /**
+     * Set on the order's context while this class places it, so that {@see OrderPlacedSubscriber}
+     * leaves an agent completion to this class.
+     */
+    public const AGENT_COMPLETION_STATE = 'swag-agentic-commerce-agent-completion';
+
+    public const LOCK_KEY_PREFIX = 'ucp.checkout.completion.';
+
     public function __construct(
         private readonly OrderGatewayInterface $orderGateway,
         private readonly ShopwareCheckoutMapper $mapper,
@@ -271,6 +280,8 @@ final class CheckoutCompleter
      */
     private function placeOrder(Cart $cart, SalesChannelContext $context, ?PaymentInstrument $instrument): array
     {
+        $frameworkContext = $context->getContext();
+        $frameworkContext->addState(self::AGENT_COMPLETION_STATE);
         try {
             return [$this->orderGateway->placeOrder($cart, $context, $instrument), null];
         } catch (CartException $exception) {
@@ -282,13 +293,15 @@ final class CheckoutCompleter
             // Shopware 6.5 and 6.6 capture a prepared payment inside the order route and keep the order when that fails.
             // Their payment processing skips a prepared handler, so paying again would report success without a capture.
             return [$this->orderGateway->getOrderForSalesChannelContext($orderId, $context), CompletionPaymentResult::failed(false)];
+        } finally {
+            $frameworkContext->removeState(self::AGENT_COMPLETION_STATE);
         }
     }
 
     private function lock(string $checkoutId, string $salesChannelId): LockInterface
     {
         $lock = $this->lockFactory->createLock(
-            'ucp.checkout.completion.'.$checkoutId.'.'.$salesChannelId,
+            self::LOCK_KEY_PREFIX.$checkoutId.'.'.$salesChannelId,
             300.0,
         );
 
