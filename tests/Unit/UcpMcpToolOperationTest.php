@@ -15,6 +15,7 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCancelTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCreateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartUpdateTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogGetProductTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCancelTool;
@@ -63,6 +64,7 @@ use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 #[CoversClass(UcpCartCreateTool::class)]
 #[CoversClass(UcpCartGetTool::class)]
 #[CoversClass(UcpCartUpdateTool::class)]
+#[CoversClass(UcpCatalogGetProductTool::class)]
 #[CoversClass(UcpCatalogLookupTool::class)]
 #[CoversClass(UcpCatalogSearchTool::class)]
 #[CoversClass(UcpCheckoutCancelTool::class)]
@@ -144,6 +146,14 @@ final class UcpMcpToolOperationTest extends TestCase
             'lookup_catalog',
             null,
             ['ids' => ['p-1', 'p-2']],
+        ];
+        yield 'get_product sends the id and the selected options' => [
+            static fn (UcpMcpToolContext $context) => (new UcpCatalogGetProductTool($context))(self::META, ['id' => 'p-1', 'selected' => [['name' => 'Color', 'label' => 'Red']]]),
+            'get_product',
+            ['meta' => self::META, 'catalog' => ['id' => 'p-1', 'selected' => [['name' => 'Color', 'label' => 'Red']]]],
+            'get_product',
+            null,
+            ['id' => 'p-1', 'selected' => [['name' => 'Color', 'label' => 'Red']]],
         ];
         yield 'create_cart sends the cart' => [
             static fn (UcpMcpToolContext $context) => (new UcpCartCreateTool($context))(self::META, ['line_items' => [['item' => ['id' => 'p-1'], 'quantity' => 1]]], false),
