@@ -11,7 +11,6 @@ use PHPUnit\Framework\TestCase;
 use Shopware\Core\Checkout\Cart\Error\Error;
 use Shopware\Core\Checkout\Promotion\Cart\Error\AutoPromotionNotFoundError;
 use Shopware\Core\Checkout\Promotion\Cart\Error\PromotionExcludedError;
-use Shopware\Core\Checkout\Promotion\Cart\Error\PromotionNotEligibleError;
 use Shopware\Core\Checkout\Promotion\Cart\Error\PromotionNotFoundError;
 use Swag\AgenticCommerce\Tests\Unit\CartErrorFixture;
 use Swag\AgenticCommerce\Ucp\Gateway\DiscountRejection;
@@ -21,6 +20,12 @@ use Ucp\Sdk\Domain\Common\MessageType;
 #[CoversClass(DiscountRejection::class)]
 final class DiscountRejectionTest extends TestCase
 {
+    /*
+     * `PromotionNotEligibleError` takes only its name in the older Shopware versions this plugin supports; the reason that
+     * ends up in the message key is newer, so its variants are built as `CartErrorFixture`s with the key
+     * and parameters the current core class reports.
+     */
+
     #[Test]
     #[DataProvider('rejections')]
     public function testAShopwarePromotionErrorIsReportedWithTheStandardRejectionCode(Error $error, string $expectedCode): void
@@ -40,10 +45,10 @@ final class DiscountRejectionTest extends TestCase
     public static function rejections(): iterable
     {
         yield 'promotion-not-found' => [new PromotionNotFoundError('SUMMER20'), 'discount_code_invalid'];
-        yield 'promotion-not-eligible-already-added' => [new PromotionNotEligibleError('SUMMER20', 'already-added', [], true), 'discount_code_already_applied'];
+        yield 'promotion-not-eligible-already-added' => [new CartErrorFixture(Error::LEVEL_NOTICE, 'Promotion SUMMER20 is not eligible', 'promotion-not-eligible-already-added', false, ['name' => 'SUMMER20']), 'discount_code_already_applied'];
         yield 'promotion-excluded' => [new PromotionExcludedError('Summer Sale'), 'discount_code_combination_disallowed'];
-        yield 'promotion-not-eligible-not-logged-in' => [new PromotionNotEligibleError('Summer Sale', 'not-logged-in'), 'discount_code_user_not_logged_in'];
-        yield 'promotion-not-eligible' => [new PromotionNotEligibleError('Summer Sale', null, ['rule-id']), 'discount_code_user_ineligible'];
+        yield 'promotion-not-eligible-not-logged-in' => [new CartErrorFixture(Error::LEVEL_NOTICE, 'Promotion Summer Sale is not eligible', 'promotion-not-eligible-not-logged-in', false, ['name' => 'Summer Sale']), 'discount_code_user_not_logged_in'];
+        yield 'promotion-not-eligible' => [new CartErrorFixture(Error::LEVEL_NOTICE, 'Promotion Summer Sale is not eligible', 'promotion-not-eligible', false, ['name' => 'Summer Sale']), 'discount_code_user_ineligible'];
     }
 
     #[Test]
@@ -58,8 +63,8 @@ final class DiscountRejectionTest extends TestCase
      */
     public static function unmappedErrors(): iterable
     {
-        yield 'promotion-not-eligible-already-redeemed' => [new PromotionNotEligibleError('SUMMER20', 'already-redeemed', [], true)];
-        yield 'promotion-not-eligible-specific-products' => [new PromotionNotEligibleError('Summer Sale', 'specific-products')];
+        yield 'promotion-not-eligible-already-redeemed' => [new CartErrorFixture(Error::LEVEL_NOTICE, 'Promotion SUMMER20 is not eligible', 'promotion-not-eligible-already-redeemed', false, ['name' => 'SUMMER20'])];
+        yield 'promotion-not-eligible-specific-products' => [new CartErrorFixture(Error::LEVEL_NOTICE, 'Promotion Summer Sale is not eligible', 'promotion-not-eligible-specific-products', false, ['name' => 'Summer Sale'])];
         yield 'auto-promotion-not-found' => [new AutoPromotionNotFoundError('Summer Sale')];
         yield 'an error of another module' => [new CartErrorFixture(Error::LEVEL_ERROR, 'Out of stock', 'product-stock-reached')];
     }
