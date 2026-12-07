@@ -57,6 +57,15 @@ final class EmbeddedResponseListener
             return;
         }
 
+        // Without frame ancestors the CSP below is `frame-ancestors 'self'`, so no host could frame
+        // the page: refuse it as plainly as a missing origin list, and EmbeddedSessionOffer offers
+        // no embedded session either.
+        if ([] === $config->embeddedFrameAncestors) {
+            $event->setResponse($this->forbidden('Embedded frame ancestors are not configured for this sales channel.'));
+
+            return;
+        }
+
         // A present-but-non-allowlisted Origin is rejected. An absent Origin is not
         // a denial signal: browsers omit the header on iframe and top-level GET
         // navigations, which is exactly how the embedded surface is loaded. Framing

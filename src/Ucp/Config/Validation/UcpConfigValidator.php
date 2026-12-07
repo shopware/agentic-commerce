@@ -259,7 +259,7 @@ class UcpConfigValidator
             $add(
                 Severity::Warning,
                 'embedded_frame_ancestors_missing',
-                'embeddedAllowedOrigins is set but embeddedFrameAncestors is empty; the embedded page will be blocked from framing by CSP.',
+                'embeddedAllowedOrigins is set but embeddedFrameAncestors is empty; no embedded session is offered and every embedded page load is refused.',
                 \sprintf('bin/console ucp:config:set --sales-channel=%s --embedded-frame-ancestors=<origin>', $salesChannelId),
             );
 

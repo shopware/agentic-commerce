@@ -1057,7 +1057,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
             new HttpRequest('POST', 'https://shop.test/ucp/checkout-sessions'),
             $configured->toBuilder()
                 ->withTenantId('sales-channel-id')
-                ->withTransport($configured->transport->withEnabled([Transport::Rest, Transport::Embedded], [])->withAllowedEmbeddedOrigins(['https://host.example']))
+                ->withTransport($configured->transport->withEnabled([Transport::Rest, Transport::Embedded], [])->withAllowedEmbeddedOrigins(['https://host.example'])->withEmbeddedFrameAncestors(['https://host.example']))
                 ->build(),
             'request-id',
         );
