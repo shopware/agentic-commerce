@@ -84,20 +84,6 @@ export function resolvePluginDir(): string {
     return pluginDir;
 }
 
-/**
- * Whether the SDK v1 integration branch still keeps `relativePath` out of the service container,
- * as listed in `src/Resources/config/sdk_v1_pending.php`. Always false where that file does not
- * exist, so a guard skipped on it runs again once the slice is ported or the branch reaches main.
- */
-export function isParkedForSdkV1(relativePath: string): boolean {
-    const pendingFile = path.join(resolvePluginDir(), 'src', 'Resources', 'config', 'sdk_v1_pending.php');
-    if (!fs.existsSync(pendingFile)) {
-        return false;
-    }
-
-    return fs.readFileSync(pendingFile, 'utf8').includes(`'${relativePath}'`);
-}
-
 export function readUcpProtocolVersion(): string {
     const source = fs.readFileSync(path.join(resolvePluginDir(), 'src', 'Ucp', 'UcpProtocol.php'), 'utf8');
     const match = source.match(/const VERSION = '(\d{4}-\d{2}-\d{2})'/);

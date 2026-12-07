@@ -3,13 +3,12 @@ import { expect, test } from '@fixtures/AcceptanceTest';
 import { advertisedTransports, fetchDiscoveryDocument } from '@services/discovery';
 import { MCP_STRUCTURED_CONTENT_REVISION, openMcpSession, STORE_API_MCP_MISSING, toolOutput } from '@services/mcpSession';
 import { CHECKOUT_SESSIONS_PATH } from '@services/shoppingRoutes';
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- typescript-eslint does not see the {@link} reference below
-import type { knownBlockers } from '../../known-blockers';
 
-/** The binding's tools minus get_product, which the plugin does not offer yet (known blocker D5 in {@link knownBlockers}). */
+/** Every tool of the UCP shopping MCP binding the plugin offers. */
 const OFFERED_UCP_SHOPPING_TOOLS = [
     'search_catalog',
     'lookup_catalog',
+    'get_product',
     'create_cart',
     'get_cart',
     'update_cart',

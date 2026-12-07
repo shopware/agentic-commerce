@@ -78,6 +78,7 @@ final class UcpMcpToolDryRunContractTest extends TestCase
     {
         foreach ([
             'UcpCartGetTool',
+            'UcpCatalogGetProductTool',
             'UcpCatalogLookupTool',
             'UcpCatalogSearchTool',
             'UcpCheckoutGetTool',
@@ -138,6 +139,7 @@ final class UcpMcpToolDryRunContractTest extends TestCase
     {
         yield 'search_catalog' => ['UcpCatalogSearchTool', 'search_catalog'];
         yield 'lookup_catalog' => ['UcpCatalogLookupTool', 'lookup_catalog'];
+        yield 'get_product' => ['UcpCatalogGetProductTool', 'get_product'];
         yield 'create_cart' => ['UcpCartCreateTool', 'create_cart'];
         yield 'get_cart' => ['UcpCartGetTool', 'get_cart'];
         yield 'update_cart' => ['UcpCartUpdateTool', 'update_cart'];

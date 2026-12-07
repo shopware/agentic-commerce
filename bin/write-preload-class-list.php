@@ -28,35 +28,21 @@ if (false === $pluginDir || !is_dir($pluginDir.'/src')) {
 require $argv[2];
 
 /**
- * @param list<string> $excludedFiles real paths
- *
  * @return list<class-string>
  */
-function classesBelow(string $directory, ?string $excludedPattern = null, array $excludedFiles = []): array
+function classesBelow(string $directory, ?string $excludedPattern = null): array
 {
     $generator = new ClassMapGenerator();
     $generator->scanPaths($directory, $excludedPattern);
-    $classes = array_keys(array_filter(
-        $generator->getClassMap()->getMap(),
-        static fn (string $file): bool => !\in_array(realpath($file), $excludedFiles, true),
-    ));
+    $classes = array_keys($generator->getClassMap()->getMap());
     sort($classes, \SORT_STRING);
 
     return $classes;
 }
 
-// Code pending the SDK v1 migration does not compile against the bundled SDK and is not wired, so
-// preloading it could only kill the update; see src/Resources/config/sdk_v1_pending.php.
-$pendingListFile = $pluginDir.'/src/Resources/config/sdk_v1_pending.php';
-$pendingFiles = is_file($pendingListFile) ? array_values(array_filter(array_map(
-    static fn (string $path): string|false => realpath($pluginDir.'/'.$path),
-    (require $pendingListFile)['src'],
-), 'is_string')) : [];
-
 $pluginClasses = classesBelow(
     $pluginDir.'/src',
     '{^'.preg_quote($pluginDir.'/src/Ucp/Test/', '}').'}',
-    $pendingFiles,
 );
 
 $sdkClasses = [];

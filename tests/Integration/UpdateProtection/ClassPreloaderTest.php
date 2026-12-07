@@ -83,18 +83,8 @@ final class ClassPreloaderTest extends TestCase
         $generator = new ClassMapGenerator();
         $generator->scanPaths($pluginRoot.'/src', '{/(Ucp/Test|Resources/app)/}');
 
-        // The archive leaves out code pending the SDK v1 migration as well; see
-        // bin/write-preload-class-list.php and src/Resources/config/sdk_v1_pending.php.
-        $pendingFiles = array_map(
-            static fn (string $path): string|false => realpath($pluginRoot.'/'.$path),
-            (require $pluginRoot.'/src/Resources/config/sdk_v1_pending.php')['src'],
-        );
-
         /** @var list<class-string> $classNames */
-        $classNames = array_keys(array_filter(
-            $generator->getClassMap()->getMap(),
-            static fn (string $file): bool => !\in_array(realpath($file), $pendingFiles, true),
-        ));
+        $classNames = array_keys($generator->getClassMap()->getMap());
         sort($classNames);
 
         return $classNames;

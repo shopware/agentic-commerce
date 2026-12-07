@@ -9,15 +9,21 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Checkout\Cart\Event\CheckoutOrderPlacedEvent;
 use Shopware\Core\Framework\Test\TestCaseBase\EventDispatcherBehaviour;
+use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
+use Swag\AgenticCommerce\Ucp\Test\StaticAgentProfileFetcher;
 use Symfony\Component\HttpFoundation\Response;
+use Ucp\Sdk\Domain\Common\JsonObject;
+use Ucp\Sdk\Domain\Profile\PlatformProfile;
+use Ucp\Sdk\Domain\Profile\ProfileEntity;
 
 /**
  * Drives the buyer side of the checkout handoff through the booted kernel: the agent creates a
  * checkout session, the buyer adopts its context token over the Store API, registers as a guest
  * (which rotates the token) and places the order — the way a storefront behind `continue_url`
- * does. The checkout must then read `completed` without `checkout.complete` ever being called.
+ * does. The checkout must then read `completed` without `checkout.complete` ever being called, and
+ * the order belongs to the platform that created the checkout.
  *
  * @internal
  */
@@ -29,10 +35,14 @@ final class UcpBuyerPlacedOrderTest extends TestCase
     /** A shipping method with a postal address of `types/postal_address.json`. */
     private const SHIPPING = ['methods' => [['type' => 'shipping', 'destinations' => [['street_address' => 'Kernel Street 1', 'address_locality' => 'Berlin', 'postal_code' => '12345', 'address_country' => 'DE']]]]];
 
+    /** Where the creating platform asks for order events (`shopping/order/index.md`, "Webhook URL Configuration"). */
+    private const PLATFORM_WEBHOOK_URL = 'https://platform.example/ucp-order-webhooks';
+
     #[Test]
     public function testABuyerPlacedOrderCompletesTheCheckout(): void
     {
         $this->configureUcpRuntime();
+        $platform = $this->platformPublishingAnOrderWebhook();
         $productId = $this->seedStorefrontProduct('Buyer Placed Album', 'UCP-IT-BUYER');
 
         $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', [
@@ -61,7 +71,24 @@ final class UcpBuyerPlacedOrderTest extends TestCase
         self::assertSame($orderId, $checkout['order']['id'] ?? null, 'Expected the completed checkout to carry the buyer\'s order.');
         self::assertNotEmpty($checkout['line_items'], 'Expected the completed checkout to carry the order line items.');
 
-        // No platform placed this order, so it has no platform read (MM11).
+        // The order belongs to the platform that created the checkout, as if it had completed it (O15):
+        // its read is served to that platform's verified signature, and its webhook goes to that
+        // platform under the business profile the checkout was created with.
+        $runtimeConfig = static::getContainer()->get(ShopwareRuntimeConfigResolver::class)->forChannel(
+            static::getContainer()->get(UcpConfigService::class)->getConfig($this->ucpSalesChannelId),
+            $this->ucpSalesChannelId,
+            $this->ucpDomain,
+        );
+        self::assertNotNull($runtimeConfig);
+        self::assertSame(
+            ['platform_scope' => $platform->scopeHash(), 'order_webhook_url' => self::PLATFORM_WEBHOOK_URL, 'business_base_uri' => $runtimeConfig->protocol->baseUri],
+            static::getContainer()->get(Connection::class)->fetchAssociative(
+                'SELECT platform_scope, order_webhook_url, business_base_uri FROM swag_agentic_commerce_ucp_checkout_completion WHERE checkout_id = :checkoutId',
+                ['checkoutId' => $checkoutId],
+            ),
+        );
+
+        // This request carries no signature, so even the creating platform reads nothing.
         $orderRead = $this->decode($this->ucpRequest('GET', '/ucp/v1/orders/'.$orderId));
         self::assertSame('not_found', $orderRead['messages'][0]['code'] ?? null);
         self::assertArrayNotHasKey('id', $orderRead);
@@ -127,13 +154,14 @@ final class UcpBuyerPlacedOrderTest extends TestCase
     }
 
     #[Test]
-    public function testTheWebhookOfABuyerPlacedOrderWaitsInTheMessageQueue(): void
+    public function testTheWebhookOfABuyerPlacedOrderWaitsInTheMessageQueueForThePlatformThatCreatedTheCheckout(): void
     {
         $this->configureUcpRuntime();
         static::getContainer()->get(UcpConfigService::class)->saveConfig(
             ['webhookUrlOverride' => 'https://'.parse_url($this->ucpDomain, \PHP_URL_HOST).'/agent-webhook'],
             $this->ucpSalesChannelId,
         );
+        $this->platformPublishingAnOrderWebhook();
         $productId = $this->seedStorefrontProduct('Queued Webhook Album', 'UCP-IT-QUEUED');
 
         $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', [
@@ -151,6 +179,38 @@ final class UcpBuyerPlacedOrderTest extends TestCase
             ['orderId' => '%'.$this->decode($order)['id'].'%', 'message' => '%OrderWebhookMessage%'],
         );
         self::assertCount(1, $queuedWebhooks, 'Expected the order request to queue one webhook instead of sending it.');
+        // Matched without slashes: a JSON-encoded body escapes them.
+        self::assertStringContainsString('platform.example', $queuedWebhooks[0], 'Expected the webhook to go to the platform that created the checkout.');
+        self::assertStringContainsString('ucp-order-webhooks', $queuedWebhooks[0]);
+        self::assertStringNotContainsString('agent-webhook', $queuedWebhooks[0], 'The channel override is only the fallback for a platform that publishes no webhook URL.');
+    }
+
+    /**
+     * The calling platform's profile, which the test profile fetcher answers every request with:
+     * the merchant's own capabilities, with the order capability's `config.webhook_url` set
+     * (`order.json#/$defs/platform_schema`).
+     */
+    private function platformPublishingAnOrderWebhook(): PlatformProfile
+    {
+        $profile = $this->buildMerchantProfile();
+        $capabilities = $profile->capabilities;
+        $order = $capabilities['dev.ucp.shopping.order'][0] ?? null;
+        self::assertInstanceOf(ProfileEntity::class, $order, 'Expected the merchant profile to offer the order capability.');
+        $capabilities['dev.ucp.shopping.order'] = [new ProfileEntity(
+            $order->name,
+            $order->version,
+            $order->id,
+            $order->spec,
+            $order->schema,
+            new JsonObject(['webhook_url' => self::PLATFORM_WEBHOOK_URL] + ($order->config?->members ?? [])),
+            $order->extends,
+            $order->members,
+        )];
+
+        $platform = new PlatformProfile($profile->uri, $profile->version, $profile->services, $capabilities, $profile->paymentHandlers);
+        static::getContainer()->get(StaticAgentProfileFetcher::class)->setProfile($platform);
+
+        return $platform;
     }
 
     #[Test]

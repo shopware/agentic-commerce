@@ -37,6 +37,7 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Order\OrderPlacedSubscriber;
+use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookMessage;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
@@ -66,6 +67,8 @@ final class OrderPlacedSubscriberTest extends TestCase
     private array $metadata = [];
 
     private ?string $completedOrderId = null;
+
+    private ?OrderPlatform $recordedPlatform = null;
 
     private ?\Throwable $completionFailure = null;
 
@@ -127,11 +130,33 @@ final class OrderPlacedSubscriberTest extends TestCase
     }
 
     #[Test]
-    public function testTheOrderWebhookGoesToTheOverrideUnderTheChannelsDomain(): void
+    public function testTheCompletionRecordsThePlatformThatCreatedTheCheckout(): void
+    {
+        $this->metadata['platform'] = ['scope' => 'platform-scope', 'webhookUrl' => 'https://platform.example/orders', 'businessBaseUri' => 'https://ucp.shop.example'];
+
+        $this->subscriber()->onOrderPlaced($this->event($this->order()));
+
+        self::assertEquals(new OrderPlatform('platform-scope', 'https://platform.example/orders', 'https://ucp.shop.example'), $this->recordedPlatform);
+    }
+
+    #[Test]
+    public function testTheOrderWebhookGoesToThePlatformThatCreatedTheCheckout(): void
+    {
+        $this->metadata['platform'] = ['scope' => 'platform-scope', 'webhookUrl' => 'https://platform.example/orders', 'businessBaseUri' => 'https://ucp.shop.example'];
+        $queued = [];
+
+        $this->subscriber($queued)->onOrderPlaced($this->event($this->order()));
+
+        self::assertEquals([new OrderWebhookMessage(self::ORDER_ID, self::SALES_CHANNEL_ID, 'https://platform.example/orders', 'https://ucp.shop.example')], $queued);
+    }
+
+    #[Test]
+    public function testTheOrderWebhookOfASessionWithoutAPlatformGoesToTheOverrideUnderTheChannelsDomain(): void
     {
         $queued = [];
         $this->subscriber($queued)->onOrderPlaced($this->event($this->order()));
 
+        self::assertNull($this->recordedPlatform);
         self::assertEquals([new OrderWebhookMessage(self::ORDER_ID, self::SALES_CHANNEL_ID, self::WEBHOOK_URL, self::SHOP_URL)], $queued);
     }
 
@@ -273,15 +298,16 @@ final class OrderPlacedSubscriberTest extends TestCase
 
             return $this->completedOrderId;
         });
-        $completionStore->method('complete')->willReturnCallback(function (string $checkoutId, string $orderId): void {
+        $completionStore->method('complete')->willReturnCallback(function (string $checkoutId, string $orderId, ?OrderPlatform $platform = null): void {
             if (null !== $this->completionFailure) {
                 throw $this->completionFailure;
             }
             $this->calls[] = 'complete';
             $this->completedOrderId = $orderId;
+            $this->recordedPlatform = $platform;
         });
         $completionStore->method('completedCheckoutId')->willReturnCallback(fn (): ?string => null === $this->completedOrderId ? null : self::CHECKOUT_ID);
-        $completionStore->method('orderPlatform')->willReturn(null);
+        $completionStore->method('orderPlatform')->willReturnCallback(fn (): ?OrderPlatform => $this->recordedPlatform);
 
         $configRepository = $this->createMock(UcpConfigRepositoryInterface::class);
         $configRepository->method('find')->willReturn(UcpConfig::fromArray(['agentAllowlist' => ['agent.example'], 'webhookUrlOverride' => self::WEBHOOK_URL]));
