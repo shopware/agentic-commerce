@@ -42,6 +42,7 @@ final class ShopwareCartMapper
     public function toCart(ShopwareCart $cart, SalesChannelContext $context, ?array $submittedCodes = null, ?string $continueUrl = null, ?EmbeddedSession $embedded = null): Cart
     {
         $currency = $context->getCurrency()->getIsoCode();
+        $discounts = $this->discounts($cart, $currency, $submittedCodes);
 
         return new Cart(
             $cart->getToken() ?: $context->getToken(),
@@ -52,9 +53,9 @@ final class ShopwareCartMapper
             null,
             null,
             null,
-            $this->discounts($cart, $currency, $submittedCodes),
+            $discounts,
             null,
-            $this->messages($cart),
+            $this->messages($cart, $discounts->codes ?? []),
             continueUrl: $continueUrl,
             embedded: $embedded,
         );
@@ -175,15 +176,26 @@ final class ShopwareCartMapper
     /**
      * Shopware's cart errors, as UCP messages. A promotion that applied successfully is itself a
      * persistent notice here, so the level, not the presence of an error, decides the type.
-     * `getMessageKey()` stays the code: UCP's codes are freeform strings by specification.
+     * A rejected discount code becomes the warning the discount extension names
+     * (`DiscountRejection`). Any other error keeps `getMessageKey()` as its code: UCP's codes are
+     * freeform strings by specification.
+     *
+     * @param list<string> $codes the codes reported in `discounts.codes`
      *
      * @return list<Message>
      */
-    private function messages(ShopwareCart $cart): array
+    private function messages(ShopwareCart $cart, array $codes): array
     {
         $messages = [];
 
         foreach ($cart->getErrors() as $error) {
+            $rejection = DiscountRejection::messageFor($error, $codes);
+            if (null !== $rejection) {
+                $messages[] = $rejection;
+
+                continue;
+            }
+
             $isError = Error::LEVEL_ERROR === $error->getLevel();
 
             $messages[] = new Message(

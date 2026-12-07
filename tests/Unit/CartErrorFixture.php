@@ -18,11 +18,15 @@ use Shopware\Core\Checkout\Cart\Error\Error;
  */
 final class CartErrorFixture extends Error
 {
+    /**
+     * @param array<string, mixed> $parameters
+     */
     public function __construct(
         private readonly int $level,
         string $message,
         private readonly string $messageKey,
         private readonly bool $blocksOrder = false,
+        private readonly array $parameters = [],
     ) {
         parent::__construct($message);
     }
@@ -49,7 +53,7 @@ final class CartErrorFixture extends Error
 
     public function getParameters(): array
     {
-        return [];
+        return $this->parameters;
     }
 
     /**
