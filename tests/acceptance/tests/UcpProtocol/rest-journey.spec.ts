@@ -18,7 +18,14 @@ test.describe('REST shopping journey @UcpProtocol', () => {
 
             const orderRead = await agent.rest.send('GET', `/ucp/v1/orders/${placedOrder.id}`);
             expect(orderRead.status(), await orderRead.text()).toBe(200);
-            expect(((await orderRead.json()) as { id: string }).id, 'the agent reads the order it placed').toBe(placedOrder.id);
+            const order = (await orderRead.json()) as { id: string, line_items: { id: string, quantity: { total: number } }[], fulfillment: { expectations: unknown[] } };
+            expect(order.id, 'the agent reads the order it placed').toBe(placedOrder.id);
+            // shopping/order/index.md, "Expectations": the open delivery is where and how the items go.
+            expect(order.fulfillment.expectations).toEqual([expect.objectContaining({
+                method_type: 'shipping',
+                line_items: order.line_items.map(line => ({ id: line.id, quantity: line.quantity.total })),
+                destination: expect.objectContaining({ street_address: expect.any(String), address_country: expect.any(String) }),
+            })]);
 
             return placedOrder.id;
         });
