@@ -10,15 +10,44 @@ pre-release tag runs the same workflow for a test build instead, see
 Prepare a release in a pull request by updating:
 
 - `composer.json` (`version`), which is the Store release source of truth;
-- `CHANGELOG.md` and `CHANGELOG_de-DE.md`, renaming their `# next version` heading to `# <version>`.
+- `CHANGELOG.md` and `CHANGELOG_de-DE.md`, renaming their `# next version` heading to `# <version>`;
+- the `^1.5` constraint in `README.md` (_Installation_) and in the Packagist bullet of both
+  changelogs, when the first release on Packagist is not a 1.5 release.
 
 After merging and waiting for the `main` CI run, dispatch a packaging-only run first. Enable
-`publish` only after that succeeds. Publishing uploads the ZIP to the Shopware Store and creates the
-version tag and GitHub release. It does not update the Store listing metadata or remove the Beta
-label.
+`publish` only after that succeeds. Publishing uploads the ZIP to the Shopware Store, creates the
+version tag and GitHub release, and then has Packagist read the new tag. It does not update the
+Store listing metadata, such as its description or a beta label.
 
-Repository administrators must configure `SHOPWARE_CLI_ACCOUNT_CLIENT_ID` and
-`SHOPWARE_CLI_ACCOUNT_CLIENT_SECRET` as GitHub Actions secrets before publishing.
+Repository administrators must configure these GitHub Actions secrets before publishing:
+
+- `SHOPWARE_CLI_ACCOUNT_CLIENT_ID` and `SHOPWARE_CLI_ACCOUNT_CLIENT_SECRET` for the Store upload;
+- `PACKAGIST_USERNAME` and `PACKAGIST_API_TOKEN` for Packagist: the user name and safe API token of
+  the shared Shopware Packagist account, not of a person, so releases keep working when maintainers
+  change. That account also submits the package.
+
+A publishing run stops before the Store upload when one of the Packagist secrets is missing or the
+package is not on Packagist yet.
+
+## Packagist
+
+`shopware/agentic-commerce` on Packagist is the Git source of a release tag, so every release is
+available through `composer require` with the same version as in the Store. `.gitattributes` keeps
+it to the files of the Store archive, but it carries no bundled SDK and no compiled Administration:
+Composer resolves the SDK from the pin in `composer.json`, and the project builds the
+Administration. In `vendor/` the extension tells Shopware to run no Composer, so installing,
+updating and uninstalling leave the project's `composer.json` alone. The `composer-install` job in
+`ci.yml` proves that path on every pull request on the newest 6.5, 6.6 and 6.7 release.
+
+The `packagist-publish` job in `store-release.yml` runs after the tag exists. It asks Packagist to
+read the repository and fails when Composer's metadata does not list the version within ten minutes.
+The Store upload and the tag are done by then, so re-run only that job when it fails.
+
+The package has to exist on Packagist before the first release that publishes to it. Submit
+`https://github.com/shopware/agentic-commerce` on Packagist directly before that release, because
+Packagist imports every existing tag on submission and offers the newest one until the release
+lands. Packagist skips a tag whose `composer.json` declares another `version`, so pre-release tags
+such as `v1.3.1-rc.1`, which carry the version of the last release, never reach it.
 
 ## Pre-releases for testing
 
@@ -174,7 +203,8 @@ archive ships a `vendor/` or loses the bundled SDK, the manifest changes or the 
 Moving the SDK pin is therefore a change to the shipped code like any other: the next release
 bundles the new version, and the update protection in `src/UpdateProtection/` keeps the request that
 extracts it from mixing classes of two versions. Another copy of the SDK in the shop's root
-`vendor/` does not matter, because the bundled copy always wins.
+`vendor/` does not matter to the archive, because its bundled copy always wins. A Packagist install
+has no bundled copy and uses the SDK in `vendor/`.
 
 Only the `sdk-main-compatibility` job and local smoke runs with `UCP_SDK_SOURCE=path` use path
 repositories for the SDK, see [Which SDK a CI job resolves](#which-sdk-a-ci-job-resolves).

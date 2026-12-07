@@ -243,8 +243,7 @@ The script handles the important differences:
   feed types and never on `SalesChannelTypeClassification::forTypeId()` directly: the enum's
   built-in map is the resolver's default and an unresolved type stays `Other`. Unknown types are
   excluded by construction, so neither version probing nor another vendor's type id belongs here.
-  Both classes are `@internal` while the extension is in beta; opening the seam is a deliberate
-  later step.
+  Both classes are `@internal`; opening the seam is a deliberate later step.
 - Keep REST, A2A, embedded, and MCP on the shared SDK operation/capability layer. Shopware-specific
   MCP code is limited to the `/ucp/mcp` proxy and Store API MCP tool registrations.
 - Customer-facing runtime flows must use Store API route boundaries wherever they exist. This is a
@@ -395,19 +394,25 @@ any of that.
 
 **The repository manifest stays as it is.** A development checkout has no `lib/`, requires the SDK
 from Packagist, and keeps `executeComposerCommands()` true, so the lanes and CI install through
-Composer as before. Never commit `lib/`.
+Composer as before. Never commit `lib/`. The same manifest is what `shopware/agentic-commerce` on
+Packagist serves: Composer installs the plugin into `vendor/`, and `executeComposerCommands()` is
+false there too, so core runs no Composer on install, update or uninstall: the project's
+`composer.json` manages the package. The `composer-install` job in `ci.yml` proves that path; see
+_Packagist_ in [docs/releasing.md](docs/releasing.md).
 
 **Never ship a plugin-local `vendor/autoload.php` again.** Shopware never loads it, so it only works
 if the plugin loads it, which registers a second Composer `ClassLoader` in the shop, reported by
 FroshTools as `2 autoloaders registered` (FriendsOfShopware/FroshTools#469). 1.3.0 shipped that way.
 PSR-4 entries in the manifest are the bundling that works.
 
-**Which copy of the SDK runs.** The bundled copy, always. `BundledClassLoading` prepends the `lib/`
-PSR-4 entries to the root loader and points the class map entries of the copies in the shop's root
-`vendor/` (the plugin and the SDK that 1.4.0 required, or an SDK a cluster project required) at the
-plugin directory and `lib/`. Core can then remove that Composer dependency at any point without the
-running process losing a class. The base class loads `BundledClassLoading` by path, because it runs
-before the plugin's PSR-4 entries are guaranteed. Keep it free of any other plugin or SDK class.
+**Which copy of the SDK runs.** In the archive, the bundled copy, always; a copy of the extension in
+`vendor/` has no `lib/` and runs the SDK Composer installed next to it. `BundledClassLoading`
+prepends the `lib/` PSR-4 entries to the root loader and points the class map entries of the copies
+in the shop's root `vendor/` (the plugin and the SDK that 1.4.0 required, or an SDK a cluster
+project required) at the plugin directory and `lib/`. Core can then remove that Composer dependency
+at any point without the running process losing a class. The base class loads `BundledClassLoading`
+by path, because it runs before the plugin's PSR-4 entries are guaranteed. Keep it free of any other
+plugin or SDK class.
 
 **The 1.4.0 requirement in the shop's `composer.json`.** Core removes it during the update from
 6.6.10.4 on. On older versions `LeftoverComposerDependencyRemover` does the same from `update()`,
@@ -511,17 +516,25 @@ subsections there — read them before the change, not after CI is green:
 ### Changelog entries
 
 `CHANGELOG.md` and `CHANGELOG_de-DE.md` are what a merchant reads in the Store, and
-`shopware-cli extension get-changelog` turns the top section into the GitHub release body. The 1.3.0
-section is the reference shape — match it.
+`shopware-cli extension get-changelog` turns the top section into the GitHub release body. The
+upload to the Store sends the same section as the Store changelog. The 1.5.0 section is the
+reference shape for a release, and the 1.3.0 section for a single bullet.
 
-- **Structure.** One `# <version>` H1 per release, newest first, and nothing else at heading level:
-  no `# Changelog` title, no `## Added` groups. The store-release preflight greps for `# ${version}`
-  and `get-changelog` reads every H1 as a version. Under the heading one flat bullet list — no
-  nesting, no `Fixed:`/`Added:` labels, no blank lines between bullets.
-- **Unreleased changes go under `# next version`**, above the newest release. The heading is the
-  same English `# next version` in both files; the bullets under it are translated as usual. The
-  first change after a release adds the heading; the release PR renames it to `# <version>`. Never
-  add a bullet under a version that is already released.
+- **Structure.** One `# <version>` H1 per release, newest first, and no `# Changelog` title. The
+  store-release preflight greps for `# ${version}`. Under each heading one flat bullet list, with no
+  nesting, no `Fixed:`/`Added:` labels and no blank lines between bullets.
+- **Groups.** The release PR sorts the bullets of the version under `##` headings by the area a
+  merchant or an agent developer recognises, such as _Installation and update_, _Checkout and
+  payment_ or _Administration_. Never group by the kind of change (`Added`, `Fixed`). A release with
+  only a few bullets needs no groups. A bullet that concerns the whole release, such as leaving the
+  beta, stays above the first group. `get-changelog` renders a group heading as `<h2>`. It takes any
+  heading up to `###` that reads like a version number as the start of a new version, so a group
+  heading never contains one. The German file translates the group headings and keeps their order.
+- **Unreleased changes go under `# next version`**, above the newest release, as one flat list
+  without groups. The heading is the same English `# next version` in both files; the bullets under
+  it are translated as usual. The first change after a release adds the heading; the release PR
+  renames it to `# <version>` and adds the groups. Never add a bullet under a version that is
+  already released.
 - **A bullet is one paragraph, outcome first.** The opening sentence says what the plugin now does,
   in the vocabulary of the shop and the agent. When someone could have been relying on the old
   behaviour, the rest of the paragraph says what it did, what that cost, and what happens instead. A
@@ -530,13 +543,15 @@ section is the reference shape — match it.
 - **Name what the reader can check** — `payment.instruments[].billing_address`, `catalog.product`,
   `422`, `ucp_negotiation`, `0.0.7` — in backticks. Not PHP class names, file paths, PR numbers,
   commit scopes or branch names; the commit message is where those belong.
-- **Order inside a version:** behaviour an existing shop notices, then new capabilities, then
-  compatibility and packaging notes.
+- **Order inside a version or a group:** behaviour an existing shop notices, then new capabilities,
+  then compatibility and packaging notes. Groups follow the same order, except that a group about
+  installing and updating comes first when the update itself changes what a shop has to expect.
 - **The two files carry the same bullets in the same order, one to one.** Translate a bullet; never
   summarize two into one. 1.3.0 had drifted to 19 English against 18 German bullets in a different
   order: the empty-search and unknown-cart changes had been folded into one sentence, so a German
   reader got neither in full. The `docs-lint` CI job fails when the two files differ in their
-  headings or in the number of bullets under a heading.
+  version headings, in the number and position of their group headings, or in the number of bullets
+  under a heading.
 - ASCII `--` for a parenthetical dash, `„…“` for German quotation marks.
 
 ## Further References

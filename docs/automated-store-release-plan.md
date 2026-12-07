@@ -68,5 +68,5 @@ Releases will be manually dispatched from `main`, require green CI for the exact
   release.
 - Repository administrators will add the currently missing `SHOPWARE_CLI_ACCOUNT_CLIENT_ID` and
   `SHOPWARE_CLI_ACCOUNT_CLIENT_SECRET` secrets before the first dispatch.
-- The Store listing remains Beta. Publishing is explicit; the default workflow dispatch only builds
-  and validates the package.
+- Publishing does not change the Store listing, such as its description or a beta label. Publishing
+  is explicit; the default workflow dispatch only builds and validates the package.

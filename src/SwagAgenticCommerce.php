@@ -202,11 +202,21 @@ final class SwagAgenticCommerce extends Plugin
     }
 
     /**
-     * False for the release archive, which bundles the SDK; a development checkout requires it through Composer.
+     * False for the release archive, which bundles the SDK, and for a copy in `vendor/`, which the project's
+     * composer.json manages; otherwise core would run `composer remove` on uninstall. A development checkout
+     * requires the SDK through Composer.
      */
     public function executeComposerCommands(): bool
     {
-        return !is_dir($this->getBasePath().'/'.BundledClassLoading::BUNDLED_SDK_DIRECTORY);
+        $basePath = $this->getBasePath();
+
+        if (is_dir($basePath.'/'.BundledClassLoading::BUNDLED_SDK_DIRECTORY)) {
+            return false;
+        }
+
+        $vendorDir = BundledClassLoading::shopVendorDirectory();
+
+        return null === $vendorDir || !BundledClassLoading::isInVendor($basePath, $vendorDir);
     }
 
     /**
