@@ -78,7 +78,7 @@ final class UcpPlatformPolicyTest extends TestCase
             'HTTP_UCP_AGENT' => \sprintf('platform; profile="%s"', $profileUri),
             'HTTP_IDEMPOTENCY_KEY' => 'it-'.Uuid::randomHex(),
             'CONTENT_TYPE' => 'application/json',
-        ], json_encode(['query' => 'Kernel', 'limit' => 1], \JSON_THROW_ON_ERROR));
+        ], json_encode(['query' => 'Kernel', 'pagination' => ['limit' => 1]], \JSON_THROW_ON_ERROR));
 
         return $this->browser->getResponse();
     }

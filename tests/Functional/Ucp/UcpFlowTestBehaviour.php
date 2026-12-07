@@ -11,14 +11,14 @@ use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\Test\TestCaseBase\IntegrationTestBehaviour;
 use Shopware\Core\Framework\Test\TestCaseBase\KernelLifecycleManager;
 use Shopware\Core\Framework\Uuid\Uuid;
-use Shopware\Core\System\SystemConfig\SystemConfigService;
-use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
+use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
+use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Test\StaticAgentProfileFetcher;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\HttpFoundation\Response;
-use Ucp\Sdk\Model\Profile\PlatformProfile;
-use Ucp\Sdk\Model\Profile\ProfileBuildInput;
+use Ucp\Sdk\Domain\Profile\PlatformProfile;
+use Ucp\Sdk\Protocol\ProtocolPackRegistry;
 use Ucp\Sdk\Service\ProfileBuilderInterface;
 
 /**
@@ -29,8 +29,10 @@ use Ucp\Sdk\Service\ProfileBuilderInterface;
  * stack the smoke points the agent header at the merchant's own /.well-known/ucp (self-referential)
  * and fetches it over HTTP. Offline we reproduce that without the network:
  *
- *  - set the sales-channel config the smoke sets (active + non-strict signature policy);
- *  - build the merchant PlatformProfile (with its enabled capabilities) and hand it to the
+ *  - save the sales-channel config the smoke sets through {@see UcpConfigService::saveConfig()}
+ *    (active, the default capabilities, the REST transport, a non-strict signature policy);
+ *  - build the merchant profile the channel publishes, as the platform's own profile with its
+ *    enabled capabilities, and hand it to the
  *    {@see StaticAgentProfileFetcher} that replaces the SDK's HTTP fetcher in the `test`
  *    environment (wired by {@see \Swag\AgenticCommerce\DependencyInjection\TestAgentProfileFetcherCompilerPass}),
  *    so context-building negotiates the full capability set without an HTTP fetch. The stub
@@ -73,12 +75,15 @@ trait UcpFlowTestBehaviour
         self::assertIsString($salesChannelId, \sprintf('Expected a storefront sales-channel domain at APP_URL (%s).', $this->ucpDomain));
         $this->ucpSalesChannelId = $salesChannelId;
 
-        $config = $container->get(SystemConfigService::class);
-        $config->set('SwagAgenticCommerce.config.active', true, $this->ucpSalesChannelId);
-        $config->set('SwagAgenticCommerce.config.signaturePolicy', 'log', $this->ucpSalesChannelId);
         // The completed-checkout response requires order.permalink_url, which is built from the
         // continue-url template; set it (as the smoke does) before any config read is cached.
-        $config->set('SwagAgenticCommerce.config.continueUrlTemplate', $this->ucpDomain.'/checkout/confirm?checkoutId={checkoutId}', $this->ucpSalesChannelId);
+        $container->get(UcpConfigService::class)->saveConfig([
+            'active' => true,
+            'enabledCapabilities' => UcpCapabilityCatalog::defaultConfigKeys(),
+            'enabledTransports' => ['rest'],
+            'signaturePolicy' => 'log',
+            'continueUrlTemplate' => $this->ucpDomain.'/checkout/confirm?checkoutId={checkoutId}',
+        ], $this->ucpSalesChannelId);
 
         $container->get(StaticAgentProfileFetcher::class)->setProfile($this->buildMerchantProfile());
     }
@@ -148,35 +153,22 @@ trait UcpFlowTestBehaviour
         return json_decode((string) $response->getContent(), true, 512, \JSON_THROW_ON_ERROR);
     }
 
-    /**
-     * The Shopware context token persisted for a completed checkout, used to authorize the secured
-     * order read (mirrors the smoke's sales_channel_api_context lookup).
-     */
-    protected function completedCheckoutContextToken(string $checkoutId): string
-    {
-        $token = static::getContainer()->get(Connection::class)->fetchOne(
-            "SELECT JSON_UNQUOTE(JSON_EXTRACT(payload, '$.swagAgenticCommerce.ucpCheckout.shopwareContextToken'))
-             FROM sales_channel_api_context WHERE sales_channel_id = UNHEX(:scId) AND token = :checkoutId LIMIT 1",
-            ['scId' => $this->ucpSalesChannelId, 'checkoutId' => $checkoutId]
-        );
-        self::assertIsString($token, 'Expected a persisted Shopware context token for the completed checkout.');
-
-        return $token;
-    }
-
     private function buildMerchantProfile(): PlatformProfile
     {
         $container = static::getContainer();
         $config = $container->get(UcpConfigService::class)->getConfig($this->ucpSalesChannelId);
-        $storeApiMcp = $container->get(ShopwareVersionDetector::class)->supportsStoreApiMcp();
+        $runtimeConfig = $container->get(ShopwareRuntimeConfigResolver::class)->forChannel($config, $this->ucpSalesChannelId, $this->ucpDomain);
+        self::assertNotNull($runtimeConfig, 'Expected the saved UCP config to serve something.');
 
-        return $container->get(ProfileBuilderInterface::class)->build(new ProfileBuildInput(
-            $config::ucpVersion(),
-            $config->resolveBaseUri($this->ucpDomain),
-            $config->runtimeTransports($storeApiMcp),
-            transportEndpoints: $config->transportEndpoints($this->ucpDomain, $storeApiMcp),
-            tenantIdentifier: $this->ucpSalesChannelId,
-            enabledCapabilities: $config->runtimeEnabledCapabilityDescriptors(),
-        ));
+        $pack = $container->get(ProtocolPackRegistry::class)->get($runtimeConfig->protocol->primaryVersion);
+        $business = $container->get(ProfileBuilderInterface::class)->build($runtimeConfig, $pack);
+
+        return new PlatformProfile(
+            $this->ucpDomain.'/.well-known/ucp',
+            $business->version,
+            $business->services,
+            $business->capabilities,
+            $business->paymentHandlers,
+        );
     }
 }

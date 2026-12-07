@@ -25,7 +25,7 @@ final class UcpCatalogFlowTest extends TestCase
         $this->configureUcpRuntime();
         $productId = $this->seedStorefrontProduct('Kernel Test Album');
 
-        $search = $this->ucpRequest('POST', '/ucp/v1/catalog/search', ['query' => 'Kernel', 'limit' => 3]);
+        $search = $this->ucpRequest('POST', '/ucp/v1/catalog/search', ['query' => 'Kernel', 'pagination' => ['limit' => 3]]);
         self::assertSame(Response::HTTP_OK, $search->getStatusCode());
         $searchProducts = $this->decode($search)['products'] ?? [];
         self::assertNotEmpty($searchProducts, 'Expected catalog.search to return the seeded product.');
@@ -37,11 +37,11 @@ final class UcpCatalogFlowTest extends TestCase
         self::assertCount(1, $lookupProducts, 'Expected catalog.lookup to resolve exactly one product.');
         self::assertSame($productId, $lookupProducts[0]['id']);
 
-        $product = $this->ucpRequest('GET', '/ucp/v1/catalog/product/'.$productId);
+        $product = $this->ucpRequest('POST', '/ucp/v1/catalog/product', ['id' => $productId]);
         self::assertSame(Response::HTTP_OK, $product->getStatusCode());
-        $productBody = $this->decode($product);
-        $resolved = $productBody['product'] ?? $productBody;
-        self::assertSame('Kernel Test Album', $resolved['title']);
+        $resolved = $this->decode($product)['product'] ?? [];
+        self::assertSame($productId, $resolved['id'] ?? null);
+        self::assertSame('Kernel Test Album', $resolved['title'] ?? null);
     }
 
     public function testAnEmptyQueryReturnsProductsRatherThanAnEmptyCatalog(): void
