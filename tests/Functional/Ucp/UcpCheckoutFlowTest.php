@@ -14,17 +14,15 @@ use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsFilter;
 use Shopware\Core\Framework\Uuid\Uuid;
-use Shopware\Core\System\StateMachine\Aggregation\StateMachineTransition\StateMachineTransitionActions;
-use Shopware\Core\System\StateMachine\StateMachineRegistry;
-use Shopware\Core\System\StateMachine\Transition;
 use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Shopware\Core\Test\TestDefaults;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Drives the UCP checkout capability end to end through the booted kernel against a seeded
- * storefront product: create / get / update the session, complete it into a real Shopware order,
- * and read that order back via its persisted Shopware context token.
+ * storefront product: create / get / update the session and complete it into a real Shopware order.
+ * The order read is signed in the acceptance suite; here it is only shown to be closed to a
+ * request without a verified signature.
  *
  * The only checkout concern left to the deployed-stack smoke is the outbound, signed order webhook:
  * the smoke verifies it is actually delivered to an external endpoint with `signature`,
@@ -43,7 +41,7 @@ final class UcpCheckoutFlowTest extends TestCase
     private const SHIPPING_ADDRESS = ['street_address' => 'Kernel Street 1', 'address_locality' => 'Berlin', 'postal_code' => '12345', 'address_country' => 'DE'];
 
     #[Test]
-    public function testCheckoutCreateUpdateCompleteAndOrderRead(): void
+    public function testCheckoutCreateUpdateCompleteAndAnUnsignedOrderReadFindsNothing(): void
     {
         $this->configureUcpRuntime();
         $productId = $this->seedStorefrontProduct('Kernel Test Album');
@@ -91,19 +89,12 @@ final class UcpCheckoutFlowTest extends TestCase
         self::assertSame('completed', $read['status'], 'Expected checkout.get to keep the paid session completed.');
         self::assertSame($orderId, $read['order']['id'] ?? null);
 
-        // An order is served to the platform that placed it, identified by its profile.
+        // An order is served only to the platform that placed it, proven by a verified signature
+        // (`ShopwareOrderProvider`); this test sends none, so the order stays unread.
         $order = $this->ucpRequest('GET', '/ucp/v1/orders/'.$orderId);
-        self::assertSame(Response::HTTP_OK, $order->getStatusCode(), (string) $order->getContent());
-        self::assertSame($orderId, $this->decode($order)['id'], 'Expected the order read to return the created order.');
-
-        static::getContainer()->get(StateMachineRegistry::class)->transition(
-            new Transition('order', $orderId, StateMachineTransitionActions::ACTION_CANCEL, 'stateId'),
-            Context::createDefaultContext(),
-        );
-
-        $cancelledOrder = $this->ucpRequest('GET', '/ucp/v1/orders/'.$orderId);
-        self::assertSame(Response::HTTP_OK, $cancelledOrder->getStatusCode(), (string) $cancelledOrder->getContent());
-        self::assertSame('cancellation', $this->decode($cancelledOrder)['adjustments'][0]['type'] ?? null, 'Expected order.read to reflect the merchant cancellation.');
+        $body = $this->decode($order);
+        self::assertSame('not_found', $body['messages'][0]['code'] ?? null, (string) $order->getContent());
+        self::assertArrayNotHasKey('id', $body, 'An unsigned read must not return the order.');
     }
 
     #[Test]
@@ -146,7 +137,8 @@ final class UcpCheckoutFlowTest extends TestCase
     #[Test]
     public function testCompletionWithoutAnInstrumentIsRefusedWithoutPlacingAnOrder(): void
     {
-        $this->assertCompletionIsRefusedWithoutPlacingAnOrder([]);
+        // An empty `payment` object, which must encode as `{}`, not as the empty list `[]`.
+        $this->assertCompletionIsRefusedWithoutPlacingAnOrder(new \stdClass());
     }
 
     #[Test]
@@ -159,9 +151,9 @@ final class UcpCheckoutFlowTest extends TestCase
      * Called by two tests rather than fed by a data provider, because the 6.5 lanes run this suite
      * on PHPUnit 9, which ignores the `DataProvider` attribute.
      *
-     * @param array<string, mixed> $payment
+     * @param array<string, mixed>|\stdClass $payment
      */
-    private function assertCompletionIsRefusedWithoutPlacingAnOrder(array $payment, bool $configuresRuntime = true): void
+    private function assertCompletionIsRefusedWithoutPlacingAnOrder(array|\stdClass $payment, bool $configuresRuntime = true): void
     {
         if ($configuresRuntime) {
             $this->configureUcpRuntime();
