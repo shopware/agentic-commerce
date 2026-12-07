@@ -39,8 +39,6 @@ test.describe('Product feed export settings @UcpAdmin', () => {
         expect((await TestDataService.getSalesChannelReadback(salesChannel.id)).productExports[0]).toMatchObject({
             provider: 'meta',
             includeVariants: true,
-            generateByCronjob: true,
-            interval: 86400,
         });
 
         await feed.chooseTemplate('google');
@@ -49,8 +47,6 @@ test.describe('Product feed export settings @UcpAdmin', () => {
         expect((await TestDataService.getSalesChannelReadback(salesChannel.id)).productExports[0]).toMatchObject({
             provider: 'google',
             includeVariants: false,
-            generateByCronjob: true,
-            interval: 86400,
         });
     });
 

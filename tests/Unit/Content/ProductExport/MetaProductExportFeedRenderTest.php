@@ -12,10 +12,10 @@ namespace Swag\AgenticCommerce\Tests\Unit\Content\ProductExport;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Shopware\Core\Framework\Adapter\Twig\Extension\PcreExtension;
 use Twig\Environment;
 use Twig\Extension\EscaperExtension;
 use Twig\Loader\ArrayLoader;
+use Twig\TwigFilter;
 use Twig\TwigFunction;
 
 /**
@@ -311,7 +311,10 @@ class MetaProductExportFeedRenderTest extends TestCase
     private function renderBody(array $productOverrides = [], array $variantMapping = [], bool $includeVariants = false, string|false $escapeStrategy = 'html'): string
     {
         $twig = new Environment(new ArrayLoader(['body' => $this->readTemplate('body.xml.twig')]), ['autoescape' => $escapeStrategy]);
-        $twig->addExtension(new PcreExtension());
+        $twig->addFilter(new TwigFilter(
+            'preg_replace',
+            static fn (string $subject, string $pattern, string $replacement): string => (string) preg_replace($pattern, $replacement, $subject)
+        ));
         $twig->addFunction(new TwigFunction(
             'entitySeoUrl',
             static fn (string $entityName, string $primaryKey): string => 'https://shop.test/detail/'.$primaryKey

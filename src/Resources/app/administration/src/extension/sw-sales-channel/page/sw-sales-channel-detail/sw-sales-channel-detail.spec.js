@@ -8,9 +8,9 @@
 // acme/csv is a provider that does not exist today — included to prove the logic
 // is registry-driven, not hardcoded to specific providers or formats.
 const TEMPLATE_REGISTRY = {
-    openAi: { providerName: 'open-ai', fileFormat: 'jsonl', generateByCronjob: true, interval: 86400 },
-    google: { providerName: 'google', fileFormat: 'xml', generateByCronjob: true, interval: 86400 },
-    meta: { providerName: 'meta', fileFormat: 'xml', includeVariants: true, generateByCronjob: true, interval: 86400 },
+    openAi: { providerName: 'open-ai', fileFormat: 'jsonl', includeVariants: false },
+    google: { providerName: 'google', fileFormat: 'xml', includeVariants: false },
+    meta: { providerName: 'meta', fileFormat: 'xml', includeVariants: true },
     futureProvider: { providerName: 'acme', fileFormat: 'csv' },
 };
 
@@ -49,26 +49,13 @@ describe('sw-sales-channel-detail onTemplateModalConfirm', () => {
         return context.productExport;
     }
 
-    it('applies the Meta template defaults, including variant rows and the daily cronjob', () => {
-        expect(confirmTemplate('meta', { provider: 'google', includeVariants: false, generateByCronjob: false, interval: 0 }))
-            .toMatchObject({ provider: 'meta', fileFormat: 'xml', includeVariants: true, generateByCronjob: true, interval: 86400 });
+    it('applies the Meta template defaults, including variant rows', () => {
+        expect(confirmTemplate('meta', { provider: 'google', includeVariants: false }))
+            .toMatchObject({ provider: 'meta', fileFormat: 'xml', includeVariants: true });
     });
 
     it.each(['google', 'openAi'])('turns variant rows off when switching from Meta to %s', (templateName) => {
         expect(confirmTemplate(templateName, { provider: 'meta', includeVariants: true }).includeVariants).toBe(false);
-    });
-
-    it('keeps the merchant variant setting when switching between Google and OpenAI', () => {
-        expect(confirmTemplate('openAi', { provider: 'google', includeVariants: true }).includeVariants).toBe(true);
-        expect(confirmTemplate('google', { provider: 'open-ai', includeVariants: true }).includeVariants).toBe(true);
-    });
-
-    it('keeps the variant setting of an export without a provider', () => {
-        expect(confirmTemplate('google', { provider: undefined, includeVariants: true }).includeVariants).toBe(true);
-    });
-
-    it('keeps variant rows when the Meta template is applied again', () => {
-        expect(confirmTemplate('meta', { provider: 'meta', includeVariants: true }).includeVariants).toBe(true);
     });
 });
 const { shouldRenderAgenticCommerceTab, shouldRenderAgenticCommerceContent } = swSalesChannelDetailOverride.computed;

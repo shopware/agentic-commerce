@@ -10,6 +10,7 @@ Shopware.Service('exportTemplateService').registerProductExportTemplate({
     footerTemplate: '',
     encoding: 'UTF-8',
     fileFormat: 'jsonl',
-    generateByCronjob: true,
+    includeVariants: false,
+    generateByCronjob: false,
     interval: 86400,
 });

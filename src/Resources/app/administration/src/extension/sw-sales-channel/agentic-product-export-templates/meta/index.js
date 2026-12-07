@@ -14,6 +14,6 @@ Shopware.Service('exportTemplateService').registerProductExportTemplate({
     fileFormat: 'xml',
     // Meta groups variants by item_group_id and expects no row for the parent product.
     includeVariants: true,
-    generateByCronjob: true,
+    generateByCronjob: false,
     interval: 86400,
 });

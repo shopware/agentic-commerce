@@ -306,11 +306,8 @@ properties through its own settings (`SwagAgenticCommerce.metaProductExport`). I
 
 Feed generation, scheduling, caching, and invalidation are owned by Shopware's product export
 subsystem. The plugin supplies provider-specific templates, provider context, JSONL normalization,
-and validation. Template defaults set `generateByCronjob: true` and `interval: 86400`, so the
-scheduled task rebuilds the file daily; with the cronjob off, the feed URL builds the file once and
-then serves it unchanged unless the interval is `0`. Exports created before this default keep their
-stored setting. Merchants can adjust export behavior through the normal Shopware product export
-configuration.
+and validation. Template defaults set `generateByCronjob: false` and `interval: 86400`; merchants
+can adjust export behavior through the normal Shopware product export configuration.
 
 ## Troubleshooting
 

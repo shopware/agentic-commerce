@@ -12,6 +12,7 @@ Shopware.Service('exportTemplateService').registerProductExportTemplate({
     footerTemplate: footer.trim(),
     encoding: 'UTF-8',
     fileFormat: 'xml',
-    generateByCronjob: true,
+    includeVariants: false,
+    generateByCronjob: false,
     interval: 86400,
 });

@@ -58,7 +58,6 @@ class AgenticCommerceCoexistenceCompilerPassTest extends TestCase
         'Swag\\AgenticCommerce\\Content\\ProductExport\\Provider\\GoogleProductExportProvider',
         'Swag\\AgenticCommerce\\Content\\ProductExport\\Validator\\MetaProductExportValidator',
         'Swag\\AgenticCommerce\\Content\\ProductExport\\Provider\\MetaProductExportProvider',
-        'Swag\\AgenticCommerce\\Content\\ProductExport\\Service\\ValidatingProductExportFileHandler',
         'Swag\\AgenticCommerce\\Content\\ProductExport\\Subscriber\\AgenticCommerceProductExportProviderContextSubscriber',
         'Swag\\AgenticCommerce\\Content\\ProductExport\\Provider\\AgenticCommerceProductExportProviderRegistry',
     ];
