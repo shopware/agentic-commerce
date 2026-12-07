@@ -22,7 +22,6 @@ return [
         'src/Resources/config/services_sdk_v1_pending.php',
     ],
     'tests' => [
-        'tests/Functional/Ucp/UcpRequestContextGuardTest.php',
         'tests/Unit/UcpExtensionCapabilityTest.php',
     ],
 ];
