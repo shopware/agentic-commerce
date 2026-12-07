@@ -28,8 +28,10 @@ use Ucp\Sdk\Domain\Common\Buyer;
  * never reached the completion store, so the checkout read `incomplete` forever and no order
  * webhook ever fired.
  *
- * No UCP request places this order, so the completion records no platform: the webhook goes to the
- * sales channel's webhook URL override, and the order has no platform read (decisions log, MM9).
+ * No UCP request places this order, so the completion records the platform that created the
+ * checkout, as its session remembers it: the order's webhook goes to that platform and the order
+ * reads for it, as after `checkout.complete` (decisions log, O15). A session created before the
+ * platform was recorded has none; that order keeps the fallbacks of the webhook (MM11).
  *
  * @internal
  */
@@ -115,7 +117,7 @@ final class OrderPlacedSubscriber implements EventSubscriberInterface
                 $order,
                 CompletionPaymentResult::ofBuyerPlacedOrder($order),
             );
-            $this->completionStore->complete($checkoutId, $order->getId());
+            $this->completionStore->complete($checkoutId, $order->getId(), $this->sessionStore->platform($metadata));
         } finally {
             $lock->release();
         }

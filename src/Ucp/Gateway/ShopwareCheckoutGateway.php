@@ -21,6 +21,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\CheckoutPaymentSelector;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\PaymentFailedMessage;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedSessionOffer;
+use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Ucp\Sdk\Domain\Checkout\Checkout;
@@ -130,7 +131,9 @@ final class ShopwareCheckoutGateway
         [$context, $cart, $paymentMessages] = $this->selectPayment($command->payment, $context, $cart, $requestContext);
         [$context, $cart] = $this->selectShippingMethod($selection, $context, $cart, $requestContext);
 
-        $this->sessionStore->saveSession($context, false, $command->buyer, $addresses['billing'], $addresses['shipping']);
+        // The creating platform is the one an order the buyer places on this session belongs to
+        // (decisions log, O15).
+        $this->sessionStore->saveSession($context, false, $command->buyer, $addresses['billing'], $addresses['shipping'], platform: OrderPlatform::fromRequestContext($requestContext));
         $destinationId = $selection->carriesDestination() && !$selection->rejectsDestination ? $selection->destinationId : null;
         $this->sessionStore->saveShippingDestinationId($context, $destinationId);
 

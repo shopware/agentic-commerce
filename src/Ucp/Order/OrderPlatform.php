@@ -9,7 +9,8 @@ use Ucp\Sdk\Domain\Profile\PlatformProfile;
 use Ucp\Sdk\Kernel\RequestContext;
 
 /**
- * The platform that completed a checkout, as the order remembers it.
+ * The platform an order belongs to, as the order remembers it: the platform that completed the
+ * checkout, or, for an order the buyer placed on the checkout's session, the platform that created it.
  *
  * - `$scope` is {@see PlatformProfile::scopeHash()}: a later order read is served only to the same
  *   platform (`shopping/order/index.md` "Authorization": platform credentials reach the "orders
