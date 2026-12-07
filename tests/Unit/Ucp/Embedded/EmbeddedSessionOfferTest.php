@@ -34,6 +34,9 @@ final class EmbeddedSessionOfferTest extends TestCase
     /** @var list<string> */
     private array $allowedEmbeddedOrigins = ['https://host.example'];
 
+    /** @var list<string> */
+    private array $embeddedFrameAncestors = ['https://host.example'];
+
     private ?string $tenantId = 'sales-channel-1';
 
     protected function setUp(): void
@@ -95,6 +98,14 @@ final class EmbeddedSessionOfferTest extends TestCase
     }
 
     #[Test]
+    public function aChannelWithoutFrameAncestorsOffersNoBindingBecauseNoHostCouldFrameThePage(): void
+    {
+        $this->embeddedFrameAncestors = [];
+
+        self::assertEquals(new SessionContinuation(self::MERCHANT_URL), $this->offer->continuation('checkout', 'checkout-1', self::MERCHANT_URL, $this->context()));
+    }
+
+    #[Test]
     public function aConfigurationWithoutTenantOffersNoBinding(): void
     {
         $this->tenantId = null;
@@ -109,7 +120,8 @@ final class EmbeddedSessionOfferTest extends TestCase
             ->withTenantId($this->tenantId)
             ->withTransport($configured->transport
                 ->withEnabled($this->enabledTransports, [])
-                ->withAllowedEmbeddedOrigins($this->allowedEmbeddedOrigins))
+                ->withAllowedEmbeddedOrigins($this->allowedEmbeddedOrigins)
+                ->withEmbeddedFrameAncestors($this->embeddedFrameAncestors))
             ->build();
 
         return new RequestContext(Transport::Rest, new HttpRequest('POST', 'https://shop.example/ucp/checkout-sessions'), $config, 'request-id', $routeVersion);

@@ -90,9 +90,25 @@ final class EmbeddedResponseListenerTest extends TestCase
     }
 
     #[Test]
-    public function testItAllowsConfiguredEmbeddedOrigin(): void
+    public function testItBlocksEmbeddedRequestsWhenFrameAncestorsAreEmptyBecauseNoHostCouldFrameThePage(): void
     {
         $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example']);
+        $event = new RequestEvent(
+            $this->kernel,
+            Request::create('https://shop.example/ucp/embedded/checkout/checkout-id', server: ['HTTP_ORIGIN' => 'https://assistant.example']),
+            HttpKernelInterface::MAIN_REQUEST,
+        );
+
+        $this->listener->onKernelRequest($event);
+
+        self::assertTrue($event->hasResponse());
+        self::assertSame(Response::HTTP_FORBIDDEN, $event->getResponse()->getStatusCode());
+    }
+
+    #[Test]
+    public function testItAllowsConfiguredEmbeddedOrigin(): void
+    {
+        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example'], embeddedFrameAncestors: ['https://assistant.example']);
 
         $event = new RequestEvent(
             $this->kernel,
@@ -146,7 +162,7 @@ final class EmbeddedResponseListenerTest extends TestCase
     #[Test]
     public function testItAllowsOriginLessRequestsBecauseBrowsersOmitOriginOnNavigations(): void
     {
-        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example']);
+        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example'], embeddedFrameAncestors: ['https://assistant.example']);
 
         $event = new RequestEvent(
             $this->kernel,
@@ -197,6 +213,7 @@ final class EmbeddedResponseListenerTest extends TestCase
             active: true,
             enabledTransports: ['rest', 'embedded'],
             embeddedAllowedOrigins: ['https://assistant.example'],
+            embeddedFrameAncestors: ['https://assistant.example'],
         );
 
         $event = new RequestEvent(
@@ -248,7 +265,7 @@ final class EmbeddedResponseListenerTest extends TestCase
     #[Test]
     public function testItSetsTokenHygieneHeadersOnOriginLessEmbeddedResponses(): void
     {
-        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example']);
+        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example'], embeddedFrameAncestors: ['https://assistant.example']);
 
         $response = new Response('<html></html>');
 
@@ -350,7 +367,7 @@ final class EmbeddedResponseListenerTest extends TestCase
     #[DataProvider('embeddedPaths')]
     public function testItRefusesAForeignOriginOnEveryRouteShapeTheSdkMounts(string $path): void
     {
-        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example']);
+        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example'], embeddedFrameAncestors: ['https://assistant.example']);
         $event = new RequestEvent(
             $this->kernel,
             Request::create('https://shop.example'.$path, server: ['HTTP_ORIGIN' => 'https://foreign.example']),
@@ -367,7 +384,7 @@ final class EmbeddedResponseListenerTest extends TestCase
     #[DataProvider('embeddedPaths')]
     public function testItAnswersAPreflightOnEveryRouteShapeTheSdkMounts(string $path): void
     {
-        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example']);
+        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example'], embeddedFrameAncestors: ['https://assistant.example']);
         $event = new RequestEvent(
             $this->kernel,
             Request::create('https://shop.example'.$path, Request::METHOD_OPTIONS, server: ['HTTP_ORIGIN' => 'https://assistant.example']),
@@ -384,7 +401,7 @@ final class EmbeddedResponseListenerTest extends TestCase
     #[DataProvider('pathsThatAreNotEmbeddedRoutes')]
     public function testItLeavesEveryOtherPathAlone(string $path): void
     {
-        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example']);
+        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example'], embeddedFrameAncestors: ['https://assistant.example']);
         $request = Request::create('https://shop.example'.$path, server: ['HTTP_ORIGIN' => 'https://foreign.example']);
         $requestEvent = new RequestEvent($this->kernel, $request, HttpKernelInterface::MAIN_REQUEST);
         $response = new Response();

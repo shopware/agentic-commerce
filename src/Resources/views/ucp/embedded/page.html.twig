@@ -17,17 +17,20 @@
         body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
         main { max-width: 760px; margin: 0 auto; padding: 20px; }
         .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 30px rgba(16, 24, 40, .08); overflow: hidden; }
-        header { padding: 20px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between; align-items: start; }
+        header { padding: 20px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: start; }
+        header > div { min-width: 0; }
         h1 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
         .meta, .empty { color: var(--muted); }
+        .meta { overflow-wrap: anywhere; }
         .content { padding: 20px; display: grid; gap: 18px; }
         table { width: 100%; border-collapse: collapse; }
         th, td { padding: 10px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
-        th:last-child, td:last-child { text-align: right; }
+        th + th, td + td { padding-left: 16px; }
+        .num { text-align: right; white-space: nowrap; }
         .totals { margin-left: auto; width: min(320px, 100%); }
-        .total { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+        .total { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; padding: 8px 0; border-bottom: 1px solid var(--rule); }
         .total:last-child { font-weight: 700; border-bottom: 0; }
-        .status { display: inline-flex; padding: 5px 10px; border-radius: 999px; background: var(--status); color: var(--status-ink); font-weight: 600; }
+        .status { display: inline-flex; flex-shrink: 0; white-space: nowrap; padding: 5px 10px; border-radius: 999px; background: var(--status); color: var(--status-ink); font-weight: 600; }
         .cta { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 14px; border-radius: 10px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 700; }
     </style>
     {% endblock %}
@@ -57,8 +60,8 @@
                     <thead>
                     <tr>
                         <th>Item</th>
-                        <th>Qty</th>
-                        <th>Total</th>
+                        <th class="num">Qty</th>
+                        <th class="num">Total</th>
                     </tr>
                     </thead>
                     <tbody>
@@ -76,8 +79,8 @@
                         {% endif %}
                         <tr>
                             <td>{{ item.title|default(item.id|default('Item')) }}</td>
-                            <td>{{ quantity }}</td>
-                            <td>{% if lineTotal is not null %}{{ (lineTotal / 10 ** minorUnitExponent)|number_format(minorUnitExponent) }}{% endif %}</td>
+                            <td class="num">{{ quantity }}</td>
+                            <td class="num">{% if lineTotal is not null %}{{ (lineTotal / 10 ** minorUnitExponent)|number_format(minorUnitExponent) }}{% if currency %}&nbsp;{{ currency }}{% endif %}{% endif %}</td>
                         </tr>
                     {% endfor %}
                     </tbody>
@@ -91,7 +94,7 @@
                     {% for total in totals %}
                         <div class="total">
                             <span>{{ total.display_text is defined and total.display_text is not empty ? total.display_text : (total.type is defined ? total.type : 'total')|replace({'_': ' '})|capitalize }}</span>
-                            <span>{% if total.amount is defined %}{{ (total.amount / 10 ** minorUnitExponent)|number_format(minorUnitExponent) }}{% endif %}</span>
+                            <span>{% if total.amount is defined %}{{ (total.amount / 10 ** minorUnitExponent)|number_format(minorUnitExponent) }}{% if currency %}&nbsp;{{ currency }}{% endif %}{% endif %}</span>
                         </div>
                     {% endfor %}
                 </div>

@@ -22,8 +22,8 @@ use Ucp\Sdk\Kernel\RequestContext;
  * binding accepts no delegations: the page handles nothing on the host's behalf. It advertises both
  * color schemes, which the page applies from `ec_color_scheme` / `ep_color_scheme`.
  *
- * The channel serves the page when the embedded transport is enabled and embedded origins are
- * configured ({@see EmbeddedResponseListener} refuses every page load otherwise). Any other session
+ * The channel serves the page when the embedded transport is enabled and both embedded origins and
+ * frame ancestors are configured ({@see EmbeddedResponseListener} refuses every page load otherwise). Any other session
  * is redirect-only and continues on the merchant's URL, if there is one.
  *
  * @internal
@@ -66,6 +66,7 @@ final class EmbeddedSessionOffer
     private function servesEmbeddedPage(RequestContext $context): bool
     {
         return $context->config->transport->isEnabled(Transport::Embedded)
-            && [] !== $context->config->transport->allowedEmbeddedOrigins;
+            && [] !== $context->config->transport->allowedEmbeddedOrigins
+            && [] !== $context->config->transport->embeddedFrameAncestors;
     }
 }
