@@ -101,6 +101,7 @@ use Swag\AgenticCommerce\TestData\Seeder\TestDataTax;
 use Swag\AgenticCommerce\TestData\ShopLanguagesLoader;
 use Swag\AgenticCommerce\TestData\TestDataEnvironment;
 use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
+use Swag\AgenticCommerce\Ucp\Admin\Api\UcpEmbeddedAuthController;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
@@ -473,6 +474,9 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(UcpAdminController::class)
         ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
+        ->tag('controller.service_arguments');
+
+    $services->set(UcpEmbeddedAuthController::class)
         ->tag('controller.service_arguments');
 
     // ── Test-only helpers (issue #53) ─────────────────────────────────────────

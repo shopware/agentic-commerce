@@ -8,9 +8,11 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedAuthToken;
+use Swag\AgenticCommerce\Ucp\Embedded\IssuedEmbeddedAuthToken;
 
 /** @internal */
 #[CoversClass(EmbeddedAuthToken::class)]
+#[CoversClass(IssuedEmbeddedAuthToken::class)]
 final class EmbeddedAuthTokenTest extends TestCase
 {
     private EmbeddedAuthToken $tokens;
