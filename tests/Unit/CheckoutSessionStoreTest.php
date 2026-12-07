@@ -12,6 +12,7 @@ use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
+use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 use Ucp\Sdk\Domain\Common\Buyer;
 
 /** @internal */
@@ -131,5 +132,46 @@ final class CheckoutSessionStoreTest extends TestCase
             self::assertSame($address, $this->store->guestAddress($metadata));
             self::assertSame('context-token', $this->store->storedContextToken($metadata));
         }
+    }
+
+    #[Test]
+    public function testThePlatformThatCreatedTheCheckoutIsKeptByEveryLaterSave(): void
+    {
+        $platform = new OrderPlatform('platform-scope', 'https://platform.example/webhooks', 'https://shop.example');
+        $this->store->saveSession($this->context, false, null, null, null, platform: $platform);
+
+        $order = new OrderEntity();
+        $order->setId('order-1');
+        $order->setDeepLinkCode('deep-link-code');
+
+        $this->store->saveSession($this->context, false, new Buyer(email: 'ada@example.com'), null, null);
+        $this->store->savePlacedOrder('context-token', $this->context, null, null, null, $order, CompletionPaymentResult::inProgress());
+
+        self::assertEquals($platform, $this->store->platform($this->store->load('context-token', 'sales-channel-id')));
+    }
+
+    #[Test]
+    public function testAPlatformWithoutAWebhookUrlIsKeptWithoutOne(): void
+    {
+        $this->store->saveSession($this->context, false, null, null, null, platform: new OrderPlatform('platform-scope', null, 'https://shop.example'));
+
+        self::assertEquals(
+            new OrderPlatform('platform-scope', null, 'https://shop.example'),
+            $this->store->platform($this->store->load('context-token', 'sales-channel-id')),
+        );
+    }
+
+    #[Test]
+    public function testASessionSavedBeforeThePlatformWasRecordedHasNone(): void
+    {
+        $this->store->saveSession($this->context, false, null, null, null);
+
+        self::assertNull($this->store->platform($this->store->load('context-token', 'sales-channel-id')));
+    }
+
+    #[Test]
+    public function testAStoredPlatformWithoutAScopeIsNone(): void
+    {
+        self::assertNull($this->store->platform(['platform' => ['scope' => '', 'webhookUrl' => null, 'businessBaseUri' => 'https://shop.example']]));
     }
 }

@@ -23,6 +23,7 @@
 - The embedded cart and checkout pages fit a narrow frame: the status badge wraps below the title instead of overflowing the card, the item, quantity and total columns keep a gap, and every amount shows its currency code. A sales channel with embedded origins but no embedded frame ancestors refuses the embedded pages with `403`, as with no origins, instead of serving a page with `frame-ancestors 'self'` that no host could frame.
 - Offer the `get_product` MCP tool, which the UCP MCP binding defines for fetching one product with option availability. It takes `meta` and a `catalog` object with the product or variant `id`.
 - Serve identity linking only on a sales channel base URI that is https, because the base URI is the OAuth issuer and RFC 8414 requires https. Over an http domain the capability is left out of the profile and every OAuth endpoint answers `404 endpoint_not_found`, where `/.well-known/oauth-authorization-server` answered `500` before. Each such request logs a warning, and `ucp:config:validate` reports `identity_linking_requires_https`.
+- An order the buyer places on a UCP checkout's session, for example after following `continue_url`, now belongs to the platform that created the checkout: its order webhooks go to that platform's `webhook_url` instead of the sales channel's webhook URL override, and that platform can read the order. Checkouts created before this version keep the override.
 
 # 1.5.0
 

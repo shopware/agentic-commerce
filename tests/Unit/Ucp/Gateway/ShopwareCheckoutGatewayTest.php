@@ -90,6 +90,7 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCheckoutMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareFulfillmentMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareShippingOptions;
+use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
@@ -109,9 +110,12 @@ use Ucp\Sdk\Domain\Checkout\Payment;
 use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
 use Ucp\Sdk\Domain\Common\Buyer;
 use Ucp\Sdk\Domain\Common\Item;
+use Ucp\Sdk\Domain\Common\JsonObject;
 use Ucp\Sdk\Domain\Common\LineItem as UcpLineItem;
 use Ucp\Sdk\Domain\Common\Message;
 use Ucp\Sdk\Domain\Http\HttpRequest;
+use Ucp\Sdk\Domain\Profile\PlatformProfile;
+use Ucp\Sdk\Domain\Profile\ProfileEntity;
 use Ucp\Sdk\Enum\Transport;
 use Ucp\Sdk\Error\BusinessOutcomeException;
 use Ucp\Sdk\Error\MessageSeverity;
@@ -184,6 +188,43 @@ final class ShopwareCheckoutGatewayTest extends TestCase
         self::assertSame(['$.buyer.email', '$.fulfillment.methods[0].destinations'], array_map(static fn (Message $message): ?string => $message->path, $checkout->messages));
         self::assertCount(1, $checkout->lineItems);
         self::assertSame(2, $checkout->lineItems[0]->quantity);
+    }
+
+    #[Test]
+    public function testTheSessionRemembersThePlatformThatCreatedTheCheckout(): void
+    {
+        $platformProfile = new PlatformProfile('https://platform.test/profile.json', '2026-08-25', capabilities: [
+            'dev.ucp.shopping.order' => [new ProfileEntity('dev.ucp.shopping.order', '2026-08-25', config: new JsonObject(['webhook_url' => 'https://platform.test/webhooks']))],
+        ]);
+
+        $this->gateway->create(
+            new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]),
+            self::requestContext()->withAttribute(RequestContext::ATTR_PLATFORM_PROFILE, $platformProfile),
+        );
+
+        $sessionStore = new CheckoutSessionStore($this->createMock(SalesChannelContextPersister::class));
+        self::assertEquals(
+            new OrderPlatform(hash('sha256', 'https://platform.test/profile.json'), 'https://platform.test/webhooks', 'https://shop.test'),
+            $sessionStore->platform($this->persisted['cart-token']['swagAgenticCommerce']['ucpCheckout']),
+        );
+    }
+
+    #[Test]
+    public function testAnUpdateFromAnotherPlatformKeepsThePlatformThatCreatedTheCheckout(): void
+    {
+        $creator = new PlatformProfile('https://platform.test/profile.json', '2026-08-25');
+        $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::requestContext()->withAttribute(RequestContext::ATTR_PLATFORM_PROFILE, $creator));
+
+        $this->gateway->update(
+            new CheckoutUpdateCommand('cart-token', [$this->ucpLineItem('product-a', 2)]),
+            self::requestContext()->withAttribute(RequestContext::ATTR_PLATFORM_PROFILE, new PlatformProfile('https://other-platform.test/profile.json', '2026-08-25')),
+        );
+
+        $sessionStore = new CheckoutSessionStore($this->createMock(SalesChannelContextPersister::class));
+        self::assertSame(
+            hash('sha256', 'https://platform.test/profile.json'),
+            $sessionStore->platform($this->persisted['cart-token']['swagAgenticCommerce']['ucpCheckout'])?->scope,
+        );
     }
 
     #[Test]

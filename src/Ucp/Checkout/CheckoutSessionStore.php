@@ -9,6 +9,7 @@ use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
+use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 use Ucp\Sdk\Domain\Common\Buyer;
 
 /** @internal */
@@ -25,6 +26,7 @@ final class CheckoutSessionStore
     private const SHIPPING_DESTINATION_ID_KEY = 'shippingDestinationId';
     private const ORDER_ID_KEY = 'orderId';
     private const ORDER_DEEP_LINK_CODE_KEY = 'orderDeepLinkCode';
+    private const PLATFORM_KEY = 'platform';
 
     public function __construct(
         private readonly SalesChannelContextPersister $persister,
@@ -51,16 +53,27 @@ final class CheckoutSessionStore
      * rotated the token, the session is also written under the checkout id, so the id the agent holds
      * still finds it and the token it now lives under.
      *
+     * A `$platform` is written once, by the request that creates the checkout, and kept by every later
+     * save: the persister merges into the stored payload, and moves it to the new token when guest
+     * registration rotates it. An order the buyer places on this session records it
+     * ({@see platform()}).
+     *
      * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null $billingAddress
      * @param array{street: string, zipcode: string, city: string, countryCode?: string, countryId?: string}|null $shippingAddress
      */
-    public function saveSession(SalesChannelContext $context, bool $canceled, ?Buyer $buyer, ?array $billingAddress, ?array $shippingAddress, ?string $checkoutId = null): void
+    public function saveSession(SalesChannelContext $context, bool $canceled, ?Buyer $buyer, ?array $billingAddress, ?array $shippingAddress, ?string $checkoutId = null, ?OrderPlatform $platform = null): void
     {
-        $this->saveUnderCheckoutId(
-            $context,
-            $checkoutId,
-            $this->metadata($checkoutId ?? $context->getToken(), $context, $canceled ? self::STATUS_CANCELED : self::STATUS_OPEN, $buyer, $billingAddress, $shippingAddress),
-        );
+        $metadata = $this->metadata($checkoutId ?? $context->getToken(), $context, $canceled ? self::STATUS_CANCELED : self::STATUS_OPEN, $buyer, $billingAddress, $shippingAddress);
+
+        if (null !== $platform) {
+            $metadata[self::PLATFORM_KEY] = [
+                'scope' => $platform->scope,
+                'webhookUrl' => $platform->webhookUrl,
+                'businessBaseUri' => $platform->businessBaseUri,
+            ];
+        }
+
+        $this->saveUnderCheckoutId($context, $checkoutId, $metadata);
     }
 
     /**
@@ -255,6 +268,29 @@ final class CheckoutSessionStore
     public function guestShippingAddress(array $metadata): ?array
     {
         return $this->storedAddress($metadata['guestShippingAddress'] ?? null);
+    }
+
+    /**
+     * The platform that created the checkout, as the creating request named it. Null for a session
+     * written before the platform was recorded, and for a checkout created without a platform profile.
+     *
+     * @param array<string, mixed> $metadata
+     */
+    public function platform(array $metadata): ?OrderPlatform
+    {
+        $platform = $metadata[self::PLATFORM_KEY] ?? null;
+        if (!\is_array($platform)) {
+            return null;
+        }
+
+        $scope = $platform['scope'] ?? null;
+        $businessBaseUri = $platform['businessBaseUri'] ?? null;
+        $webhookUrl = $platform['webhookUrl'] ?? null;
+        if (!\is_string($scope) || '' === $scope || !\is_string($businessBaseUri) || '' === $businessBaseUri) {
+            return null;
+        }
+
+        return new OrderPlatform($scope, \is_string($webhookUrl) && '' !== $webhookUrl ? $webhookUrl : null, $businessBaseUri);
     }
 
     /**

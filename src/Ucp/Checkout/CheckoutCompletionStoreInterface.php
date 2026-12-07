@@ -12,7 +12,7 @@ use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 interface CheckoutCompletionStoreInterface
 {
     /**
-     * @param OrderPlatform|null $platform the platform that completed the checkout, when the request named one
+     * @param OrderPlatform|null $platform the platform that completed the checkout, or for an order the buyer placed the platform that created it; null when no request named one
      */
     public function complete(string $checkoutId, string $orderId, ?OrderPlatform $platform = null): void;
 
