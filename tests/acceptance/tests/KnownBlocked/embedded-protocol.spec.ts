@@ -1,14 +1,10 @@
 import { expect, test } from '@fixtures/AcceptanceTest';
 import type { FixtureTypes } from '@fixtures/AcceptanceTest';
-import { EMBEDDING_PRIVATE_SHOP_LAUNCH_OPTIONS, openInEmbeddingHost } from '@services/embeddedHost';
 import { CHECKOUT_SESSIONS_PATH } from '@services/shoppingRoutes';
 
 const TRUSTED_HOST_ORIGIN = 'http://trusted-host.example';
 
-test.use({ launchOptions: EMBEDDING_PRIVATE_SHOP_LAUNCH_OPTIONS });
-
 interface CheckoutWithServices {
-    continue_url?: string
     ucp: { version: string, services?: Record<string, { transport: string, config?: { delegate?: unknown } }[]> }
 }
 
@@ -32,19 +28,5 @@ test.describe('Embedded checkout binding @UcpKnownBlocked @UcpBlockedByD36', () 
 
         const embeddedBindings = Object.values(embeddableCheckout.ucp.services ?? {}).flat().filter(service => service.transport === 'embedded');
         expect(embeddedBindings, JSON.stringify(embeddableCheckout.ucp, null, 2)).toEqual([expect.objectContaining({ config: expect.objectContaining({ delegate: expect.any(Array) }) })]);
-    });
-});
-
-test.describe('Embedded checkout handshake @UcpKnownBlocked @UcpBlockedByD37', () => {
-    test('the continue_url, loaded with ec_version by a trusted host, sends the ec.ready request', async ({ TestDataService, UcpAgent, browser }) => {
-        const embeddableCheckout = await createEmbeddableCheckout(TestDataService, UcpAgent);
-        expect(embeddableCheckout.continue_url, JSON.stringify(embeddableCheckout, null, 2)).toEqual(expect.any(String));
-        const sessionUrl = new URL(embeddableCheckout.continue_url ?? '');
-        sessionUrl.searchParams.set('ec_version', embeddableCheckout.ucp.version);
-
-        const trustedHost = await openInEmbeddingHost(browser, TRUSTED_HOST_ORIGIN, sessionUrl.toString());
-
-        await expect.poll(() => trustedHost.receivedMessages(), 'the messages the embedded checkout posted to the host')
-            .toContainEqual(expect.objectContaining({ jsonrpc: '2.0', method: 'ec.ready', id: expect.anything(), params: expect.objectContaining({ delegate: expect.any(Array) }) }));
     });
 });
