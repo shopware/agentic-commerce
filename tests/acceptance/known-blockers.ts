@@ -154,15 +154,8 @@ export const knownBlockers: KnownBlocker[] = [
         reviewBy: '2026-12-31',
     },
     {
-        key: 'D36',
-        description: 'Checkout responses carry no ucp.services, also when the embedded transport is enabled, where UCP 2026-08-25 requires an embedded service binding with config.delegate in the checkout response for a checkout that can be embedded. The SDK envelope has no member for it, and the plugin cannot advertise one honestly before its embedded page speaks the Embedded Protocol (D37).',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/agentic-commerce-alliance/ucp-php-sdk/issues/243',
-        reviewBy: '2026-12-31',
-    },
-    {
         key: 'D37',
-        description: 'A checkout carries no continue_url unless the merchant configures a template, and the embedded page sends ucp.embedded.ready and ucp.embedded.state, where UCP 2026-08-25 loads the embedded checkout from continue_url with ec_version and starts it with the JSON-RPC request ec.ready.',
+        description: 'The embedded page sends ucp.embedded.ready and ucp.embedded.state, where UCP 2026-08-25 loads the embedded checkout from continue_url with ec_version and starts it with the JSON-RPC request ec.ready.',
         owner: 'dgrothaus-sw',
         issueUrl: 'https://github.com/shopware/agentic-commerce/issues/281',
         reviewBy: '2026-12-31',
