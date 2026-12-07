@@ -29,6 +29,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderDeliveryHistory;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareOrderProvider;
@@ -154,6 +155,7 @@ final class ShopwareOrderProviderTest extends TestCase
             $this->orderGateway,
             new ShopwareOrderMapper(),
             new OrderPermalinkBuilder(),
+            new ShopwareOrderDeliveryHistory($this->createMock(EntityRepository::class)),
         );
     }
 

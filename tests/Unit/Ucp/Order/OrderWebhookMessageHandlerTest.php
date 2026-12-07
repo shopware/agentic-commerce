@@ -13,14 +13,23 @@ use Shopware\Core\Checkout\Cart\Price\Struct\CalculatedPrice;
 use Shopware\Core\Checkout\Cart\Price\Struct\CartPrice;
 use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTaxCollection;
 use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRuleCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderDelivery\OrderDeliveryCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderDelivery\OrderDeliveryEntity;
+use Shopware\Core\Checkout\Order\Aggregate\OrderDeliveryPosition\OrderDeliveryPositionCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderDeliveryPosition\OrderDeliveryPositionEntity;
 use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemEntity;
 use Shopware\Core\Checkout\Order\OrderCollection;
 use Shopware\Core\Checkout\Order\OrderEntity;
+use Shopware\Core\Checkout\Shipping\ShippingMethodEntity;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
 use Shopware\Core\System\Currency\CurrencyEntity;
+use Shopware\Core\System\StateMachine\Aggregation\StateMachineHistory\StateMachineHistoryCollection;
+use Shopware\Core\System\StateMachine\Aggregation\StateMachineHistory\StateMachineHistoryEntity;
+use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachineStateEntity;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
@@ -29,6 +38,7 @@ use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderDeliveryHistory;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookMessage;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookMessageHandler;
@@ -55,6 +65,9 @@ final class OrderWebhookMessageHandlerTest extends TestCase
     private OrderWebhookPublisherInterface&MockObject $publisher;
 
     private LoggerInterface&MockObject $logger;
+
+    /** @var list<StateMachineHistoryEntity> */
+    private array $deliveryHistory = [];
 
     protected function setUp(): void
     {
@@ -118,6 +131,56 @@ final class OrderWebhookMessageHandlerTest extends TestCase
     }
 
     #[Test]
+    public function testTheWebhookCarriesTheShipmentOfAShippedDelivery(): void
+    {
+        $line = new OrderLineItemEntity();
+        $line->setId('line-a');
+        $line->setIdentifier('product-a');
+        $line->setLabel('Product A');
+        $line->setQuantity(2);
+        $line->setPrice(new CalculatedPrice(5.0, 10.0, new CalculatedTaxCollection(), new TaxRuleCollection(), 2));
+        $this->order?->setLineItems(new OrderLineItemCollection([$line]));
+        $shipped = new StateMachineStateEntity();
+        $shipped->setTechnicalName('shipped');
+        $position = new OrderDeliveryPositionEntity();
+        $position->setId('position-a');
+        $position->setOrderLineItemId('line-a');
+        $position->setQuantity(2);
+        $method = new ShippingMethodEntity();
+        $method->setId('method-1');
+        $method->setTrackingUrl('https://carrier.example/track/%s');
+        $delivery = new OrderDeliveryEntity();
+        $delivery->setId('delivery-1');
+        $delivery->setStateMachineState($shipped);
+        $delivery->setPositions(new OrderDeliveryPositionCollection([$position]));
+        $delivery->setShippingMethod($method);
+        $delivery->setTrackingCodes(['TRACK1']);
+        $this->order?->setDeliveries(new OrderDeliveryCollection([$delivery]));
+        $entry = new StateMachineHistoryEntity();
+        $entry->setId('history-1');
+        $entry->setReferencedId('delivery-1');
+        $entry->setCreatedAt(new \DateTimeImmutable('2026-12-06T09:30:00+00:00'));
+        $this->deliveryHistory = [$entry];
+
+        $this->publisher->expects(static::once())->method('publish')
+            ->with(
+                static::callback(static function (Order $order): bool {
+                    self::assertSame(2, $order->lineItems[0]->quantity->fulfilled);
+                    self::assertCount(1, $order->events);
+                    self::assertSame('2026-12-06T09:30:00+00:00', $order->events[0]->occurredAt);
+                    self::assertSame('https://carrier.example/track/TRACK1', $order->events[0]->trackingUrl);
+
+                    return true;
+                }),
+                static::anything(),
+                static::anything(),
+            )
+            ->willReturn(new WebhookDispatchResult('webhook-id', 'https://platform.test/webhooks', true, 1, 204));
+
+        $this->handle();
+    }
+
+    #[Test]
     public function testADeletedOrderSendsNothing(): void
     {
         $this->order = null;
@@ -137,6 +200,10 @@ final class OrderWebhookMessageHandlerTest extends TestCase
         $configRepository = $this->createMock(UcpConfigRepositoryInterface::class);
         $configRepository->method('find')->willReturn(UcpConfig::fromArray($this->config));
         $configService = new UcpConfigService($configRepository, $this->createMock(LegacyConfigStoreInterface::class));
+        $historyRepository = $this->createMock(EntityRepository::class);
+        $historyRepository->method('search')->willReturnCallback(
+            fn (Criteria $criteria, Context $context): EntitySearchResult => new EntitySearchResult('state_machine_history', \count($this->deliveryHistory), new StateMachineHistoryCollection($this->deliveryHistory), null, $criteria, $context),
+        );
 
         $handler = new OrderWebhookMessageHandler(
             $orderRepository,
@@ -151,6 +218,7 @@ final class OrderWebhookMessageHandlerTest extends TestCase
             new ShopwareOrderMapper(),
             new OrderPermalinkBuilder(),
             $this->publisher,
+            new ShopwareOrderDeliveryHistory($historyRepository),
             $this->logger,
         );
 

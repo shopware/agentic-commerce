@@ -129,6 +129,7 @@ use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageAuthenticator;
 use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderDeliveryHistory;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderPaymentGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareShippingOptions;
@@ -313,6 +314,10 @@ return static function (ContainerConfigurator $container): void {
     // A worker reads the order of a queued webhook on the merchant side; no buyer request exists there.
     $services->set(OrderWebhookMessageHandler::class)
         ->arg('$orderRepository', service('order.repository'));
+
+    // When a delivery shipped: the state machine history is merchant-side metadata no store-api route exposes.
+    $services->set(ShopwareOrderDeliveryHistory::class)
+        ->arg('$historyRepository', service('state_machine_history.repository'));
 
     $services->set(CheckoutLegalLinkBuilder::class)
         ->arg('$cmsPageRepository', service('cms_page.repository'));
