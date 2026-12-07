@@ -47,7 +47,7 @@ final class EmbeddedSessionOfferTest extends TestCase
     {
         $continuation = $this->offer->continuation('checkout', 'checkout-1', self::MERCHANT_URL, $this->context());
 
-        self::assertEquals(new EmbeddedSession(), $continuation->embedded);
+        self::assertEquals(new EmbeddedSession([], ['light', 'dark']), $continuation->embedded);
         self::assertStringStartsWith('https://shop.example/ucp/embedded/checkout/checkout-1?ec_auth=', (string) $continuation->continueUrl);
         self::assertTrue($this->tokens->verify($this->token($continuation, 'ec_auth'), 'sales-channel-1', 'checkout', 'checkout-1'));
     }

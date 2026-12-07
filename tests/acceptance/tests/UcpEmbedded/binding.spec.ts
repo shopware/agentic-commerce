@@ -48,7 +48,7 @@ test.describe('Embedded service binding @UcpEmbedded', () => {
             });
 
             expect(session.ucp.services, JSON.stringify(session.ucp, null, 2)).toEqual({
-                'dev.ucp.shopping': [{ version: session.ucp.version, transport: 'embedded', config: { delegate: [] } }],
+                'dev.ucp.shopping': [{ version: session.ucp.version, transport: 'embedded', config: { delegate: [], color_scheme: ['light', 'dark'] } }],
             });
             const continueUrl = session.continue_url ?? '';
             expect(continueUrl).toContain(`${channelUrl}ucp/embedded/${surface}/${session.id}?${HOST_PARAMETERS[surface].auth}=`);

@@ -19,7 +19,8 @@ use Ucp\Sdk\Kernel\RequestContext;
  * page (`/ucp/embedded/{type}/{id}`, or `/ucp/{version}/embedded/{type}/{id}` for a version that is
  * not the primary one) with an {@see EmbeddedAuthToken} for exactly that page in `ec_auth` (checkout)
  * or `ep_auth` (cart); the host appends `ec_version` / `ep_version` and its other parameters. The
- * binding accepts no delegations: the page handles nothing on the host's behalf.
+ * binding accepts no delegations: the page handles nothing on the host's behalf. It advertises both
+ * color schemes, which the page applies from `ec_color_scheme` / `ep_color_scheme`.
  *
  * The channel serves the page when the embedded transport is enabled and embedded origins are
  * configured ({@see EmbeddedResponseListener} refuses every page load otherwise). Any other session
@@ -59,7 +60,7 @@ final class EmbeddedSessionOffer
             http_build_query([EmbeddedAuthToken::queryParameter($type) => $this->tokens->issue($salesChannelId, $type, $id)->token], '', '&', \PHP_QUERY_RFC3986),
         );
 
-        return new SessionContinuation($pageUrl, new EmbeddedSession());
+        return new SessionContinuation($pageUrl, new EmbeddedSession([], ['light', 'dark']));
     }
 
     private function servesEmbeddedPage(RequestContext $context): bool
