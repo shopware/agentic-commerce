@@ -4,6 +4,12 @@ import { CARTS_PATH, CHECKOUT_SESSIONS_PATH } from '@services/shoppingRoutes';
 const ALLOWED_HOST_ORIGIN = 'http://allowed-host.example';
 const FOREIGN_HOST_ORIGIN = 'http://foreign-host.example';
 
+/** A cart or checkout of a channel that serves the embedded page: its `continue_url` is that page with an `ec_auth` token. */
+interface EmbeddableSession {
+    id: string
+    continue_url?: string
+}
+
 test.describe('Embedded allowed origin reading the page @UcpEmbedded', () => {
     for (const [surface, creationPath] of [['cart', CARTS_PATH], ['checkout', CHECKOUT_SESSIONS_PATH]] as const) {
         for (const platformPolicy of ['listed', 'all'] as const) {
@@ -18,8 +24,8 @@ test.describe('Embedded allowed origin reading the page @UcpEmbedded', () => {
                 const product = await TestDataService.createBasicProduct({ visibilities: [{ salesChannelId: embeddingChannel.salesChannel.id, visibility: 30 }] });
                 const createdEmbeddedSession = await UcpAgent.at(embeddingChannel.url).rest.send('POST', creationPath, { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
                 expect(createdEmbeddedSession.ok(), await createdEmbeddedSession.text()).toBeTruthy();
-                const { id } = (await createdEmbeddedSession.json()) as { id: string };
-                const embeddedUrl = await TestDataService.embeddedPageUrl(embeddingChannel.salesChannel.id, embeddingChannel.url, surface, id);
+                const { id, continue_url: embeddedUrl = '' } = (await createdEmbeddedSession.json()) as EmbeddableSession;
+                expect(embeddedUrl, 'the session continues on its embedded page').toContain(`${embeddingChannel.url}ucp/embedded/${surface}/${id}?ec_auth=`);
 
                 const allowedOriginResponse = await request.get(embeddedUrl, { headers: { Origin: ALLOWED_HOST_ORIGIN } });
 
@@ -46,12 +52,13 @@ test.describe('Embedded allowed origin reading the page @UcpEmbedded', () => {
                 const created = await UcpAgent.at(embeddingChannel.url).rest.send('POST', creationPath, { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
                 expect(created.ok(), await created.text()).toBeTruthy();
 
-                return ((await created.json()) as { id: string }).id;
+                return (await created.json()) as EmbeddableSession;
             };
-            const id = await createSession();
-            const otherUrl = new URL(await TestDataService.embeddedPageUrl(embeddingChannel.salesChannel.id, embeddingChannel.url, surface, await createSession()));
+            const { id } = await createSession();
+            const otherSession = await createSession();
             const bareUrl = `${embeddingChannel.url}ucp/embedded/${surface}/${id}`;
-            const otherToken = otherUrl.searchParams.get('ec_auth') ?? '';
+            const otherToken = new URL(otherSession.continue_url ?? '').searchParams.get('ec_auth') ?? '';
+            expect(otherToken, JSON.stringify(otherSession, null, 2)).not.toBe('');
 
             for (const url of [bareUrl, `${bareUrl}?ec_auth=${encodeURIComponent(otherToken)}`, `${bareUrl}?ec_auth=v1.forged.token`]) {
                 const refused = await request.get(url, { headers: { Origin: ALLOWED_HOST_ORIGIN } });
