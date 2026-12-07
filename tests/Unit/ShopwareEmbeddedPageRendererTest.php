@@ -13,27 +13,27 @@ use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Cart\Cart;
-use Ucp\Sdk\Domain\Cart\CartReference;
 use Ucp\Sdk\Domain\Checkout\Checkout;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
 use Ucp\Sdk\Domain\Common\Item;
 use Ucp\Sdk\Domain\Common\LineItem;
 use Ucp\Sdk\Domain\Common\Total;
-use Ucp\Sdk\Domain\Http\HttpRequest;
 use Ucp\Sdk\Enum\Transport;
 use Ucp\Sdk\Enum\UcpProtocolVersion;
+use Ucp\Sdk\Enum\UcpResponseStatus;
+use Ucp\Sdk\Error\ProtocolErrorCode;
 use Ucp\Sdk\Error\ResourceNotFoundException;
-use Ucp\Sdk\Error\RestErrorRenderer;
+use Ucp\Sdk\Error\UcpProtocolException;
+use Ucp\Sdk\Kernel\Operation\OperationCall;
 use Ucp\Sdk\Kernel\Operation\OperationRegistry;
+use Ucp\Sdk\Kernel\Operation\OperationResult;
 use Ucp\Sdk\Kernel\RequestContext;
 use Ucp\Sdk\Module\CartModule;
 use Ucp\Sdk\Module\CheckoutModule;
-use Ucp\Sdk\Protocol\ProtocolPackRegistry;
-use Ucp\Sdk\Protocol\Version\V20260408\ProtocolPack as ProtocolPack20260408;
-use Ucp\Sdk\Protocol\Version\V20260825\ProtocolPack as ProtocolPack20260825;
+use Ucp\Sdk\Protocol\Version\V20260825\ProtocolPack;
 use Ucp\Sdk\Provider\CartProviderInterface;
 use Ucp\Sdk\Provider\CheckoutProviderInterface;
-use Ucp\Sdk\Service\RuntimeConfigResolverInterface;
+use Ucp\Sdk\Symfony\Bridge\EmbeddedPage;
 use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 
 /** @internal */
@@ -44,11 +44,12 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
 
     private Checkout $checkout;
 
-    private ?\Throwable $providerFailure = null;
+    /** @var list<array<string, mixed>>|null messages of an error outcome the read returns instead of the resource */
+    private ?array $errorMessages = null;
 
-    private ?RequestContext $providerContext = null;
+    private ?OperationCall $executedCall = null;
 
-    private ?string $requestedCartId = null;
+    private OperationRegistry $operations;
 
     private ShopwareEmbeddedPageRenderer $renderer;
 
@@ -65,55 +66,31 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
             continueUrl: 'https://shop.example/checkout/confirm',
         );
 
-        $cartProvider = $this->createMock(CartProviderInterface::class);
-        $cartProvider->method('get')->willReturnCallback(function (CartReference $reference, RequestContext $context): Cart {
-            $this->requestedCartId = $reference->id;
-            $this->providerContext = $context;
-
-            return null === $this->providerFailure ? $this->cart : throw $this->providerFailure;
-        });
-
-        $checkoutProvider = $this->createMock(CheckoutProviderInterface::class);
-        $checkoutProvider->method('get')->willReturnCallback(function (string $id, RequestContext $context): Checkout {
-            $this->providerContext = $context;
-
-            return null === $this->providerFailure ? $this->checkout : throw $this->providerFailure;
-        });
-
-        $runtimeConfigResolver = $this->createMock(RuntimeConfigResolverInterface::class);
-        $runtimeConfigResolver->method('resolve')->willReturnCallback(
-            static fn (HttpRequest $request): RuntimeConfig => RuntimeConfig::builder('https://'.(parse_url($request->absoluteUri, \PHP_URL_HOST) ?: 'shop.example'))->build(),
-        );
+        $this->operations = new OperationRegistry([
+            new CartModule($this->createMock(CartProviderInterface::class)),
+            new CheckoutModule($this->createMock(CheckoutProviderInterface::class)),
+        ]);
 
         $loader = new FilesystemLoader();
         $loader->addPath(__DIR__.'/../../src/Resources/views', 'SwagAgenticCommerce');
 
-        $this->renderer = new ShopwareEmbeddedPageRenderer(
-            $cartProvider,
-            $checkoutProvider,
-            new OperationRegistry([new CartModule($cartProvider), new CheckoutModule($checkoutProvider)]),
-            new ProtocolPackRegistry([new ProtocolPack20260825(), new ProtocolPack20260408()]),
-            $runtimeConfigResolver,
-            new SymfonyHttpBridge(),
-            new RestErrorRenderer(),
-            new Environment($loader),
-        );
+        $this->renderer = new ShopwareEmbeddedPageRenderer(new Environment($loader));
     }
 
     #[Test]
-    public function itRendersTheCartFromTheCartProviderInItsWireShape(): void
+    public function itRendersTheCartTheOperationReadInItsWireShape(): void
     {
         $this->cart = new Cart('cart-id', [
             new LineItem('line-1', new Item('sku-1', 'Demo <Guitar>', 1000), 2, [new Total('total', 2000)]),
         ], 'EUR', [new Total('total', 2000, 'Order total')]);
-        $request = Request::create('https://shop.example/ucp/embedded/cart/cart-id', server: ['HTTP_ORIGIN' => 'https://assistant.example']);
 
-        $response = $this->renderer->render('cart', 'cart-id', $request);
+        $response = $this->renderer->render($this->page('cart', 'cart-id', verifiedOrigin: 'https://assistant.example'));
 
         self::assertNotNull($response);
         self::assertSame(200, $response->getStatusCode());
         self::assertSame('text/html; charset=UTF-8', $response->headers->get('Content-Type'));
-        self::assertSame('cart-id', $this->requestedCartId);
+        self::assertSame(CartModule::GET, $this->executedCall?->operation);
+        self::assertSame('cart-id', $this->executedCall->resourceId);
         $content = (string) $response->getContent();
         self::assertStringContainsString('Demo &lt;Guitar&gt;', $content);
         self::assertStringContainsString('<span>Order total</span>', $content);
@@ -124,38 +101,24 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
     }
 
     #[Test]
-    public function itReadsTheResourceForTheRequestOnTheEmbeddedTransportAndPrimaryVersion(): void
+    public function thePagePostsTheResourceWithoutTheUcpEnvelope(): void
     {
-        $this->renderer->render('checkout', 'checkout-id', Request::create('https://shop.example/ucp/embedded/checkout/checkout-id'));
+        $response = $this->renderer->render($this->page('cart', 'cart-id'));
 
-        self::assertNotNull($this->providerContext);
-        self::assertSame(Transport::Embedded, $this->providerContext->transport);
-        self::assertSame('https://shop.example/ucp/embedded/checkout/checkout-id', $this->providerContext->request->absoluteUri);
-        self::assertSame(UcpProtocolVersion::V20260825, $this->providerContext->requirePack()->version());
-    }
-
-    #[Test]
-    public function itEncodesWithThePackOfTheVersionedEmbeddedRoute(): void
-    {
-        $request = Request::create('https://shop.example/ucp/2026-04-08/embedded/checkout/checkout-id');
-        $request->attributes->set('_ucp_version', '2026-04-08');
-
-        $this->renderer->render('checkout', 'checkout-id', $request);
-
-        self::assertNotNull($this->providerContext);
-        self::assertSame(UcpProtocolVersion::V20260408, $this->providerContext->requirePack()->version());
+        self::assertNotNull($response);
+        self::assertStringNotContainsString('"ucp":', (string) $response->getContent());
     }
 
     #[Test]
     public function itLinksTheCheckoutToItsContinueUrlWithoutLeakingTheReferrer(): void
     {
-        $response = $this->renderer->render('checkout', 'checkout-id', Request::create('https://shop.example/ucp/embedded/checkout/checkout-id'));
+        $response = $this->renderer->render($this->page('checkout', 'checkout-id'));
 
         self::assertNotNull($response);
         $content = (string) $response->getContent();
         self::assertStringContainsString('<h1>Checkout session</h1>', $content);
         self::assertStringContainsString('ready_for_complete', $content);
-        // The embedded URL carries the checkout token; without noreferrer, clicking the
+        // The embedded URL carries the ec_auth token; without noreferrer, clicking the
         // CTA leaks it to the continue_url host, which is not restricted to our domain.
         self::assertStringContainsString('rel="noopener noreferrer" href="https://shop.example/checkout/confirm"', $content);
     }
@@ -163,7 +126,7 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
     #[Test]
     public function anOriginLessLoadDoesNotAssumeTheShopIsTheParent(): void
     {
-        $response = $this->renderer->render('cart', 'cart-id', Request::create('https://shop.example/ucp/embedded/cart/cart-id'));
+        $response = $this->renderer->render($this->page('cart', 'cart-id'));
 
         self::assertNotNull($response);
         $content = (string) $response->getContent();
@@ -177,27 +140,79 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
         $request = Request::create('https://shop.example/ucp/embedded/cart/cart-id');
         $request->attributes->set('ucp_embedded_allowed_origins', ['https://trusted-host.example']);
 
-        $response = $this->renderer->render('cart', 'cart-id', $request);
+        $response = $this->renderer->render($this->page('cart', 'cart-id', $request));
 
         self::assertNotNull($response);
         self::assertStringContainsString('"allowedOrigins":["https:\/\/trusted-host.example"]', (string) $response->getContent());
     }
 
     #[Test]
-    public function anUnknownResourceAnswersTheUcpNotFoundError(): void
+    public function aResourceTheOperationDoesNotFindIsANotFoundForTheController(): void
     {
-        $this->providerFailure = ResourceNotFoundException::forResource('checkout', 'missing');
+        $this->errorMessages = [['type' => 'error', 'code' => 'not_found', 'content' => 'Not found.', 'severity' => 'unrecoverable']];
 
-        $response = $this->renderer->render('checkout', 'missing', Request::create('https://shop.example/ucp/embedded/checkout/missing'));
+        $this->expectException(ResourceNotFoundException::class);
 
-        self::assertNotNull($response);
-        self::assertSame(404, $response->getStatusCode());
-        self::assertStringContainsString('"code":"not_found"', (string) $response->getContent());
+        $this->renderer->render($this->page('checkout', 'missing'));
+    }
+
+    #[Test]
+    public function anyOtherBusinessOutcomeOfTheReadIsAnInternalError(): void
+    {
+        $this->errorMessages = [['type' => 'error', 'code' => 'out_of_stock', 'content' => 'Gone.', 'severity' => 'recoverable']];
+
+        $this->expectException(\UnexpectedValueException::class);
+
+        $this->renderer->render($this->page('checkout', 'checkout-id'));
+    }
+
+    #[Test]
+    public function anUnauthenticatedLoadReachesTheControllerAsAccessDenied(): void
+    {
+        try {
+            $this->renderer->render($this->page('checkout', 'checkout-id', authenticated: false));
+            self::fail('The unauthenticated read was rendered.');
+        } catch (UcpProtocolException $refusal) {
+            self::assertSame(ProtocolErrorCode::AccessDenied, $refusal->errorCode);
+        }
+
+        self::assertNull($this->executedCall);
     }
 
     #[Test]
     public function itLeavesThePaymentActionPageToTheSdk(): void
     {
-        self::assertNull($this->renderer->render('payment-action', 'checkout-id', Request::create('https://shop.example/ucp/embedded/payment-action/checkout-id')));
+        self::assertNull($this->renderer->render($this->page('payment-action', 'checkout-id')));
+    }
+
+    private function page(string $type, string $id, ?Request $request = null, ?string $verifiedOrigin = null, bool $authenticated = true): EmbeddedPage
+    {
+        $request ??= Request::create(\sprintf('https://shop.example/ucp/embedded/%s/%s', $type, $id));
+        $context = new RequestContext(
+            Transport::Embedded,
+            (new SymfonyHttpBridge())->toSdkRequest($request, false),
+            RuntimeConfig::builder('https://shop.example')->build(),
+            'request-id',
+            UcpProtocolVersion::V20260825,
+            new ProtocolPack(),
+        );
+
+        return new EmbeddedPage($type, $id, $request, $context, $verifiedOrigin, $this->read(...), $authenticated);
+    }
+
+    private function read(OperationCall $call, RequestContext $context): OperationResult
+    {
+        $this->executedCall = $call;
+        $definition = $this->operations->get($call->operation);
+        self::assertNotNull($definition);
+        $envelope = ['ucp' => ['version' => $context->version()->value, 'status' => 'success']];
+
+        if (null !== $this->errorMessages) {
+            return new OperationResult($definition, [...$envelope, 'messages' => $this->errorMessages], 200, UcpResponseStatus::Error);
+        }
+
+        $resource = CartModule::GET === $call->operation ? $this->cart : $this->checkout;
+
+        return new OperationResult($definition, [...$envelope, ...$context->requirePack()->wireEncoder()->encode($definition, $resource)]);
     }
 }

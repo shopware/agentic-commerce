@@ -6,7 +6,6 @@ namespace Swag\AgenticCommerce\Ucp\Order;
 
 use Shopware\Core\Framework\Log\Package;
 use Ucp\Sdk\Domain\Profile\PlatformProfile;
-use Ucp\Sdk\Enum\UcpCapability;
 use Ucp\Sdk\Kernel\RequestContext;
 
 /**
@@ -42,26 +41,16 @@ final class OrderPlatform
      */
     public static function fromRequestContext(RequestContext $context): ?self
     {
-        $profile = $context->attribute(RequestContext::ATTR_PLATFORM_PROFILE);
-        if (!$profile instanceof PlatformProfile) {
+        $profile = $context->platformProfile();
+        if (null === $profile) {
             return null;
         }
 
-        return new self($profile->scopeHash(), self::webhookUrl($profile, $context), $context->config->protocol->baseUri);
-    }
-
-    private static function webhookUrl(PlatformProfile $profile, RequestContext $context): ?string
-    {
-        $name = null !== $context->pack ? $context->pack->mapCapabilityName(UcpCapability::Order) : UcpCapability::Order->value;
-
-        foreach ($profile->capabilities[$name] ?? [] as $entry) {
-            $webhookUrl = $entry->config?->members['webhook_url'] ?? null;
-
-            if (\is_string($webhookUrl) && '' !== $webhookUrl && \strlen($webhookUrl) <= self::MAX_URL_LENGTH) {
-                return $webhookUrl;
-            }
+        $webhookUrl = $profile->orderWebhookUrl();
+        if (null !== $webhookUrl && \strlen($webhookUrl) > self::MAX_URL_LENGTH) {
+            $webhookUrl = null;
         }
 
-        return null;
+        return new self($profile->scopeHash(), $webhookUrl, $context->config->protocol->baseUri);
     }
 }

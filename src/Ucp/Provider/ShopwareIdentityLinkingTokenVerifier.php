@@ -8,7 +8,6 @@ use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Ucp\Identity\DoctrineDbalUcpOAuthStore;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Ucp\Sdk\Domain\Capability\BuyerIdentity;
-use Ucp\Sdk\Domain\Profile\PlatformProfile;
 use Ucp\Sdk\Kernel\RequestContext;
 use Ucp\Sdk\Provider\IdentityLinkingTokenVerifierInterface;
 
@@ -51,8 +50,8 @@ final class ShopwareIdentityLinkingTokenVerifier implements IdentityLinkingToken
 
     private static function issuedToRequestingPlatform(string $clientId, RequestContext $context): bool
     {
-        $profile = $context->attribute(RequestContext::ATTR_PLATFORM_PROFILE);
-        if (!$profile instanceof PlatformProfile) {
+        $profile = $context->platformProfile();
+        if (null === $profile) {
             return false;
         }
 

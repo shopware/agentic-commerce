@@ -21,6 +21,8 @@ use Shopware\Core\Checkout\Order\OrderStates;
 use Shopware\Core\Content\Media\MediaEntity;
 use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachineStateEntity;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
+use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Domain\Common\MessageType;
 use Ucp\Sdk\Domain\Common\Total;
 use Ucp\Sdk\Enum\OrderAdjustmentStatus;
 use Ucp\Sdk\Enum\OrderLineStatus;
@@ -139,7 +141,7 @@ final class ShopwareOrderMapperTest extends TestCase
     {
         $order = $this->mapper->toOrder($this->orderInState(OrderStates::STATE_IN_PROGRESS), 'checkout-1', 'https://shop.example/account/order', 'EUR');
 
-        self::assertSame([['type' => 'info', 'code' => 'order_in_progress', 'content' => 'The merchant is processing this order.']], array_map(static fn ($message): array => $message->members, $order->messages));
+        self::assertSame([[MessageType::Info, 'order_in_progress', 'The merchant is processing this order.']], array_map(static fn (Message $message): array => [$message->type, $message->code, $message->content], $order->messages));
         self::assertSame([], $order->adjustments);
     }
 

@@ -12,8 +12,6 @@ use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Ucp\Sdk\Domain\Order\Order;
-use Ucp\Sdk\Domain\Profile\PlatformProfile;
-use Ucp\Sdk\Domain\Security\SignatureVerificationResult;
 use Ucp\Sdk\Error\ResourceNotFoundException;
 use Ucp\Sdk\Kernel\RequestContext;
 use Ucp\Sdk\Provider\OrderProviderInterface;
@@ -85,11 +83,11 @@ final class ShopwareOrderProvider implements OrderProviderInterface
 
     private function isSignedBy(string $platformScope, RequestContext $context): bool
     {
-        $profile = $context->attribute(RequestContext::ATTR_PLATFORM_PROFILE);
-        $signature = $context->attribute(RequestContext::ATTR_SIGNATURE_RESULT);
+        $profile = $context->platformProfile();
+        $signature = $context->signatureResult();
 
-        return $profile instanceof PlatformProfile
-            && $signature instanceof SignatureVerificationResult
+        return null !== $profile
+            && null !== $signature
             && $signature->verified
             && hash_equals($platformScope, $profile->scopeHash());
     }
