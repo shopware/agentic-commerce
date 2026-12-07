@@ -48,19 +48,18 @@ final class EmbeddedSessionOfferTest extends TestCase
         $continuation = $this->offer->continuation('checkout', 'checkout-1', self::MERCHANT_URL, $this->context());
 
         self::assertEquals(new EmbeddedSession(), $continuation->embedded);
-        self::assertSame([], $continuation->embedded?->delegate);
         self::assertStringStartsWith('https://shop.example/ucp/embedded/checkout/checkout-1?ec_auth=', (string) $continuation->continueUrl);
-        self::assertTrue($this->tokens->verify($this->ecAuth($continuation), 'sales-channel-1', 'checkout', 'checkout-1'));
+        self::assertTrue($this->tokens->verify($this->token($continuation, 'ec_auth'), 'sales-channel-1', 'checkout', 'checkout-1'));
     }
 
     #[Test]
-    public function aCartContinuesOnTheEmbeddedCartPage(): void
+    public function aCartContinuesOnTheEmbeddedCartPageWithItsTokenInEpAuth(): void
     {
         $continuation = $this->offer->continuation('cart', 'cart-token', null, $this->context());
 
         self::assertNotNull($continuation->embedded);
-        self::assertStringStartsWith('https://shop.example/ucp/embedded/cart/cart-token?ec_auth=', (string) $continuation->continueUrl);
-        self::assertTrue($this->tokens->verify($this->ecAuth($continuation), 'sales-channel-1', 'cart', 'cart-token'));
+        self::assertStringStartsWith('https://shop.example/ucp/embedded/cart/cart-token?ep_auth=', (string) $continuation->continueUrl);
+        self::assertTrue($this->tokens->verify($this->token($continuation, 'ep_auth'), 'sales-channel-1', 'cart', 'cart-token'));
     }
 
     #[Test]
@@ -116,11 +115,11 @@ final class EmbeddedSessionOfferTest extends TestCase
         return new RequestContext(Transport::Rest, new HttpRequest('POST', 'https://shop.example/ucp/checkout-sessions'), $config, 'request-id', $routeVersion);
     }
 
-    private function ecAuth(SessionContinuation $continuation): string
+    private function token(SessionContinuation $continuation, string $parameter): string
     {
         parse_str((string) parse_url((string) $continuation->continueUrl, \PHP_URL_QUERY), $query);
-        self::assertIsString($query['ec_auth'] ?? null);
+        self::assertIsString($query[$parameter] ?? null);
 
-        return $query['ec_auth'];
+        return $query[$parameter];
     }
 }

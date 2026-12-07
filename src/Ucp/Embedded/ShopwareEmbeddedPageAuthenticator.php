@@ -9,8 +9,8 @@ use Ucp\Sdk\Symfony\Bridge\EmbeddedPage;
 use Ucp\Sdk\Symfony\Bridge\EmbeddedPageAuthenticatorInterface;
 
 /**
- * Accepts an embedded page load whose `ec_auth` query parameter is an {@see EmbeddedAuthToken} for
- * this sales channel, page type and resource id. The runtime configuration's tenant id is the
+ * Accepts an embedded page load whose auth query parameter (`ec_auth` on a checkout page, `ep_auth`
+ * on a cart page) is an {@see EmbeddedAuthToken} for this sales channel, page type and resource id. The runtime configuration's tenant id is the
  * sales channel id ({@see \Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver}).
  *
  * @internal
@@ -26,7 +26,7 @@ final class ShopwareEmbeddedPageAuthenticator implements EmbeddedPageAuthenticat
     public function authenticate(EmbeddedPage $page): bool
     {
         // all() rather than get(): get() throws on `ec_auth[]=...`, which is a refusal, not a failure.
-        $token = $page->request->query->all()[EmbeddedAuthToken::QUERY_PARAMETER] ?? null;
+        $token = $page->request->query->all()[EmbeddedAuthToken::queryParameter($page->type)] ?? null;
         $salesChannelId = $page->context->config->tenantId;
 
         return \is_string($token)

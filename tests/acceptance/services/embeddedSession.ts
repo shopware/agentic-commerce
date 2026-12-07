@@ -9,6 +9,10 @@ export type EmbeddedSurface = 'cart' | 'checkout';
 
 const CREATION_PATH_BY_SURFACE: Record<EmbeddedSurface, string> = { cart: CARTS_PATH, checkout: CHECKOUT_SESSIONS_PATH };
 
+// The auth parameter the business puts into `continue_url`: `ec_auth` for a checkout, `ep_auth` for a cart
+// (shopping/checkout/embedded.md and shopping/cart/embedded.md, "Loading an Embedded ... URL").
+const AUTH_PARAMETER_BY_SURFACE: Record<EmbeddedSurface, string> = { cart: 'ep_auth', checkout: 'ec_auth' };
+
 export interface EmbeddedSession {
     /** The session's `continue_url`: the embedded page with its auth token, without the host's version or other parameters. */
     url: string
@@ -41,7 +45,7 @@ export async function createEmbeddedSession(
     const embeddedSessionResponse = await UcpAgent.at(embeddingChannel.url).rest.send('POST', CREATION_PATH_BY_SURFACE[surface], { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
     expect(embeddedSessionResponse.ok(), await embeddedSessionResponse.text()).toBeTruthy();
     const { id, ucp, continue_url: url = '' } = (await embeddedSessionResponse.json()) as { id: string, ucp: { version: string }, continue_url?: string };
-    expect(url, 'the session continues on its embedded page').toContain(`${embeddingChannel.url}ucp/embedded/${surface}/${id}?ec_auth=`);
+    expect(url, 'the session continues on its embedded page').toContain(`${embeddingChannel.url}ucp/embedded/${surface}/${id}?${AUTH_PARAMETER_BY_SURFACE[surface]}=`);
 
     return { url, id, productName: product.name, version: ucp.version };
 }

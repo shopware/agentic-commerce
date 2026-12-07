@@ -30,6 +30,10 @@ async function createSession(
     return { session: (await creation.json()) as SessionResponse, channelUrl: channel.url };
 }
 
+// The binding's query parameters: `ec_*` for a checkout, `ep_*` for a cart (shopping/checkout/embedded.md and
+// shopping/cart/embedded.md, "Loading an Embedded ... URL").
+const HOST_PARAMETERS = { cart: { auth: 'ep_auth', version: 'ep_version' }, checkout: { auth: 'ec_auth', version: 'ec_version' } } as const;
+
 test.describe('Embedded service binding @UcpEmbedded', () => {
     for (const surface of ['cart', 'checkout'] as const) {
         // shopping/checkout/embedded.md "Per-Checkout Configuration" and shopping/cart/embedded.md
@@ -47,10 +51,10 @@ test.describe('Embedded service binding @UcpEmbedded', () => {
                 'dev.ucp.shopping': [{ version: session.ucp.version, transport: 'embedded', config: { delegate: [] } }],
             });
             const continueUrl = session.continue_url ?? '';
-            expect(continueUrl).toContain(`${channelUrl}ucp/embedded/${surface}/${session.id}?ec_auth=`);
+            expect(continueUrl).toContain(`${channelUrl}ucp/embedded/${surface}/${session.id}?${HOST_PARAMETERS[surface].auth}=`);
 
             const sessionUrl = new URL(continueUrl);
-            sessionUrl.searchParams.set('ec_version', session.ucp.version);
+            sessionUrl.searchParams.set(HOST_PARAMETERS[surface].version, session.ucp.version);
             const page = await request.get(sessionUrl.toString(), { headers: { Origin: TRUSTED_HOST_ORIGIN } });
 
             expect(page.status(), await page.text()).toBe(200);
