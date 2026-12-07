@@ -6,6 +6,8 @@ namespace Swag\AgenticCommerce\Tests\Unit\Ucp\Config;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Core\Test\Stub\DataAbstractionLayer\StaticEntityRepository;
@@ -183,12 +185,57 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
         self::assertNull($this->resolver()->forChannel(UcpConfig::fromArray(['active' => false]), 'sales-channel-de', 'https://shop.example/de'));
     }
 
+    public function testItLeavesIdentityLinkingOutOnAnHttpBaseUriAndLogsWhy(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('warning')->with(
+            self::stringContains('RFC 8414'),
+            ['salesChannelId' => 'sales-channel-de', 'baseUri' => 'http://shop.example/de'],
+        );
+
+        $config = $this->resolver($logger)->forChannel(
+            UcpConfig::fromArray(['active' => true, 'enabledCapabilities' => ['order', 'identity_linking'], 'enabledTransports' => ['rest']]),
+            'sales-channel-de',
+            'http://shop.example/de',
+        );
+
+        self::assertNotNull($config);
+        self::assertSame(['dev.ucp.shopping.order'], $config->protocol->enabledCapabilities);
+    }
+
+    public function testItServesIdentityLinkingOnAnHttpsBaseUri(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::never())->method('warning');
+
+        $config = $this->resolver($logger)->forChannel(
+            UcpConfig::fromArray(['active' => true, 'enabledCapabilities' => ['order', 'identity_linking'], 'enabledTransports' => ['rest']]),
+            'sales-channel-de',
+            'https://shop.example/de',
+        );
+
+        self::assertNotNull($config);
+        self::assertSame(['dev.ucp.shopping.order', 'dev.ucp.common.identity_linking'], $config->protocol->enabledCapabilities);
+    }
+
+    public function testAnHttpsProfileDomainServesIdentityLinkingOverAnHttpRequestDomain(): void
+    {
+        $config = $this->resolver()->forChannel(
+            UcpConfig::fromArray(['active' => true, 'profileDomain' => 'https://shop.example', 'enabledCapabilities' => ['identity_linking', 'order'], 'enabledTransports' => ['rest']]),
+            'sales-channel-de',
+            'http://shop.example/de',
+        );
+
+        self::assertNotNull($config);
+        self::assertContains('dev.ucp.common.identity_linking', $config->protocol->enabledCapabilities);
+    }
+
     private function resolve(string $absoluteUri): RuntimeConfig
     {
         return $this->resolver()->resolve(new HttpRequest('POST', $absoluteUri, [], [], ''));
     }
 
-    private function resolver(): ShopwareRuntimeConfigResolver
+    private function resolver(LoggerInterface $logger = new NullLogger()): ShopwareRuntimeConfigResolver
     {
         $configRepository = $this->createMock(UcpConfigRepositoryInterface::class);
         $configRepository->method('find')->willReturn($this->channelConfig);
@@ -208,6 +255,7 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
             new SalesChannelDomainResolver($domainRepository),
             new UcpConfigService($configRepository, $this->createMock(LegacyConfigStoreInterface::class)),
             new ShopwareVersionDetector($this->shopwareVersion),
+            $logger,
         );
     }
 

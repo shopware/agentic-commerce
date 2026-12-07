@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Swag\AgenticCommerce\Ucp\Config;
 
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
+use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Http\HttpRequest;
@@ -41,6 +44,7 @@ final class ShopwareRuntimeConfigResolver implements RuntimeConfigResolverInterf
         private readonly SalesChannelDomainResolver $domainResolver,
         private readonly UcpConfigService $configService,
         private readonly ShopwareVersionDetector $versionDetector,
+        private readonly LoggerInterface $logger = new NullLogger(),
     ) {
     }
 
@@ -63,7 +67,8 @@ final class ShopwareRuntimeConfigResolver implements RuntimeConfigResolverInterf
         // The SDK reads an empty capability list as "serve everything" and refuses an empty
         // transport list, so a channel that serves nothing -- inactive, every capability
         // unticked, or MCP alone without Store API MCP -- has no configuration at all.
-        $capabilities = $config->runtimeEnabledCapabilityDescriptors();
+        $baseUri = $config->resolveBaseUri($baseUrl);
+        $capabilities = $this->withoutIdentityLinkingOverHttp($config->runtimeEnabledCapabilityDescriptors(), $baseUri, $salesChannelId);
         $transports = $config->runtimeTransports($storeApiMcpAvailable);
         if ([] === $capabilities || [] === $transports) {
             return null;
@@ -74,7 +79,7 @@ final class ShopwareRuntimeConfigResolver implements RuntimeConfigResolverInterf
         return $configured->toBuilder()
             ->withTenantId($salesChannelId)
             ->withProtocol($configured->protocol
-                ->withBaseUri($config->resolveBaseUri($baseUrl))
+                ->withBaseUri($baseUri)
                 ->withPrimaryVersion(self::VERSIONS[0], self::VERSIONS)
                 ->withEnabledCapabilities($capabilities))
             ->withSecurity($configured->security
@@ -89,6 +94,31 @@ final class ShopwareRuntimeConfigResolver implements RuntimeConfigResolverInterf
             ->withIdempotency($configured->idempotency
                 ->withRequired($config->idempotencyRequired))
             ->build();
+    }
+
+    /**
+     * Identity linking is served only on an https base URI. The base URI is the OAuth issuer, which
+     * RFC 8414 section 2 requires to be https, and the SDK's `OAuthServerMetadata` refuses anything
+     * else, so the metadata endpoint would answer 500. Leaving the capability out instead stops the
+     * profile from advertising it, makes every OAuth endpoint answer 404 and skips bearer-token
+     * verification (the SDK's `OAuthController` and `IdentityStage` read the same list).
+     *
+     * @param list<string> $capabilities
+     *
+     * @return list<string>
+     */
+    private function withoutIdentityLinkingOverHttp(array $capabilities, string $baseUri, string $salesChannelId): array
+    {
+        if (str_starts_with($baseUri, 'https://') || !\in_array(UcpCapabilityCatalog::DESCRIPTOR_IDENTITY_LINKING, $capabilities, true)) {
+            return $capabilities;
+        }
+
+        $this->logger->warning('UCP identity linking is not served on sales channel {salesChannelId}: its base URI {baseUri} is not https, and RFC 8414 requires an https OAuth issuer. Serve the channel on an https domain, or set an https profileDomain.', [
+            'salesChannelId' => $salesChannelId,
+            'baseUri' => $baseUri,
+        ]);
+
+        return array_values(array_diff($capabilities, [UcpCapabilityCatalog::DESCRIPTOR_IDENTITY_LINKING]));
     }
 
     private static function notServed(): UcpProtocolException
