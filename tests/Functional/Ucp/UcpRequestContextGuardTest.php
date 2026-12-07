@@ -6,6 +6,7 @@ namespace Swag\AgenticCommerce\Tests\Functional\Ucp;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -14,10 +15,10 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * A request without a UCP-Agent header has no profile URL, which UCP answers with
  * `invalid_profile_url` (overview/index.md, Error Codes). The OAuth metadata is served only while
- * the channel enables identity linking (decision I1). Under the strict signature policy an unsigned
- * REST or A2A request is refused as `signature_missing`, while the embedded page is still served:
- * a browser cannot sign an iframe load, so the page is authorized by the `ep_auth` token that
- * `continue_url` carries.
+ * the channel enables identity linking (decision I1) on an https base URI. Under the strict
+ * signature policy an unsigned REST or A2A request is refused as `signature_missing`, while the
+ * embedded page is still served: a browser cannot sign an iframe load, so the page is authorized by
+ * the `ep_auth` token that `continue_url` carries.
  *
  * Requests target `APP_URL`, the test database's default storefront sales-channel domain, as
  * Shopware's own functional tests do.
@@ -52,6 +53,22 @@ final class UcpRequestContextGuardTest extends TestCase
         $response = $this->browser->getResponse();
 
         self::assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
+        self::assertSame('endpoint_not_found', $this->decode($response)['code'] ?? null);
+    }
+
+    #[Test]
+    public function testIdentityLinkingIsNotServedOnAnHttpChannel(): void
+    {
+        $this->configureUcpRuntime();
+        self::assertStringStartsWith('http://', $this->ucpDomain);
+        static::getContainer()->get(UcpConfigService::class)->saveConfig([
+            'enabledCapabilities' => [...UcpCapabilityCatalog::defaultConfigKeys(), UcpCapabilityCatalog::CONFIG_IDENTITY_LINKING],
+        ], $this->ucpSalesChannelId);
+
+        $this->browser->request('GET', $this->ucpDomain.'/.well-known/oauth-authorization-server');
+        $response = $this->browser->getResponse();
+
+        self::assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode(), (string) $response->getContent());
         self::assertSame('endpoint_not_found', $this->decode($response)['code'] ?? null);
     }
 
