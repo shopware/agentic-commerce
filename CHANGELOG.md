@@ -1,5 +1,6 @@
 # next version
 
+- Speak the UCP Embedded Protocol on the embedded checkout and cart pages: they send the JSON-RPC handshake `ec.ready` / `ep.cart.ready` to the embedding host, then `ec.start` / `ep.cart.start` with the full checkout or cart, and honour `ec_version` / `ep_version` and `ec_color_scheme` / `ep_color_scheme`. The pages no longer send their own `ucp.embedded.*` messages, so hosts that listened for them need to switch to the Embedded Protocol.
 - Load the product exports of a sales channel again, for example in extensions that read `sales_channel.productExports`. These requests failed with `FRAMEWORK__DEFINITION_NOT_FOUND`, because the extension registered its product export definition a second time.
 - When leaving an agentic file, return to the _Agentic Commerce_ tab if it is available. Otherwise, return to the _Agentic files_ tab, which shows again for sales channels and users without the _Agentic Commerce_ tab.
 - Show UCP settings as read-only to viewers, let UCP editors save without sales-channel edit access, and require UCP view access for Agentic Commerce Insights.

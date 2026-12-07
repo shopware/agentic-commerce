@@ -231,6 +231,21 @@ one of them for the others:
   `Referrer-Policy: no-referrer`, and `X-Robots-Tag: noindex, nofollow` so the token does not leak
   into shared caches, search indexes, or `Referer` headers, and they vary by `Origin`.
 
+#### Embedded Protocol messages
+
+The embedded page speaks the UCP Embedded Protocol: JSON-RPC 2.0 over `postMessage`, with the `ec.*`
+methods on a checkout page and the `ep.cart.*` methods on a cart page. Load it with `ec_version`
+(checkout) or `ep_version` (cart) set to the `ucp.version` of the response; a different version gets
+`ec.error` / `ep.cart.error` with `version_unsupported` instead of the handshake. `ec_color_scheme`
+/ `ep_color_scheme` (`light` or `dark`) override the buyer's system preference.
+
+The page sends the `ready` request with `"delegate": []`, because it accepts no delegation, and
+after the host's `success` result the `start` notification with the full checkout or cart. It posts
+only to its parent, and only when the parent's origin is in `embeddedAllowedOrigins`. It completes
+nothing and changes nothing, so it sends no `complete` and no state change notifications. Native
+hosts are served through the `EmbeddedCheckoutProtocolConsumer` / `EmbeddedCartProtocolConsumer`
+globals. Themes that override the `ucp_embedded_script` block replace this behaviour.
+
 #### The `ec_auth` token
 
 UCP leaves the format of `ec_auth` to the business, and the business must document it

@@ -97,16 +97,98 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
         self::assertStringContainsString('<td>20.00</td>', $content);
         self::assertStringContainsString('"line_items":[{"id":"line-1","item":{"id":"sku-1"', $content);
         self::assertStringContainsString('"targetOrigin":"https:\/\/assistant.example"', $content);
-        self::assertStringContainsString("emit('ucp.embedded.ready')", $content);
     }
 
     #[Test]
-    public function thePagePostsTheResourceWithoutTheUcpEnvelope(): void
+    public function theCartPageSpeaksTheCartBindingOfTheEmbeddedProtocol(): void
     {
         $response = $this->renderer->render($this->page('cart', 'cart-id'));
 
         self::assertNotNull($response);
-        self::assertStringNotContainsString('"ucp":', (string) $response->getContent());
+        $content = (string) $response->getContent();
+        self::assertStringContainsString('"methodPrefix":"ep.cart","resourceName":"cart","nativeGlobal":"EmbeddedCartProtocol"', $content);
+    }
+
+    #[Test]
+    public function theCheckoutPageSpeaksTheCheckoutBindingOfTheEmbeddedProtocol(): void
+    {
+        $response = $this->renderer->render($this->page('checkout', 'checkout-id'));
+
+        self::assertNotNull($response);
+        $content = (string) $response->getContent();
+        self::assertStringContainsString('"methodPrefix":"ec","resourceName":"checkout","nativeGlobal":"EmbeddedCheckoutProtocol"', $content);
+    }
+
+    #[Test]
+    public function theStartNotificationCarriesTheResourceWithItsUcpEnvelope(): void
+    {
+        $response = $this->renderer->render($this->page('checkout', 'checkout-id'));
+
+        self::assertNotNull($response);
+        self::assertStringContainsString('"resource":{"ucp":{"version":"2026-08-25","status":"success"},"id":"checkout-id"', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function thePageNamesTheVersionOfItsRouteAndTheVersionTheHostAskedFor(): void
+    {
+        $response = $this->renderer->render($this->page('checkout', 'checkout-id', Request::create('https://shop.example/ucp/embedded/checkout/checkout-id?ec_version=2026-04-08')));
+
+        self::assertNotNull($response);
+        self::assertStringContainsString('"version":"2026-08-25","requestedVersion":"2026-04-08"', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function aCartReadsItsVersionFromEpVersionNotEcVersion(): void
+    {
+        $response = $this->renderer->render($this->page('cart', 'cart-id', Request::create('https://shop.example/ucp/embedded/cart/cart-id?ec_version=2026-04-08&ep_version=2026-08-25')));
+
+        self::assertNotNull($response);
+        self::assertStringContainsString('"requestedVersion":"2026-08-25"', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function aLoadWithoutVersionParameterLeavesTheRequestedVersionOpen(): void
+    {
+        $response = $this->renderer->render($this->page('checkout', 'checkout-id'));
+
+        self::assertNotNull($response);
+        self::assertStringContainsString('"requestedVersion":null', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function aVersionParameterThatIsNoStringLeavesTheRequestedVersionOpen(): void
+    {
+        $response = $this->renderer->render($this->page('checkout', 'checkout-id', Request::create('https://shop.example/ucp/embedded/checkout/checkout-id?ec_version[]=2026-04-08')));
+
+        self::assertNotNull($response);
+        self::assertStringContainsString('"requestedVersion":null', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function theHostsColorSchemeOverridesTheSystemPreference(): void
+    {
+        $response = $this->renderer->render($this->page('checkout', 'checkout-id', Request::create('https://shop.example/ucp/embedded/checkout/checkout-id?ec_color_scheme=dark')));
+
+        self::assertNotNull($response);
+        self::assertStringContainsString('<html lang="en" data-color-scheme="dark">', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function aCartReadsItsColorSchemeFromEpColorScheme(): void
+    {
+        $response = $this->renderer->render($this->page('cart', 'cart-id', Request::create('https://shop.example/ucp/embedded/cart/cart-id?ep_color_scheme=light')));
+
+        self::assertNotNull($response);
+        self::assertStringContainsString('<html lang="en" data-color-scheme="light">', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function anUnsupportedColorSchemeLeavesThePageOnTheSystemPreference(): void
+    {
+        $response = $this->renderer->render($this->page('checkout', 'checkout-id', Request::create('https://shop.example/ucp/embedded/checkout/checkout-id?ec_color_scheme=sepia')));
+
+        self::assertNotNull($response);
+        self::assertStringContainsString('<html lang="en">', (string) $response->getContent());
     }
 
     #[Test]

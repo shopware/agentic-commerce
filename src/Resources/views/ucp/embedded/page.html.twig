@@ -1,14 +1,20 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if colorScheme %} data-color-scheme="{{ colorScheme }}"{% endif %}>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block ucp_embedded_title %}{{ title }}{% endblock %}</title>
     {% block ucp_embedded_styles %}
     <style>
-        :root { color-scheme: light; --ink: #17202a; --muted: #667085; --line: #d0d5dd; --surface: #fff; --accent: #0b5fff; }
+        {# Without ec_color_scheme / ep_color_scheme the page follows the buyer's system preference and its changes; with it, the host's choice wins. #}
+        :root { color-scheme: light dark; --ink: #17202a; --muted: #667085; --line: #d0d5dd; --rule: #eef2f6; --surface: #fff; --page: #f7f9fc; --accent: #0b5fff; --status: #e8f0ff; --status-ink: #053ca6; }
+        @media (prefers-color-scheme: dark) {
+            :root:not([data-color-scheme="light"]) { --ink: #e4e7ec; --muted: #98a2b3; --line: #344054; --rule: #1d2939; --surface: #101828; --page: #0c111d; --accent: #528bff; --status: #1d2b4f; --status-ink: #b2ccff; }
+        }
+        :root[data-color-scheme="light"] { color-scheme: light; }
+        :root[data-color-scheme="dark"] { color-scheme: dark; --ink: #e4e7ec; --muted: #98a2b3; --line: #344054; --rule: #1d2939; --surface: #101828; --page: #0c111d; --accent: #528bff; --status: #1d2b4f; --status-ink: #b2ccff; }
         * { box-sizing: border-box; }
-        body { margin: 0; background: #f7f9fc; color: var(--ink); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+        body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
         main { max-width: 760px; margin: 0 auto; padding: 20px; }
         .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 30px rgba(16, 24, 40, .08); overflow: hidden; }
         header { padding: 20px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; justify-content: space-between; align-items: start; }
@@ -16,12 +22,12 @@
         .meta, .empty { color: var(--muted); }
         .content { padding: 20px; display: grid; gap: 18px; }
         table { width: 100%; border-collapse: collapse; }
-        th, td { padding: 10px 0; border-bottom: 1px solid #eef2f6; text-align: left; vertical-align: top; }
+        th, td { padding: 10px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
         th:last-child, td:last-child { text-align: right; }
         .totals { margin-left: auto; width: min(320px, 100%); }
-        .total { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #eef2f6; }
+        .total { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
         .total:last-child { font-weight: 700; border-bottom: 0; }
-        .status { display: inline-flex; padding: 5px 10px; border-radius: 999px; background: #e8f0ff; color: #053ca6; font-weight: 600; }
+        .status { display: inline-flex; padding: 5px 10px; border-radius: 999px; background: var(--status); color: var(--status-ink); font-weight: 600; }
         .cta { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 14px; border-radius: 10px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 700; }
     </style>
     {% endblock %}
@@ -101,55 +107,131 @@
     </section>
 </main>
 {% block ucp_embedded_script %}
+{#
+    The Embedded Protocol of UCP (embedded-protocol.md): JSON-RPC 2.0 messages to the host, `ec.*` for a
+    checkout and `ep.cart.*` for a cart. The page offers no delegations and does not change the resource,
+    so it sends the `ready` request, then `start` with the full resource, and answers a host request with
+    "Method not found". It never posts to `*`: a web host must be an allowed origin.
+#}
 <script>
 (() => {
     const state = {{ stateJson|raw }};
+    const method = (name) => `${state.methodPrefix}.${name}`;
     const allowedOrigins = state.allowedOrigins || [];
-    let targetOrigin = allowedOrigins.includes(state.targetOrigin) ? state.targetOrigin : null;
-    if (!targetOrigin && document.referrer) {
-        const referrerOrigin = new URL(document.referrer).origin;
-        if (allowedOrigins.includes(referrerOrigin)) {
-            targetOrigin = referrerOrigin;
+    // ec_version / ep_version names the session's version; without it the page assumes its own.
+    const sessionVersion = state.requestedVersion || state.version;
+    let send = null;
+    let port = null;
+    let stopped = false;
+    let readyCount = 0;
+    let pendingReadyId = null;
+
+    // The browser's ancestorOrigins names the parent for certain; without it, the verified Origin
+    // of the load and then the referrer stand in.
+    function parentOrigin() {
+        const ancestors = window.location.ancestorOrigins;
+        const candidates = ancestors && ancestors.length > 0 ? [ancestors[0]] : [state.targetOrigin, referrerOrigin()];
+
+        return candidates.find((origin) => typeof origin === 'string' && allowedOrigins.includes(origin)) || null;
+    }
+
+    function referrerOrigin() {
+        try {
+            return document.referrer ? new URL(document.referrer).origin : null;
+        } catch (error) {
+            return null;
         }
     }
-    function emit(type, detail = {}) {
-        if (!targetOrigin) {
-            return;
-        }
-        window.parent.postMessage({
-            channel: state.channel,
-            type,
-            surface: state.type,
-            id: state.id,
-            payload: state.data,
-            detail
-        }, targetOrigin);
+
+    function sendReady() {
+        readyCount += 1;
+        pendingReadyId = `ready_${readyCount}`;
+        send({ jsonrpc: '2.0', id: pendingReadyId, method: method('ready'), params: { delegate: [] } });
     }
-    window.addEventListener('message', (event) => {
-        if (event.source !== window.parent || !allowedOrigins.includes(event.origin)) {
+
+    function receive(message, ports) {
+        if (stopped || message === null || typeof message !== 'object' || message.jsonrpc !== '2.0') {
             return;
         }
-        const data = event.data || {};
-        if (data.channel !== state.channel) {
+        if (typeof message.method === 'string') {
+            if (Object.prototype.hasOwnProperty.call(message, 'id')) {
+                send({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found.' } });
+            }
             return;
         }
-        if (!targetOrigin) {
-            targetOrigin = event.origin;
-            emit('ucp.embedded.ready');
-            emit('ucp.embedded.state');
-        }
-        if (event.origin !== targetOrigin) {
+        if (pendingReadyId === null || message.id !== pendingReadyId) {
             return;
         }
-        if (data.type === 'ucp.embedded.ping') {
-            emit('ucp.embedded.pong');
+        pendingReadyId = null;
+        const result = message.result;
+        if (!result || typeof result !== 'object' || !result.ucp || result.ucp.status !== 'success') {
+            // A handshake error ends the session: the page sends nothing further.
+            stopped = true;
+            return;
         }
-        if (data.type === 'ucp.embedded.refresh') {
-            emit('ucp.embedded.state');
+        if (result.upgrade) {
+            const upgradePort = result.upgrade.port instanceof MessagePort ? result.upgrade.port : (ports && ports[0]) || null;
+            if (upgradePort === null) {
+                stopped = true;
+                return;
+            }
+            port = upgradePort;
+            port.onmessage = (event) => receive(event.data, event.ports);
+            send = (outgoing) => port.postMessage(outgoing);
+            sendReady();
+            return;
         }
-    });
-    emit('ucp.embedded.ready');
-    emit('ucp.embedded.state');
+        if (result.ucp.version !== sessionVersion) {
+            stopped = true;
+            return;
+        }
+        send({ jsonrpc: '2.0', method: method('start'), params: { [state.resourceName]: state.resource } });
+    }
+
+    const consumerName = `${state.nativeGlobal}Consumer`;
+    const nativeConsumer = window[consumerName]
+        || (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[consumerName])
+        || null;
+    if (nativeConsumer) {
+        window[state.nativeGlobal] = {
+            postMessage(message) {
+                try {
+                    receive(typeof message === 'string' ? JSON.parse(message) : message, []);
+                } catch (error) {
+                    // Not JSON: not a message of the protocol.
+                }
+            },
+        };
+        send = (outgoing) => nativeConsumer.postMessage(JSON.stringify(outgoing));
+    } else if (window.parent !== window) {
+        const targetOrigin = parentOrigin();
+        if (targetOrigin !== null) {
+            send = (outgoing) => window.parent.postMessage(outgoing, targetOrigin);
+            window.addEventListener('message', (event) => {
+                if (port === null && event.source === window.parent && event.origin === targetOrigin) {
+                    receive(event.data, event.ports);
+                }
+            });
+        }
+    }
+    if (send === null) {
+        return;
+    }
+
+    if (sessionVersion !== state.version) {
+        const error = {
+            ucp: { version: state.version, status: 'error' },
+            messages: [{ type: 'error', code: 'version_unsupported', content: `This ${state.resourceName} is served with UCP ${state.version}, not ${sessionVersion}.`, severity: 'unrecoverable' }],
+        };
+        if (typeof state.resource.continue_url === 'string' && state.resource.continue_url !== '') {
+            error.continue_url = state.resource.continue_url;
+        }
+        stopped = true;
+        send({ jsonrpc: '2.0', method: method('error'), params: { error } });
+        return;
+    }
+
+    sendReady();
 })();
 </script>
 {% endblock %}

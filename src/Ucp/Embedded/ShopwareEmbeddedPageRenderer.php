@@ -17,8 +17,10 @@ use Ucp\Sdk\Symfony\Bridge\EmbeddedPageRendererInterface;
  * Renders the embedded cart and checkout pages for the SDK's EmbeddedController.
  *
  * The resource is read through {@see EmbeddedPage::read()}, which runs `get_cart` or `get_checkout`
- * through the SDK's operation bus, so the page and the `ucp.embedded.state` message it posts show
- * the resource exactly as the REST binding returns it, without the `ucp` envelope. The controller
+ * through the SDK's operation bus, so the page and the Embedded Protocol messages it posts show the
+ * resource exactly as the REST binding returns it. The page speaks the Embedded Protocol of UCP
+ * (`embedded-protocol.md`): JSON-RPC 2.0 over `postMessage` with the `ec.*` methods of the
+ * checkout binding or the `ep.cart.*` methods of the cart binding. The controller
  * has already resolved the runtime configuration, refused a disabled transport or a foreign
  * Origin and asked the authenticators; `read()` refuses an unauthenticated load with `403
  * access_denied`, which the controller renders with the embedded headers.
@@ -53,31 +55,56 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
             throw new \UnexpectedValueException(\sprintf('Reading the embedded %s failed with a business outcome.', $page->type));
         }
 
-        $data = $result->body;
+        $resource = $result->body;
+        $data = $resource;
         unset($data['ucp']);
+
+        $isCheckout = 'checkout' === $page->type;
+        // The checkout binding names its query parameters `ec_*`, the cart binding `ep_*`
+        // (`shopping/checkout/embedded.md` and `shopping/cart/embedded.md`, "Loading an Embedded ... URL").
+        $parameterPrefix = $isCheckout ? 'ec_' : 'ep_';
+        $query = $page->request->query->all();
+        $requestedVersion = $query[$parameterPrefix.'version'] ?? null;
 
         // The listener supplies the sales-channel allowlist for origin-less iframe loads.
         $allowedOrigins = $page->request->attributes->get('ucp_embedded_allowed_origins', []);
         $state = [
-            'channel' => 'ucp.embedded',
-            'type' => $page->type,
-            'id' => $page->id,
+            'methodPrefix' => $isCheckout ? 'ec' : 'ep.cart',
+            'resourceName' => $page->type,
+            'nativeGlobal' => $isCheckout ? 'EmbeddedCheckoutProtocol' : 'EmbeddedCartProtocol',
+            'version' => $page->context->version()->value,
+            'requestedVersion' => \is_string($requestedVersion) && '' !== $requestedVersion ? $requestedVersion : null,
             'targetOrigin' => $page->verifiedOrigin,
             'allowedOrigins' => $allowedOrigins,
-            'data' => $data,
+            // `checkout.json` and `cart.json` require `ucp`, so `ec.start` carries the resource with it.
+            'resource' => $resource,
         ];
 
         return new Response($this->twig->render('@SwagAgenticCommerce/ucp/embedded/page.html.twig', [
             'type' => $page->type,
             'id' => $page->id,
-            'title' => 'checkout' === $page->type ? 'Checkout session' : 'Cart',
+            'title' => $isCheckout ? 'Checkout session' : 'Cart',
             'data' => $data,
+            'colorScheme' => $this->colorScheme($query[$parameterPrefix.'color_scheme'] ?? null),
             'minorUnitExponent' => $this->minorUnitExponent($data),
             'stateJson' => json_encode($state, \JSON_THROW_ON_ERROR | \JSON_HEX_TAG | \JSON_HEX_APOS | \JSON_HEX_AMP | \JSON_HEX_QUOT),
         ]), Response::HTTP_OK, [
             'Content-Type' => 'text/html; charset=UTF-8',
             'Vary' => 'Origin',
         ]);
+    }
+
+    /**
+     * `light` and `dark` override the buyer's system preference; without a value, or with a value the
+     * binding does not define, the page follows `prefers-color-scheme`
+     * (`shopping/checkout/embedded.md`, "Color Scheme": businesses MAY ignore unsupported values).
+     */
+    private function colorScheme(mixed $requested): ?string
+    {
+        return match ($requested) {
+            'light', 'dark' => $requested,
+            default => null,
+        };
     }
 
     /**
