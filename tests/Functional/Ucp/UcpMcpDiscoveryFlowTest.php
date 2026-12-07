@@ -15,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * A UCP agent connecting to `/ucp/mcp` must see the UCP tools on its first `tools/list`, while a
  * plain `/store-api/_mcp` connection keeps core's default surface (the discovery meta-tools only).
- * The proxy gets there by pinning the UCP toolset at connect time (shopware/agentic-commerce#254).
+ * The proxy gets there by pinning the UCP toolset at connect time (https://github.com/shopware/agentic-commerce/issues/254).
  *
  * @internal
  */

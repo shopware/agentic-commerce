@@ -25,13 +25,14 @@ final class SdkStorageIndependenceTest extends TestCase
         static::assertInstanceOf(SignatureNonceRepositoryInterface::class, $nonces);
         $shopwareConnection = static::getContainer()->get(Connection::class);
         $scope = 'sdk-storage-independence-'.bin2hex(random_bytes(8));
+        $expiresAt = new \DateTimeImmutable('+1 hour');
 
         try {
             $shopwareConnection->beginTransaction();
-            static::assertTrue($nonces->saveIfNew($scope, 'default', 'signature-hash'));
+            static::assertTrue($nonces->consume($scope, 'default', 'signature-hash', $expiresAt));
             $shopwareConnection->rollBack();
 
-            static::assertFalse($nonces->saveIfNew($scope, 'default', 'signature-hash'), 'A replayed signature must stay rejected');
+            static::assertFalse($nonces->consume($scope, 'default', 'signature-hash', $expiresAt), 'A replayed signature must stay rejected');
         } finally {
             if ($shopwareConnection->isTransactionActive()) {
                 $shopwareConnection->rollBack();

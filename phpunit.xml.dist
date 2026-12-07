@@ -21,7 +21,7 @@
         <testsuite name="functional">
             <directory>tests/Functional</directory>
             <!-- Pending the SDK v1 migration; see src/Resources/config/sdk_v1_pending.php. -->
-            <exclude>tests/Functional/Ucp</exclude>
+            <exclude>tests/Functional/Ucp/UcpRequestContextGuardTest.php</exclude>
         </testsuite>
     </testsuites>
     <!-- Coverage scope. Migrations are covered by the integration suite, entities and collections
