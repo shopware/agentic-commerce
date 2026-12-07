@@ -35,9 +35,9 @@ async function createEmbeddedSession(
     const product = await TestDataService.createBasicProduct({ visibilities: [{ salesChannelId: embeddingChannel.salesChannel.id, visibility: 30 }] });
     const embeddedSessionResponse = await UcpAgent.at(embeddingChannel.url).rest.send('POST', CREATION_PATH_BY_SURFACE[surface], { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
     expect(embeddedSessionResponse.ok(), await embeddedSessionResponse.text()).toBeTruthy();
-    const { id } = (await embeddedSessionResponse.json()) as { id: string };
-
-    const url = await TestDataService.embeddedPageUrl(embeddingChannel.salesChannel.id, embeddingChannel.url, surface, id);
+    // A channel that serves the embedded page hands it out, with its ec_auth token, as continue_url.
+    const { id, continue_url: url = '' } = (await embeddedSessionResponse.json()) as { id: string, continue_url?: string };
+    expect(url, 'the session continues on its embedded page').toContain(`${embeddingChannel.url}ucp/embedded/${surface}/${id}?ec_auth=`);
 
     return { url, id, productName: product.name };
 }

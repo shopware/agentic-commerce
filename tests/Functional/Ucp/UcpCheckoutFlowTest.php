@@ -14,19 +14,15 @@ use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsFilter;
 use Shopware\Core\Framework\Uuid\Uuid;
-use Shopware\Core\System\StateMachine\Aggregation\StateMachineTransition\StateMachineTransitionActions;
-use Shopware\Core\System\StateMachine\StateMachineRegistry;
-use Shopware\Core\System\StateMachine\Transition;
 use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Shopware\Core\Test\TestDefaults;
 use Symfony\Component\HttpFoundation\Response;
-use Ucp\Sdk\Model\Http\HttpRequest;
-use Ucp\Sdk\Service\HttpRequestContextFactoryInterface;
 
 /**
  * Drives the UCP checkout capability end to end through the booted kernel against a seeded
- * storefront product: create / get / update the session, complete it into a real Shopware order,
- * and read that order back via its persisted Shopware context token.
+ * storefront product: create / get / update the session and complete it into a real Shopware order.
+ * The order read is signed in the acceptance suite; here it is only shown to be closed to a
+ * request without a verified signature.
  *
  * The only checkout concern left to the deployed-stack smoke is the outbound, signed order webhook:
  * the smoke verifies it is actually delivered to an external endpoint with `signature`,
@@ -41,43 +37,47 @@ final class UcpCheckoutFlowTest extends TestCase
 
     private const INVOICE_HANDLER_ID = 'com.shopware.invoice';
 
+    /** A postal address of `types/postal_address.json`. */
+    private const SHIPPING_ADDRESS = ['street_address' => 'Kernel Street 1', 'address_locality' => 'Berlin', 'postal_code' => '12345', 'address_country' => 'DE'];
+
     #[Test]
-    public function testCheckoutCreateUpdateCompleteAndOrderRead(): void
+    public function testCheckoutCreateUpdateCompleteAndAnUnsignedOrderReadFindsNothing(): void
     {
         $this->configureUcpRuntime();
         $productId = $this->seedStorefrontProduct('Kernel Test Album');
-        $lineItem = static fn (int $quantity): array => ['item' => ['id' => $productId, 'title' => 'Kernel Test Album', 'price' => 19.99], 'quantity' => $quantity];
+        $lineItem = static fn (int $quantity): array => ['item' => ['id' => $productId], 'quantity' => $quantity];
         $buyer = ['email' => 'kernel-tester@example.com', 'first_name' => 'Kernel', 'last_name' => 'Tester'];
-        $fulfillment = ['type' => 'shipping', 'extra' => ['shipping_address' => ['street' => 'Kernel Street 1', 'zipcode' => '12345', 'city' => 'Berlin', 'country_code' => 'DE']]];
 
-        $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', ['line_items' => [$lineItem(1)], 'buyer' => $buyer, 'fulfillment' => $fulfillment]);
-        self::assertSame(Response::HTTP_CREATED, $create->getStatusCode());
+        $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', ['line_items' => [$lineItem(1)], 'buyer' => $buyer, 'fulfillment' => $this->shipping()]);
+        self::assertSame(Response::HTTP_CREATED, $create->getStatusCode(), (string) $create->getContent());
         $checkout = $this->decode($create);
-        self::assertSame('ready_for_complete', $checkout['status'], 'Expected checkout.create to produce a ready-for-complete session.');
         $checkoutId = $checkout['id'];
         self::assertNotEmpty($checkoutId);
 
         $get = $this->ucpRequest('GET', '/ucp/v1/checkout-sessions/'.$checkoutId);
-        self::assertSame(Response::HTTP_OK, $get->getStatusCode());
+        self::assertSame(Response::HTTP_OK, $get->getStatusCode(), (string) $get->getContent());
         self::assertSame($checkoutId, $this->decode($get)['id']);
 
-        $update = $this->ucpRequest('PATCH', '/ucp/v1/checkout-sessions/'.$checkoutId, [
-            'id' => $checkoutId,
+        // Update Checkout names the line items a fulfillment method covers (shopping/checkout.md).
+        $lineItemIds = array_column($checkout['line_items'], 'id');
+        $update = $this->ucpRequest('PUT', '/ucp/v1/checkout-sessions/'.$checkoutId, [
             'line_items' => [$lineItem(2)],
             'buyer' => $buyer,
-            'fulfillment' => $fulfillment,
+            'fulfillment' => $this->shipping($lineItemIds),
         ]);
-        self::assertSame(Response::HTTP_OK, $update->getStatusCode());
-        self::assertSame(2, $this->decode($update)['line_items'][0]['quantity'], 'Expected checkout.update to change the line-item quantity.');
+        self::assertSame(Response::HTTP_OK, $update->getStatusCode(), (string) $update->getContent());
+        $updated = $this->decode($update);
+        self::assertSame(2, $updated['line_items'][0]['quantity'], 'Expected checkout.update to change the line-item quantity.');
+        self::assertSame('ready_for_complete', $updated['status'], 'Expected an addressed checkout with a buyer to be ready for completion.');
 
-        $complete = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', ['id' => $checkoutId, 'payment' => ['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => self::INVOICE_HANDLER_ID]]]]);
-        self::assertSame(Response::HTTP_OK, $complete->getStatusCode());
+        $complete = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', ['payment' => ['instruments' => [$this->invoiceInstrument()]]]);
+        self::assertSame(Response::HTTP_OK, $complete->getStatusCode(), (string) $complete->getContent());
         $completed = $this->decode($complete);
         self::assertSame('completed', $completed['status'], 'Expected checkout.complete to complete the session.');
         $orderId = $completed['order']['id'] ?? null;
         self::assertNotEmpty($orderId, 'Expected checkout.complete to create a Shopware order.');
 
-        $completeAgain = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', ['id' => $checkoutId, 'payment' => ['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => self::INVOICE_HANDLER_ID]]]]);
+        $completeAgain = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', ['payment' => ['instruments' => [$this->invoiceInstrument()]]]);
         self::assertSame(Response::HTTP_OK, $completeAgain->getStatusCode(), (string) $completeAgain->getContent());
         $replayed = $this->decode($completeAgain);
         self::assertSame('completed', $replayed['status'], 'Expected a second checkout.complete to replay the completed session.');
@@ -89,22 +89,12 @@ final class UcpCheckoutFlowTest extends TestCase
         self::assertSame('completed', $read['status'], 'Expected checkout.get to keep the paid session completed.');
         self::assertSame($orderId, $read['order']['id'] ?? null);
 
-        $order = $this->ucpRequest('GET', '/ucp/v1/orders/'.$orderId, null, [
-            'HTTP_SW_CONTEXT_TOKEN' => $this->completedCheckoutContextToken($checkoutId),
-        ]);
-        self::assertSame(Response::HTTP_OK, $order->getStatusCode());
-        self::assertSame($orderId, $this->decode($order)['id'], 'Expected the secured order read to return the created order.');
-
-        static::getContainer()->get(StateMachineRegistry::class)->transition(
-            new Transition('order', $orderId, StateMachineTransitionActions::ACTION_CANCEL, 'stateId'),
-            Context::createDefaultContext(),
-        );
-
-        $cancelledOrder = $this->ucpRequest('GET', '/ucp/v1/orders/'.$orderId, null, [
-            'HTTP_SW_CONTEXT_TOKEN' => $this->completedCheckoutContextToken($checkoutId),
-        ]);
-        self::assertSame(Response::HTTP_OK, $cancelledOrder->getStatusCode());
-        self::assertSame('cancellation', $this->decode($cancelledOrder)['adjustments'][0]['type'] ?? null, 'Expected order.read to reflect the merchant cancellation.');
+        // An order is served only to the platform that placed it, proven by a verified signature
+        // (`ShopwareOrderProvider`); this test sends none, so the order stays unread.
+        $order = $this->ucpRequest('GET', '/ucp/v1/orders/'.$orderId);
+        $body = $this->decode($order);
+        self::assertSame('not_found', $body['messages'][0]['code'] ?? null, (string) $order->getContent());
+        self::assertArrayNotHasKey('id', $body, 'An unsigned read must not return the order.');
     }
 
     #[Test]
@@ -135,37 +125,20 @@ final class UcpCheckoutFlowTest extends TestCase
 
         $profileResponse = $this->ucpRequest('GET', '/.well-known/ucp');
         self::assertSame(Response::HTTP_OK, $profileResponse->getStatusCode(), (string) $profileResponse->getContent());
-        $advertisedHandlerNames = array_keys($this->decode($profileResponse)['ucp']['payment_handlers'] ?? []);
-        self::assertNotContains(self::INVOICE_HANDLER_ID, $advertisedHandlerNames);
-        self::assertContains('com.shopware.cash_on_delivery', $advertisedHandlerNames);
+        // `payment_handlers` maps a handler name to a list of handler instances, each with its `id`.
+        $advertisedHandlers = $this->decode($profileResponse)['ucp']['payment_handlers'] ?? [];
+        $advertisedHandlerIds = array_column(array_merge(...array_values($advertisedHandlers)), 'id');
+        self::assertNotContains(self::INVOICE_HANDLER_ID, $advertisedHandlerIds);
+        self::assertContains('com.shopware.cash_on_delivery', $advertisedHandlerIds);
 
-        $this->assertCompletionIsRefusedWithoutPlacingAnOrder(['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => self::INVOICE_HANDLER_ID]]], false);
-    }
-
-    #[Test]
-    public function testNegotiationKeepsOnlyTheHandlersTheProfileAdvertises(): void
-    {
-        $this->configureUcpRuntime();
-        $this->offerPaymentMethods(CashPayment::class, InvoicePayment::class);
-        $this->refreshMerchantProfile();
-        $this->offerPaymentMethods(CashPayment::class);
-
-        $context = static::getContainer()->get(HttpRequestContextFactoryInterface::class)->create(new HttpRequest(
-            'GET',
-            $this->ucpDomain.'/ucp/v1/checkout-sessions/any-checkout',
-            ['UCP-Agent' => \sprintf('platform; profile="%s/.well-known/ucp"', $this->ucpDomain)],
-        ));
-
-        self::assertNotNull($context->negotiation);
-        self::assertContains('com.shopware.cash_on_delivery', $context->negotiation->paymentHandlerIds);
-        self::assertNotContains(self::INVOICE_HANDLER_ID, $context->negotiation->paymentHandlerIds);
-        self::assertArrayNotHasKey(self::INVOICE_HANDLER_ID, $context->negotiation->paymentHandlers);
+        $this->assertCompletionIsRefusedWithoutPlacingAnOrder(['instruments' => [$this->invoiceInstrument()]], false);
     }
 
     #[Test]
     public function testCompletionWithoutAnInstrumentIsRefusedWithoutPlacingAnOrder(): void
     {
-        $this->assertCompletionIsRefusedWithoutPlacingAnOrder([]);
+        // An empty `payment` object, which must encode as `{}`, not as the empty list `[]`.
+        $this->assertCompletionIsRefusedWithoutPlacingAnOrder(new \stdClass());
     }
 
     #[Test]
@@ -178,9 +151,9 @@ final class UcpCheckoutFlowTest extends TestCase
      * Called by two tests rather than fed by a data provider, because the 6.5 lanes run this suite
      * on PHPUnit 9, which ignores the `DataProvider` attribute.
      *
-     * @param array<string, mixed> $payment
+     * @param array<string, mixed>|\stdClass $payment
      */
-    private function assertCompletionIsRefusedWithoutPlacingAnOrder(array $payment, bool $configuresRuntime = true): void
+    private function assertCompletionIsRefusedWithoutPlacingAnOrder(array|\stdClass $payment, bool $configuresRuntime = true): void
     {
         if ($configuresRuntime) {
             $this->configureUcpRuntime();
@@ -188,21 +161,22 @@ final class UcpCheckoutFlowTest extends TestCase
 
         $productId = $this->seedStorefrontProduct('Refused Album', 'UCP-IT-REFUSED');
         $buyerEmail = 'refused-completion@example.com';
-        $fulfillment = ['type' => 'shipping', 'extra' => ['shipping_address' => ['street' => 'Kernel Street 1', 'zipcode' => '12345', 'city' => 'Berlin', 'country_code' => 'DE']]];
 
         $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', [
-            'line_items' => [['item' => ['id' => $productId, 'title' => 'Refused Album', 'price' => 19.99], 'quantity' => 1]],
+            'line_items' => [['item' => ['id' => $productId], 'quantity' => 1]],
             'buyer' => ['email' => $buyerEmail, 'first_name' => 'Refused', 'last_name' => 'Completion'],
-            'fulfillment' => $fulfillment,
+            'fulfillment' => $this->shipping(),
         ]);
         self::assertSame(Response::HTTP_CREATED, $create->getStatusCode(), (string) $create->getContent());
         $checkoutId = $this->decode($create)['id'];
 
-        $complete = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', ['id' => $checkoutId, 'payment' => $payment]);
+        $statusBeforeCompletion = $this->decode($this->ucpRequest('GET', '/ucp/v1/checkout-sessions/'.$checkoutId))['status'];
+
+        $complete = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', ['payment' => $payment]);
 
         self::assertSame(Response::HTTP_OK, $complete->getStatusCode(), (string) $complete->getContent());
         $refused = $this->decode($complete);
-        self::assertSame('ready_for_complete', $refused['status'], 'A refusal keeps the status the checkout had');
+        self::assertSame($statusBeforeCompletion, $refused['status'], 'A refusal keeps the status the checkout had');
         self::assertArrayNotHasKey('order', $refused);
         $paymentFailedMessages = array_values(array_filter($refused['messages'] ?? [], static fn (array $message): bool => 'payment_failed' === ($message['code'] ?? null)));
         self::assertCount(1, $paymentFailedMessages);
@@ -219,9 +193,8 @@ final class UcpCheckoutFlowTest extends TestCase
     {
         $this->configureUcpRuntime();
         $productId = $this->seedStorefrontProduct('Legal Links Album', 'UCP-IT-LEGAL');
-        $lineItem = static fn (int $quantity): array => ['item' => ['id' => $productId, 'title' => 'Legal Links Album', 'price' => 19.99], 'quantity' => $quantity];
+        $lineItem = static fn (int $quantity): array => ['item' => ['id' => $productId], 'quantity' => $quantity];
         $buyer = ['email' => 'legal-links@example.com', 'first_name' => 'Legal', 'last_name' => 'Links'];
-        $fulfillment = ['type' => 'shipping', 'extra' => ['shipping_address' => ['street' => 'Kernel Street 1', 'zipcode' => '12345', 'city' => 'Berlin', 'country_code' => 'DE']]];
 
         $tosPage = $this->createCmsPage('UCP terms of service');
         $privacyPage = $this->createCmsPage('UCP privacy policy');
@@ -248,51 +221,75 @@ final class UcpCheckoutFlowTest extends TestCase
             ['type' => 'refund_policy', 'url' => $this->ucpDomain.$cmsPath.$refundPage],
         ];
 
-        $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', ['line_items' => [$lineItem(1)], 'buyer' => $buyer, 'fulfillment' => $fulfillment]);
+        $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', ['line_items' => [$lineItem(1)], 'buyer' => $buyer, 'fulfillment' => $this->shipping()]);
         self::assertSame(Response::HTTP_CREATED, $create->getStatusCode(), (string) $create->getContent());
         $checkout = $this->decode($create);
         $checkoutId = $checkout['id'];
-        $this->assertLegalLinks('continue', $expectedLegalLinks, $checkout);
+        $this->assertLegalLinks($expectedLegalLinks, $checkout);
 
         $get = $this->ucpRequest('GET', '/ucp/v1/checkout-sessions/'.$checkoutId);
         self::assertSame(Response::HTTP_OK, $get->getStatusCode(), (string) $get->getContent());
-        $this->assertLegalLinks('continue', $expectedLegalLinks, $this->decode($get));
+        $this->assertLegalLinks($expectedLegalLinks, $this->decode($get));
 
-        $update = $this->ucpRequest('PATCH', '/ucp/v1/checkout-sessions/'.$checkoutId, [
-            'id' => $checkoutId,
+        $update = $this->ucpRequest('PUT', '/ucp/v1/checkout-sessions/'.$checkoutId, [
             'line_items' => [$lineItem(2)],
             'buyer' => $buyer,
-            'fulfillment' => $fulfillment,
+            'fulfillment' => $this->shipping(array_column($checkout['line_items'], 'id')),
         ]);
         self::assertSame(Response::HTTP_OK, $update->getStatusCode(), (string) $update->getContent());
-        $this->assertLegalLinks('continue', $expectedLegalLinks, $this->decode($update));
+        $this->assertLegalLinks($expectedLegalLinks, $this->decode($update));
 
-        $complete = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', ['id' => $checkoutId, 'payment' => ['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => self::INVOICE_HANDLER_ID]]]]);
+        $complete = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', ['payment' => ['instruments' => [$this->invoiceInstrument()]]]);
         self::assertSame(Response::HTTP_OK, $complete->getStatusCode(), (string) $complete->getContent());
         $completed = $this->decode($complete);
         self::assertSame('completed', $completed['status']);
-        $this->assertLegalLinks('order', $expectedLegalLinks, $completed);
+        $this->assertLegalLinks($expectedLegalLinks, $completed);
 
         $completedGet = $this->ucpRequest('GET', '/ucp/v1/checkout-sessions/'.$checkoutId);
         self::assertSame(Response::HTTP_OK, $completedGet->getStatusCode(), (string) $completedGet->getContent());
-        $this->assertLegalLinks('order', $expectedLegalLinks, $this->decode($completedGet));
+        $this->assertLegalLinks($expectedLegalLinks, $this->decode($completedGet));
     }
 
     /**
+     * `links` carries the legal links only; the handoff URL is the separate `continue_url`
+     * (`schemas/shopping/checkout.json`).
+     *
      * @param list<array<string, string>> $expectedLegalLinks
      * @param array<string, mixed>        $checkout
      */
-    private function assertLegalLinks(string $leadingLinkType, array $expectedLegalLinks, array $checkout): void
+    private function assertLegalLinks(array $expectedLegalLinks, array $checkout): void
     {
         $links = $checkout['links'] ?? [];
         self::assertIsArray($links);
-        self::assertSame($leadingLinkType, $links[0]['type'] ?? null, 'Expected the session link to stay first.');
-        self::assertSame($expectedLegalLinks, \array_slice($links, 1));
+        self::assertSame($expectedLegalLinks, $links);
 
-        foreach (\array_slice($links, 1) as $link) {
+        foreach ($links as $link) {
             self::assertStringStartsWith($this->ucpDomain.'/', $link['url']);
         }
         self::assertNotContains('shipping_policy', array_column($links, 'type'), 'Another sales channel\'s shipping page must not leak into this one.');
+    }
+
+    /**
+     * @param list<string> $lineItemIds the checkout line items the method covers; a create needs none
+     *
+     * @return array<string, mixed>
+     */
+    private function shipping(array $lineItemIds = []): array
+    {
+        $method = ['type' => 'shipping'];
+        if ([] !== $lineItemIds) {
+            $method['line_item_ids'] = $lineItemIds;
+        }
+
+        return ['methods' => [$method + ['destinations' => [self::SHIPPING_ADDRESS]]]];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function invoiceInstrument(): array
+    {
+        return ['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => self::INVOICE_HANDLER_ID];
     }
 
     /**
@@ -301,17 +298,16 @@ final class UcpCheckoutFlowTest extends TestCase
     private function completeCheckoutWith(string $productName, string $productNumber, string $handlerId): array
     {
         $productId = $this->seedStorefrontProduct($productName, $productNumber);
-        $fulfillment = ['type' => 'shipping', 'extra' => ['shipping_address' => ['street' => 'Kernel Street 1', 'zipcode' => '12345', 'city' => 'Berlin', 'country_code' => 'DE']]];
 
         $createResponse = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', [
-            'line_items' => [['item' => ['id' => $productId, 'title' => $productName, 'price' => 19.99], 'quantity' => 1]],
+            'line_items' => [['item' => ['id' => $productId], 'quantity' => 1]],
             'buyer' => ['email' => 'handler-mapping@example.com', 'first_name' => 'Handler', 'last_name' => 'Mapping'],
-            'fulfillment' => $fulfillment,
+            'fulfillment' => $this->shipping(),
         ]);
         self::assertSame(Response::HTTP_CREATED, $createResponse->getStatusCode(), (string) $createResponse->getContent());
         $checkoutId = $this->decode($createResponse)['id'];
 
-        $completionResponse = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', ['id' => $checkoutId, 'payment' => ['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => $handlerId]]]]);
+        $completionResponse = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', ['payment' => ['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => $handlerId]]]]);
         self::assertSame(Response::HTTP_OK, $completionResponse->getStatusCode(), (string) $completionResponse->getContent());
 
         return $this->decode($completionResponse);

@@ -20,6 +20,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CheckoutPaymentSelector;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\PaymentFailedMessage;
+use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedSessionOffer;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Ucp\Sdk\Domain\Checkout\Checkout;
@@ -77,6 +78,7 @@ final class ShopwareCheckoutGateway
         private readonly CheckoutCompleter $completer,
         private readonly ShopwareShippingOptions $shippingOptions,
         private readonly ShopwareFulfillmentMapper $fulfillmentMapper,
+        private readonly EmbeddedSessionOffer $embeddedOffer,
     ) {
     }
 
@@ -111,7 +113,7 @@ final class ShopwareCheckoutGateway
                     [$context, $cart] = $this->cartGateway->loadCheckoutCart($token, $requestContext);
                 }
 
-                return $this->open($cart, $context, $cartId, $this->sessionStore->buyer($existing), $this->storedAddress($existing), destinationId: $this->sessionStore->shippingDestinationId($existing));
+                return $this->open($requestContext, $cart, $context, $cartId, $this->sessionStore->buyer($existing), $this->storedAddress($existing), destinationId: $this->sessionStore->shippingDestinationId($existing));
             }
 
             $submittedCodes = null;
@@ -132,7 +134,7 @@ final class ShopwareCheckoutGateway
         $destinationId = $selection->carriesDestination() && !$selection->rejectsDestination ? $selection->destinationId : null;
         $this->sessionStore->saveShippingDestinationId($context, $destinationId);
 
-        return $this->open($cart, $context, $context->getToken(), $command->buyer, $addresses['shipping'], $submittedCodes, [...$paymentMessages, ...$selection->rejections], [] !== $selection->rejections ? CheckoutStatus::Incomplete : null, $destinationId);
+        return $this->open($requestContext, $cart, $context, $context->getToken(), $command->buyer, $addresses['shipping'], $submittedCodes, [...$paymentMessages, ...$selection->rejections], [] !== $selection->rejections ? CheckoutStatus::Incomplete : null, $destinationId);
     }
 
     /**
@@ -152,7 +154,7 @@ final class ShopwareCheckoutGateway
             return $this->canceled($cart, $context, $id, $this->sessionStore->buyer($metadata));
         }
 
-        return $this->open($cart, $context, $id, $this->sessionStore->buyer($metadata), $this->storedAddress($metadata), destinationId: $this->sessionStore->shippingDestinationId($metadata));
+        return $this->open($requestContext, $cart, $context, $id, $this->sessionStore->buyer($metadata), $this->storedAddress($metadata), destinationId: $this->sessionStore->shippingDestinationId($metadata));
     }
 
     /**
@@ -193,7 +195,7 @@ final class ShopwareCheckoutGateway
         );
 
         if ([] !== $selection->rejections) {
-            return $this->open($currentCart, $currentContext, $command->id, $this->sessionStore->buyer($metadata), $currentAddress, null, $selection->rejections, CheckoutStatus::Incomplete, $currentDestinationId);
+            return $this->open($requestContext, $currentCart, $currentContext, $command->id, $this->sessionStore->buyer($metadata), $currentAddress, null, $selection->rejections, CheckoutStatus::Incomplete, $currentDestinationId);
         }
 
         // Everything that can still refuse the request runs before the shipping method is switched.
@@ -209,7 +211,7 @@ final class ShopwareCheckoutGateway
             $currentDestinationId = $selection->destinationId;
         }
 
-        return $this->open($cart, $context, $command->id, $command->buyer, $addresses['shipping'], $submittedCodes, $paymentMessages, destinationId: $currentDestinationId);
+        return $this->open($requestContext, $cart, $context, $command->id, $command->buyer, $addresses['shipping'], $submittedCodes, $paymentMessages, destinationId: $currentDestinationId);
     }
 
     /**
@@ -244,12 +246,12 @@ final class ShopwareCheckoutGateway
         [$status] = $this->mapper->readiness($cart, $buyer, null !== $address);
 
         if (CheckoutStatus::ReadyForComplete !== $status) {
-            return $this->open($cart, $context, $command->id, $buyer, $address, destinationId: $destinationId);
+            return $this->open($requestContext, $cart, $context, $command->id, $buyer, $address, destinationId: $destinationId);
         }
 
         $refusal = $this->paymentSelector->refusal($instrument, $requestContext);
         if (null !== $refusal) {
-            return $this->open($cart, $context, $command->id, $buyer, $address, null, [$refusal], destinationId: $destinationId);
+            return $this->open($requestContext, $cart, $context, $command->id, $buyer, $address, null, [$refusal], destinationId: $destinationId);
         }
 
         return $this->completer->complete($command->id, $metadata, $cart, $context, $requestContext, $status, $instrument)
@@ -497,6 +499,7 @@ final class ShopwareCheckoutGateway
      * @param string|null                                                                                         $destinationId  the `id` the platform gave the address, if any
      */
     private function open(
+        RequestContext $requestContext,
         ShopwareCart $cart,
         SalesChannelContext $context,
         string $id,
@@ -509,6 +512,7 @@ final class ShopwareCheckoutGateway
     ): Checkout {
         [$status, $missing] = $this->mapper->readiness($cart, $buyer, null !== $address);
         $fulfillment = $this->fulfillmentMapper->toFulfillment($cart, $context, $address, $destinationId, $this->shippingOptions->forCart($cart, $context));
+        $continuation = $this->embeddedOffer->continuation('checkout', $id, $this->continueUrlBuilder->build($id, $context->getSalesChannelId()), $requestContext);
 
         return $this->mapper->toCheckout(
             $cart,
@@ -516,11 +520,12 @@ final class ShopwareCheckoutGateway
             $id,
             $forcedStatus ?? $status,
             $buyer,
-            $this->continueUrlBuilder->build($id, $context->getSalesChannelId()),
+            $continuation->continueUrl,
             $this->legalLinkBuilder->build($context),
             [...$missing, ...$messages],
             $submittedCodes,
             $fulfillment,
+            $continuation->embedded,
         );
     }
 

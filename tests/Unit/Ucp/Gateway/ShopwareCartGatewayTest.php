@@ -34,6 +34,8 @@ use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\RecordingCartItemUpdate
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\RecordingCartLoadRoute;
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\StaticSalesChannelContextService;
 use Swag\AgenticCommerce\Ucp\Cart\CartSessionStore;
+use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedAuthToken;
+use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedSessionOffer;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartMapper;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
@@ -264,6 +266,42 @@ final class ShopwareCartGatewayTest extends TestCase
         $gateway->cancelCart('cart-token', self::requestContext());
 
         self::assertSame(0, $deleteRoute->deleteCalls);
+    }
+
+    #[Test]
+    public function testACartOnAChannelThatServesTheEmbeddedPageContinuesThereWithAnEmbeddedBinding(): void
+    {
+        $cart = new Cart('cart-token');
+        $gateway = $this->gateway($cart);
+
+        $result = $gateway->getCart('cart-token', self::embeddedRequestContext());
+
+        self::assertSame([], $result->embedded?->delegate);
+        self::assertStringStartsWith('https://shop.test/ucp/embedded/cart/cart-token?ec_auth=v1.', (string) $result->continueUrl);
+    }
+
+    #[Test]
+    public function testACartOnAChannelWithoutTheEmbeddedTransportHasNoContinueUrl(): void
+    {
+        $cart = new Cart('cart-token');
+        $gateway = $this->gateway($cart);
+
+        $result = $gateway->getCart('cart-token', self::requestContext());
+
+        self::assertNull($result->embedded);
+        self::assertNull($result->continueUrl);
+    }
+
+    #[Test]
+    public function testACanceledCartIsNotOfferedForEmbedding(): void
+    {
+        $cart = new Cart('cart-token');
+        $gateway = $this->gateway($cart);
+
+        $result = $gateway->cancelCart('cart-token', self::embeddedRequestContext());
+
+        self::assertNull($result->embedded);
+        self::assertNull($result->continueUrl);
     }
 
     #[Test]
@@ -629,6 +667,7 @@ final class ShopwareCartGatewayTest extends TestCase
             // Only consulted when a requested line item did not make it into the cart, which the
             // recording add-route never does: it adds exactly what it was handed.
             $productListRoute ?? $this->createMock(AbstractProductListRoute::class),
+            new EmbeddedSessionOffer(new EmbeddedAuthToken('app-secret')),
         );
     }
 
@@ -740,6 +779,24 @@ final class ShopwareCartGatewayTest extends TestCase
             Transport::Rest,
             new HttpRequest('POST', 'https://shop.test/ucp/2026-08-25/carts'),
             RuntimeConfig::builder('https://shop.test')->build(),
+            'request-id',
+        );
+    }
+
+    /**
+     * A sales channel that serves the embedded page: the embedded transport with embedded origins.
+     */
+    private static function embeddedRequestContext(): RequestContext
+    {
+        $configured = RuntimeConfig::builder('https://shop.test')->build();
+
+        return new RequestContext(
+            Transport::Rest,
+            new HttpRequest('POST', 'https://shop.test/ucp/carts'),
+            $configured->toBuilder()
+                ->withTenantId('sales-channel-id')
+                ->withTransport($configured->transport->withEnabled([Transport::Rest, Transport::Embedded], [])->withAllowedEmbeddedOrigins(['https://host.example']))
+                ->build(),
             'request-id',
         );
     }

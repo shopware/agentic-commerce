@@ -7,12 +7,12 @@ const TRUSTED_HOST_ORIGIN = 'http://trusted-host.example';
 
 test.use({ launchOptions: EMBEDDING_PRIVATE_SHOP_LAUNCH_OPTIONS });
 
-interface CheckoutWithServices {
+interface EmbeddableCheckout {
     continue_url?: string
-    ucp: { version: string, services?: Record<string, { transport: string, config?: { delegate?: unknown } }[]> }
+    ucp: { version: string }
 }
 
-async function createEmbeddableCheckout(TestDataService: FixtureTypes['TestDataService'], UcpAgent: FixtureTypes['UcpAgent']): Promise<CheckoutWithServices> {
+async function createEmbeddableCheckout(TestDataService: FixtureTypes['TestDataService'], UcpAgent: FixtureTypes['UcpAgent']): Promise<EmbeddableCheckout> {
     const embeddingChannel = await TestDataService.createStorefrontSalesChannel();
     await TestDataService.activateUcp(embeddingChannel.salesChannel.id, {
         enabledTransports: ['rest', 'embedded'],
@@ -23,17 +23,8 @@ async function createEmbeddableCheckout(TestDataService: FixtureTypes['TestDataS
     const checkoutCreation = await UcpAgent.at(embeddingChannel.url).rest.send('POST', CHECKOUT_SESSIONS_PATH, { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
     expect(checkoutCreation.ok(), await checkoutCreation.text()).toBeTruthy();
 
-    return (await checkoutCreation.json()) as CheckoutWithServices;
+    return (await checkoutCreation.json()) as EmbeddableCheckout;
 }
-
-test.describe('Embedded checkout binding @UcpKnownBlocked @UcpBlockedByD36', () => {
-    test('a checkout on a channel with the embedded transport carries an embedded service binding with config.delegate', async ({ TestDataService, UcpAgent }) => {
-        const embeddableCheckout = await createEmbeddableCheckout(TestDataService, UcpAgent);
-
-        const embeddedBindings = Object.values(embeddableCheckout.ucp.services ?? {}).flat().filter(service => service.transport === 'embedded');
-        expect(embeddedBindings, JSON.stringify(embeddableCheckout.ucp, null, 2)).toEqual([expect.objectContaining({ config: expect.objectContaining({ delegate: expect.any(Array) }) })]);
-    });
-});
 
 test.describe('Embedded checkout handshake @UcpKnownBlocked @UcpBlockedByD37', () => {
     test('the continue_url, loaded with ec_version by a trusted host, sends the ec.ready request', async ({ TestDataService, UcpAgent, browser }) => {

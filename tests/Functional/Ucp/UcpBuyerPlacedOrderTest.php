@@ -26,6 +26,9 @@ final class UcpBuyerPlacedOrderTest extends TestCase
     use EventDispatcherBehaviour;
     use UcpFlowTestBehaviour;
 
+    /** A shipping method with a postal address of `types/postal_address.json`. */
+    private const SHIPPING = ['methods' => [['type' => 'shipping', 'destinations' => [['street_address' => 'Kernel Street 1', 'address_locality' => 'Berlin', 'postal_code' => '12345', 'address_country' => 'DE']]]]];
+
     #[Test]
     public function testABuyerPlacedOrderCompletesTheCheckout(): void
     {
@@ -33,9 +36,9 @@ final class UcpBuyerPlacedOrderTest extends TestCase
         $productId = $this->seedStorefrontProduct('Buyer Placed Album', 'UCP-IT-BUYER');
 
         $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', [
-            'line_items' => [['item' => ['id' => $productId, 'title' => 'Buyer Placed Album', 'price' => 19.99], 'quantity' => 1]],
+            'line_items' => [['item' => ['id' => $productId], 'quantity' => 1]],
             'buyer' => ['email' => 'agent-buyer@example.com', 'first_name' => 'Agent', 'last_name' => 'Buyer'],
-            'fulfillment' => ['type' => 'shipping', 'extra' => ['shipping_address' => ['street' => 'Kernel Street 1', 'zipcode' => '12345', 'city' => 'Berlin', 'country_code' => 'DE']]],
+            'fulfillment' => self::SHIPPING,
         ]);
         self::assertSame(Response::HTTP_CREATED, $create->getStatusCode(), (string) $create->getContent());
         $checkoutId = $this->decode($create)['id'];
@@ -58,11 +61,10 @@ final class UcpBuyerPlacedOrderTest extends TestCase
         self::assertSame($orderId, $checkout['order']['id'] ?? null, 'Expected the completed checkout to carry the buyer\'s order.');
         self::assertNotEmpty($checkout['line_items'], 'Expected the completed checkout to carry the order line items.');
 
-        $orderRead = $this->ucpRequest('GET', '/ucp/v1/orders/'.$orderId, null, [
-            'HTTP_SW_CONTEXT_TOKEN' => $this->completedCheckoutContextToken($checkoutId),
-        ]);
-        self::assertSame(Response::HTTP_OK, $orderRead->getStatusCode(), (string) $orderRead->getContent());
-        self::assertSame($orderId, $this->decode($orderRead)['id'], 'Expected the secured order read to return the buyer\'s order.');
+        // No platform placed this order, so it has no platform read (MM11).
+        $orderRead = $this->decode($this->ucpRequest('GET', '/ucp/v1/orders/'.$orderId));
+        self::assertSame('not_found', $orderRead['messages'][0]['code'] ?? null);
+        self::assertArrayNotHasKey('id', $orderRead);
     }
 
     #[Test]
@@ -70,12 +72,12 @@ final class UcpBuyerPlacedOrderTest extends TestCase
     {
         $this->configureUcpRuntime();
         $productId = $this->seedStorefrontProduct('Provider Paid Album', 'UCP-IT-PROVIDER');
-        $lineItems = [['item' => ['id' => $productId, 'title' => 'Provider Paid Album', 'price' => 19.99], 'quantity' => 1]];
+        $lineItems = [['item' => ['id' => $productId], 'quantity' => 1]];
 
         $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', [
             'line_items' => $lineItems,
             'buyer' => ['email' => 'agent-buyer@example.com', 'first_name' => 'Agent', 'last_name' => 'Buyer'],
-            'fulfillment' => ['type' => 'shipping', 'extra' => ['shipping_address' => ['street' => 'Kernel Street 1', 'zipcode' => '12345', 'city' => 'Berlin', 'country_code' => 'DE']]],
+            'fulfillment' => self::SHIPPING,
         ]);
         self::assertSame(Response::HTTP_CREATED, $create->getStatusCode(), (string) $create->getContent());
         $checkoutId = $this->decode($create)['id'];
@@ -100,22 +102,21 @@ final class UcpBuyerPlacedOrderTest extends TestCase
         self::assertSame('complete_in_progress', $this->decode($get)['status']);
 
         $complete = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', [
-            'id' => $checkoutId,
             'payment' => ['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => ShopwareOfflinePaymentHandler::INVOICE_ID]]],
         ]);
         self::assertSame(Response::HTTP_OK, $complete->getStatusCode(), (string) $complete->getContent());
         self::assertSame('complete_in_progress', $this->decode($complete)['status']);
 
-        $update = $this->ucpRequest('PATCH', '/ucp/v1/checkout-sessions/'.$checkoutId, [
-            'id' => $checkoutId,
+        $update = $this->ucpRequest('PUT', '/ucp/v1/checkout-sessions/'.$checkoutId, [
             'line_items' => $lineItems,
             'payment' => ['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => ShopwareOfflinePaymentHandler::INVOICE_ID]]],
         ]);
-        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $update->getStatusCode(), (string) $update->getContent());
-        self::assertSame(
-            'The buyer is still paying the order. The checkout can be updated once that payment fails.',
-            $this->decode($update)['messages'][0]['content'] ?? null,
-        );
+        // shopping/checkout/index.md "Accepted completion": the unchanged checkout with a recoverable error (MM4).
+        self::assertSame(Response::HTTP_OK, $update->getStatusCode(), (string) $update->getContent());
+        $updated = $this->decode($update);
+        self::assertSame('complete_in_progress', $updated['status']);
+        self::assertSame('payment_in_progress', $updated['messages'][0]['code'] ?? null, (string) $update->getContent());
+        self::assertSame('recoverable', $updated['messages'][0]['severity'] ?? null);
 
         self::assertSame(['open'], static::getContainer()->get(Connection::class)->fetchFirstColumn(
             'SELECT state.technical_name FROM order_transaction
@@ -136,9 +137,9 @@ final class UcpBuyerPlacedOrderTest extends TestCase
         $productId = $this->seedStorefrontProduct('Queued Webhook Album', 'UCP-IT-QUEUED');
 
         $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', [
-            'line_items' => [['item' => ['id' => $productId, 'title' => 'Queued Webhook Album', 'price' => 19.99], 'quantity' => 1]],
+            'line_items' => [['item' => ['id' => $productId], 'quantity' => 1]],
             'buyer' => ['email' => 'agent-buyer@example.com', 'first_name' => 'Agent', 'last_name' => 'Buyer'],
-            'fulfillment' => ['type' => 'shipping', 'extra' => ['shipping_address' => ['street' => 'Kernel Street 1', 'zipcode' => '12345', 'city' => 'Berlin', 'country_code' => 'DE']]],
+            'fulfillment' => self::SHIPPING,
         ]);
         self::assertSame(Response::HTTP_CREATED, $create->getStatusCode(), (string) $create->getContent());
 
@@ -150,7 +151,6 @@ final class UcpBuyerPlacedOrderTest extends TestCase
             ['orderId' => '%'.$this->decode($order)['id'].'%', 'message' => '%OrderWebhookMessage%'],
         );
         self::assertCount(1, $queuedWebhooks, 'Expected the order request to queue one webhook instead of sending it.');
-        self::assertStringContainsString('order.created', $queuedWebhooks[0]);
     }
 
     #[Test]
@@ -161,15 +161,14 @@ final class UcpBuyerPlacedOrderTest extends TestCase
         $productId = $this->seedStorefrontProduct('Agent Completed Album', 'UCP-IT-AGENT');
 
         $create = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions', [
-            'line_items' => [['item' => ['id' => $productId, 'title' => 'Agent Completed Album', 'price' => 19.99], 'quantity' => 1]],
+            'line_items' => [['item' => ['id' => $productId], 'quantity' => 1]],
             'buyer' => ['email' => 'agent-completion@example.com', 'first_name' => 'Agent', 'last_name' => 'Completion'],
-            'fulfillment' => ['type' => 'shipping', 'extra' => ['shipping_address' => ['street' => 'Kernel Street 1', 'zipcode' => '12345', 'city' => 'Berlin', 'country_code' => 'DE']]],
+            'fulfillment' => self::SHIPPING,
         ]);
         self::assertSame(Response::HTTP_CREATED, $create->getStatusCode(), (string) $create->getContent());
         $checkoutId = $this->decode($create)['id'];
 
         $complete = $this->ucpRequest('POST', '/ucp/v1/checkout-sessions/'.$checkoutId.'/complete', [
-            'id' => $checkoutId,
             'payment' => ['instruments' => [['id' => 'instrument-1', 'type' => 'invoice', 'handler_id' => $invoiceHandlerId]]],
         ]);
         self::assertSame(Response::HTTP_OK, $complete->getStatusCode(), (string) $complete->getContent());

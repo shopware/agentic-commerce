@@ -79,6 +79,8 @@ use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Customer\GuestCustomerContextProvisionerInterface;
+use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedAuthToken;
+use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedSessionOffer;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartGateway;
@@ -182,6 +184,35 @@ final class ShopwareCheckoutGatewayTest extends TestCase
         self::assertSame(['$.buyer.email', '$.fulfillment.methods[0].destinations'], array_map(static fn (Message $message): ?string => $message->path, $checkout->messages));
         self::assertCount(1, $checkout->lineItems);
         self::assertSame(2, $checkout->lineItems[0]->quantity);
+    }
+
+    #[Test]
+    public function testAnOpenCheckoutOnAChannelThatServesTheEmbeddedPageContinuesThereInsteadOfOnTheMerchantUrl(): void
+    {
+        $checkout = $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::embeddedRequestContext());
+
+        self::assertSame([], $checkout->embedded?->delegate);
+        self::assertStringStartsWith('https://shop.test/ucp/embedded/checkout/cart-token?ec_auth=v1.', (string) $checkout->continueUrl);
+    }
+
+    #[Test]
+    public function testACheckoutOnAChannelWithoutTheEmbeddedTransportIsRedirectOnlyAndContinuesOnTheMerchantUrl(): void
+    {
+        $checkout = $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::requestContext());
+
+        self::assertNull($checkout->embedded);
+        self::assertSame('https://shop.test/checkout/cart-token', $checkout->continueUrl);
+    }
+
+    #[Test]
+    public function testACanceledCheckoutIsNotOfferedForEmbedding(): void
+    {
+        $this->gateway->create(new CheckoutCreateCommand([$this->ucpLineItem('product-a', 1)]), self::embeddedRequestContext());
+
+        $canceled = $this->gateway->cancel('cart-token', self::embeddedRequestContext());
+
+        self::assertSame(CheckoutStatus::Canceled, $canceled->status);
+        self::assertNull($canceled->embedded);
     }
 
     #[Test]
@@ -736,6 +767,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
             new ShopwareVersionDetector(versionOverride: '6.6.0.0'),
             $cartSessions,
             $this->createMock(AbstractProductListRoute::class),
+            new EmbeddedSessionOffer(new EmbeddedAuthToken('app-secret')),
         );
 
         $continueUrls = $this->createMock(CheckoutContinueUrlBuilderInterface::class);
@@ -808,6 +840,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
             $completer,
             new ShopwareShippingOptions($this->contextSwitchRoute(), class_exists(AbstractShippingCostRoute::class) ? $this->shippingCostRoute() : null),
             new ShopwareFulfillmentMapper(),
+            new EmbeddedSessionOffer(new EmbeddedAuthToken('app-secret')),
         );
     }
 
@@ -1008,6 +1041,24 @@ final class ShopwareCheckoutGatewayTest extends TestCase
             Transport::Rest,
             new HttpRequest('POST', 'https://shop.test/ucp/2026-08-25/checkout-sessions'),
             RuntimeConfig::builder('https://shop.test')->build(),
+            'request-id',
+        );
+    }
+
+    /**
+     * A sales channel that serves the embedded page: the embedded transport with embedded origins.
+     */
+    private static function embeddedRequestContext(): RequestContext
+    {
+        $configured = RuntimeConfig::builder('https://shop.test')->build();
+
+        return new RequestContext(
+            Transport::Rest,
+            new HttpRequest('POST', 'https://shop.test/ucp/checkout-sessions'),
+            $configured->toBuilder()
+                ->withTenantId('sales-channel-id')
+                ->withTransport($configured->transport->withEnabled([Transport::Rest, Transport::Embedded], [])->withAllowedEmbeddedOrigins(['https://host.example']))
+                ->build(),
             'request-id',
         );
     }

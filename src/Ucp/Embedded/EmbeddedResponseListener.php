@@ -108,9 +108,16 @@ final class EmbeddedResponseListener
         }
     }
 
+    /**
+     * Mirrors the SDK's `ucp_embedded_primary` and `ucp_embedded_<version>` routes
+     * (DynamicVersionRouteLoader): the type and version requirements are the route's own.
+     * The path is matched rather than `_route`, because this listener runs at priority
+     * 10000, before Symfony's RouterListener has set `_route`. A path-prefixed sales channel
+     * (`/de/...`) arrives here with the prefix already stripped by Shopware's RequestTransformer.
+     */
     private function isEmbeddedRequest(string $path): bool
     {
-        return str_starts_with($path, '/ucp/embedded/');
+        return 1 === preg_match('#^/ucp/(?:\d{4}-\d{2}-\d{2}/)?embedded/(?:cart|checkout|payment-action)/[^/]+$#', $path);
     }
 
     private function servesEmbeddedTransport(UcpConfig $config): bool

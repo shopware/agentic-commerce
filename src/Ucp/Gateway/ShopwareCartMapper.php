@@ -12,6 +12,7 @@ use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Ucp\Sdk\Domain\Cart\AppliedDiscount;
 use Ucp\Sdk\Domain\Cart\Cart;
 use Ucp\Sdk\Domain\Cart\Discounts;
+use Ucp\Sdk\Domain\Common\EmbeddedSession;
 use Ucp\Sdk\Domain\Common\Item;
 use Ucp\Sdk\Domain\Common\LineItem;
 use Ucp\Sdk\Domain\Common\Message;
@@ -33,10 +34,12 @@ use Ucp\Sdk\Error\MessageSeverity;
 final class ShopwareCartMapper
 {
     /**
-     * @param list<string>|null $submittedCodes the codes the request carried; null reports the codes
-     *                                          the cart holds
+     * @param list<string>|null    $submittedCodes the codes the request carried; null reports the codes
+     *                                             the cart holds
+     * @param EmbeddedSession|null $embedded       the embedded binding, when the host may load
+     *                                             `$continueUrl` embedded
      */
-    public function toCart(ShopwareCart $cart, SalesChannelContext $context, ?array $submittedCodes = null): Cart
+    public function toCart(ShopwareCart $cart, SalesChannelContext $context, ?array $submittedCodes = null, ?string $continueUrl = null, ?EmbeddedSession $embedded = null): Cart
     {
         $currency = $context->getCurrency()->getIsoCode();
 
@@ -52,6 +55,8 @@ final class ShopwareCartMapper
             $this->discounts($cart, $currency, $submittedCodes),
             null,
             $this->messages($cart),
+            continueUrl: $continueUrl,
+            embedded: $embedded,
         );
     }
 
