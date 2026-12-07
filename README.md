@@ -53,6 +53,46 @@ from Packagist and keeps Composer enabled. When the SDK is not usable, the plugi
 services, routes or bundles at all; do not only suppress `getAdditionalBundles()` errors, because
 the plugin service graph contains SDK interfaces and transport contracts.
 
+## Installation
+
+Install the release archive from the Shopware Store, or upload it under **Extensions → My extensions
+→ Upload extension**. The archive brings the UCP SDK and a compiled Administration, so the shop
+needs neither Composer nor a build step.
+
+A Composer project can require the extension from Packagist instead, from 1.5.0 on:
+
+```bash
+composer require shopware/agentic-commerce:^1.5
+bin/console plugin:refresh
+bin/console plugin:install --activate SwagAgenticCommerce
+bin/build-administration.sh
+```
+
+Composer installs the extension into `vendor/` and resolves the UCP SDK like any other dependency.
+The package is the Git source, so it carries no compiled Administration: build it with
+`bin/build-administration.sh`, or with `shopware-cli project ci` in the deployment. Without that
+build the extension works, but its settings in the Administration are missing. Update the extension
+on the command line, not through the Administration, and build the Administration again, because
+`composer update` replaces the package without a compiled Administration:
+
+```bash
+composer update shopware/agentic-commerce
+bin/console plugin:update SwagAgenticCommerce
+bin/build-administration.sh
+```
+
+Installing, updating and uninstalling the extension run no Composer in such a project, so remove the
+package yourself after the uninstall:
+
+```bash
+bin/console plugin:uninstall SwagAgenticCommerce
+composer remove shopware/agentic-commerce
+```
+
+Packagist also lists 1.0.0 to 1.4.0. Do not require them: 1.0.0 accepts any Shopware version, and
+1.2.0 accepts SDK releases that serve another UCP version. Require `^1.5`, so Composer cannot fall
+back to them.
+
 ## UCP
 
 UCP provides the transaction contract for agentic shopping. The plugin exposes lane-aware UCP
@@ -341,10 +381,12 @@ archive bundles the SDK, so Shopware installs no requirements for it. Clear the 
 conflict is resolved.
 ```
 
-The extension brings its own copy of the UCP SDK. When it cannot use it, for example because a PHP
-extension the SDK needs is not loaded, the extension registers nothing instead of taking the shop
-down with it. The storefront keeps serving, `/.well-known/ucp` answers `404` rather than `500`, and
-the product feeds stay quiet.
+In a Composer project, the last sentence names the `composer require` command for the SDK instead.
+
+The release archive brings its own copy of the UCP SDK; a Composer project has it in `vendor/`. When
+the extension cannot use the SDK, for example because a PHP extension the SDK needs is not loaded,
+the extension registers nothing instead of taking the shop down with it. The storefront keeps
+serving, `/.well-known/ucp` answers `404` rather than `500`, and the product feeds stay quiet.
 
 To recover, fix what the log entry names, then clear the cache. Deactivating and reactivating the
 extension in the administration has the same effect, and is the more reliable one if a worker is
@@ -356,10 +398,11 @@ the container is being compiled, which is before any logger service exists.
 ### Cluster setups and Composer-managed projects
 
 The release archive needs nothing from Composer, so a cluster setup deploys it like any other
-extension. The extension always uses the SDK it brings, also when the shop's root `vendor/` holds
-another copy. If you added `ucp-php-sdk/core` and `ucp-php-sdk/symfony-bundle` to the project's
-`composer.json` for 1.4.0, nothing uses them any more, and you can remove them with
-`composer remove ucp-php-sdk/core ucp-php-sdk/symfony-bundle`.
+extension. The archive always uses the SDK it brings, also when the shop's root `vendor/` holds
+another copy. If you installed the archive and added `ucp-php-sdk/core` and
+`ucp-php-sdk/symfony-bundle` to the project's `composer.json` for 1.4.0, nothing uses them any more,
+and you can remove them with `composer remove ucp-php-sdk/core ucp-php-sdk/symfony-bundle`. A
+project that requires the extension from Packagist uses the SDK in its `vendor/` instead.
 
 A project that requires the release archive through Composer, for example through a path repository,
 gets the bundled SDK with it: the archive's `composer.json` replaces both SDK packages.
@@ -390,13 +433,13 @@ update fails.
 
 ## Further reading
 
-| Document                                                                     | What it covers                                                                   |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| [docs/local-development.md](docs/local-development.md)                       | Developing the plugin against the three Shopware lanes.                          |
-| [docs/qa.md](docs/qa.md)                                                     | Test suites, what belongs in which layer, smoke modes, build matrix.             |
-| [docs/releasing.md](docs/releasing.md)                                       | Store releases, the SDK version pin, migrations, test packages on pull requests. |
-| [docs/manual-testing.md](docs/manual-testing.md)                             | Manual human test steps on a lane.                                               |
-| [docs/shopware-version-differences.md](docs/shopware-version-differences.md) | Lane-specific administration, build, and runtime differences.                    |
-| [docs/ucp-version-support.md](docs/ucp-version-support.md)                   | Which UCP version the plugin serves, and what an SDK bump means.                 |
-| [CONTRIBUTING.md](CONTRIBUTING.md)                                           | Rules for changes: compatibility, tests, pull requests, changelog entries.       |
-| [AGENTS.md](AGENTS.md)                                                       | What coding agents need beyond CONTRIBUTING.md.                                  |
+| Document                                                                     | What it covers                                                                         |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [docs/local-development.md](docs/local-development.md)                       | Developing the plugin against the three Shopware lanes.                                |
+| [docs/qa.md](docs/qa.md)                                                     | Test suites, what belongs in which layer, smoke modes, build matrix.                   |
+| [docs/releasing.md](docs/releasing.md)                                       | Store and Packagist releases, the SDK pin, migrations, test packages on pull requests. |
+| [docs/manual-testing.md](docs/manual-testing.md)                             | Manual human test steps on a lane.                                                     |
+| [docs/shopware-version-differences.md](docs/shopware-version-differences.md) | Lane-specific administration, build, and runtime differences.                          |
+| [docs/ucp-version-support.md](docs/ucp-version-support.md)                   | Which UCP version the plugin serves, and what an SDK bump means.                       |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                                           | Rules for changes: compatibility, tests, pull requests, changelog entries.             |
+| [AGENTS.md](AGENTS.md)                                                       | What coding agents need beyond CONTRIBUTING.md.                                        |

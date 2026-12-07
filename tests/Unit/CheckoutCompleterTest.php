@@ -22,6 +22,7 @@ use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionEnti
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Checkout\Payment\PaymentMethodEntity;
+use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\System\Currency\CurrencyEntity;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
@@ -276,6 +277,22 @@ final class CheckoutCompleterTest extends TestCase
         $this->orderGateway->expects(static::once())->method('placeOrder')->with(static::anything(), static::anything(), $instrument)->willReturn($this->order());
 
         $this->completer->complete(self::CHECKOUT_ID, $this->session(), new Cart('cart'), $this->context('cart'), self::ucpRequestContext(), CheckoutStatus::ReadyForComplete, $instrument);
+    }
+
+    #[Test]
+    public function testTheOrderPlacementIsMarkedAsAnAgentCompletionForItsDurationOnly(): void
+    {
+        $frameworkContext = Context::createDefaultContext();
+        $this->customerContext->method('getContext')->willReturn($frameworkContext);
+        $this->orderGateway->expects(static::once())->method('placeOrder')->willReturnCallback(function () use ($frameworkContext): OrderEntity {
+            self::assertTrue($frameworkContext->hasState(CheckoutCompleter::AGENT_COMPLETION_STATE), 'OrderPlacedSubscriber must leave this order to the completer');
+
+            return $this->order();
+        });
+
+        $this->complete();
+
+        self::assertFalse($frameworkContext->hasState(CheckoutCompleter::AGENT_COMPLETION_STATE));
     }
 
     #[Test]
