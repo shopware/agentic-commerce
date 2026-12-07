@@ -93,8 +93,8 @@
             {% endblock %}
 
             {% block ucp_embedded_cta %}
-            {% if data.continue_url is defined and data.continue_url is not empty %}
-                <a class="cta" target="_top" rel="noopener noreferrer" href="{{ data.continue_url }}">Continue checkout</a>
+            {% if continueUrl is not empty %}
+                <a class="cta" target="_top" rel="noopener noreferrer" href="{{ continueUrl }}">Continue checkout</a>
             {% endif %}
             {% endblock %}
         </div>
