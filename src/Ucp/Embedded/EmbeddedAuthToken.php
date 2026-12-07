@@ -7,7 +7,8 @@ namespace Swag\AgenticCommerce\Ucp\Embedded;
 use Shopware\Core\Framework\Log\Package;
 
 /**
- * Issues and checks the `ec_auth` token of an embedded cart or checkout page load.
+ * Issues and checks the auth token of an embedded cart or checkout page load: `ec_auth` on a
+ * checkout page, `ep_auth` on a cart page ({@see self::queryParameter()}).
  *
  * UCP leaves the token format to the business (`checkout/embedded.md`, "Authentication"). This
  * plugin's token is `v1.<payload>.<mac>`:
@@ -25,7 +26,9 @@ use Shopware\Core\Framework\Log\Package;
 #[Package('checkout')]
 final class EmbeddedAuthToken
 {
-    public const QUERY_PARAMETER = 'ec_auth';
+    public const CHECKOUT_QUERY_PARAMETER = 'ec_auth';
+
+    public const CART_QUERY_PARAMETER = 'ep_auth';
 
     public const DEFAULT_TTL_SECONDS = 3600;
 
@@ -45,6 +48,16 @@ final class EmbeddedAuthToken
         }
 
         $this->key = hash_hmac('sha256', self::KEY_CONTEXT, $appSecret, true);
+    }
+
+    /**
+     * The query parameter that carries the token on a page of this type: the checkout binding names it
+     * `ec_auth` (`shopping/checkout/embedded.md`, "Loading an Embedded Checkout URL"), the cart binding
+     * `ep_auth` (`shopping/cart/embedded.md`, "Loading an Embedded Cart URL").
+     */
+    public static function queryParameter(string $type): string
+    {
+        return 'cart' === $type ? self::CART_QUERY_PARAMETER : self::CHECKOUT_QUERY_PARAMETER;
     }
 
     public function issue(string $salesChannelId, string $type, string $id): IssuedEmbeddedAuthToken

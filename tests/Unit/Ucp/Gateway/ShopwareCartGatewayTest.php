@@ -277,7 +277,7 @@ final class ShopwareCartGatewayTest extends TestCase
         $result = $gateway->getCart('cart-token', self::embeddedRequestContext());
 
         self::assertSame([], $result->embedded?->delegate);
-        self::assertStringStartsWith('https://shop.test/ucp/embedded/cart/cart-token?ec_auth=v1.', (string) $result->continueUrl);
+        self::assertStringStartsWith('https://shop.test/ucp/embedded/cart/cart-token?ep_auth=v1.', (string) $result->continueUrl);
     }
 
     #[Test]

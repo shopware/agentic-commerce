@@ -264,17 +264,36 @@ one of them for the others:
   navigations, so an _absent_ `Origin` is deliberately not treated as a denial signal — rejecting it
   would break every real browser load of the embedded page. `embeddedAllowedOrigins` is a CORS
   control, not a server-side authorization gate, and cannot constrain a non-browser client.
-- **Authorization for the payload** is the `ec_auth` token in the URL. A cart or checkout page
-  without a valid token answers `403` with `access_denied`, whatever its `Origin`. **Treat the
-  embedded URL as a secret**: the token is a bearer credential for that one page until it expires.
-  Embedded responses are sent with `Cache-Control: no-store, private`,
-  `Referrer-Policy: no-referrer`, and `X-Robots-Tag: noindex, nofollow` so the token does not leak
-  into shared caches, search indexes, or `Referer` headers, and they vary by `Origin`.
+- **Authorization for the payload** is the auth token in the URL: `ec_auth` on a checkout page,
+  `ep_auth` on a cart page. A cart or checkout page without a valid token answers `403` with
+  `access_denied`, whatever its `Origin`. **Treat the embedded URL as a secret**: the token is a
+  bearer credential for that one page until it expires. Embedded responses are sent with
+  `Cache-Control: no-store, private`, `Referrer-Policy: no-referrer`, and
+  `X-Robots-Tag: noindex, nofollow` so the token does not leak into shared caches, search indexes,
+  or `Referer` headers, and they vary by `Origin`.
 
-#### The `ec_auth` token
+#### Embedded Protocol messages
 
-UCP leaves the format of `ec_auth` to the business, and the business must document it
-(`shopping/checkout/embedded.md`, "Authentication"). This extension's token is `v1.<payload>.<mac>`:
+The embedded page speaks the UCP Embedded Protocol: JSON-RPC 2.0 over `postMessage`, with the `ec.*`
+methods on a checkout page and the `ep.cart.*` methods on a cart page. Load it with `ec_version`
+(checkout) or `ep_version` (cart) set to the `ucp.version` of the response; a different version gets
+`ec.error` / `ep.cart.error` with `version_unsupported` instead of the handshake. `ec_color_scheme`
+/ `ep_color_scheme` (`light` or `dark`) override the buyer's system preference.
+
+The page sends the `ready` request with `"delegate": []`, because it accepts no delegation, and
+after the host's `success` result the `start` notification with the full checkout or cart. It posts
+only to its parent, and only when the parent's origin is in `embeddedAllowedOrigins`. It completes
+nothing and changes nothing, so it sends no `complete` and no state change notifications. Native
+hosts are served through the `EmbeddedCheckoutProtocolConsumer` / `EmbeddedCartProtocolConsumer`
+globals. Themes that override the `ucp_embedded_script` block replace this behaviour.
+
+#### The `ec_auth` and `ep_auth` token
+
+UCP leaves the format of the auth parameter to the business, and the business must document it
+(`shopping/checkout/embedded.md`, "Authentication"). The checkout binding names it `ec_auth`, the
+cart binding `ep_auth` (`shopping/cart/embedded.md`, "Loading an Embedded Cart URL"); a cart page
+accepts the token only in `ep_auth`, a checkout page only in `ec_auth`. This extension's token is
+`v1.<payload>.<mac>`:
 
 - `<payload>` is the unpadded base64url encoding of the JSON object
   `{"sc": "<sales channel id>", "t": "cart" | "checkout", "id": "<cart or checkout id>", "exp": <unix time>}`;
@@ -286,10 +305,11 @@ issued token. Only the shop issues one, in the `continue_url` of a cart or check
 
 - When the sales channel serves the embedded transport and has `embeddedAllowedOrigins`, an open
   cart or checkout carries the embedded service binding in `ucp.services` (with an empty
-  `config.delegate`, because the page handles no delegations), and its `continue_url` is the
-  embedded page with a fresh token, for example
-  `https://shop.example/ucp/embedded/checkout/<checkout id>?ec_auth=<token>`. The host appends
-  `ec_version` and its other `ec_*` parameters and loads that URL in an iframe. Every response
+  `config.delegate`, because the page handles no delegations, and `config.color_scheme` with `light`
+  and `dark`), and its `continue_url` is the embedded page with a fresh token, for example
+  `https://shop.example/ucp/embedded/checkout/<checkout id>?ec_auth=<token>` or
+  `https://shop.example/ucp/embedded/cart/<cart id>?ep_auth=<token>`. The host appends `ec_version`
+  (`ep_version` for a cart) and its other parameters and loads that URL in an iframe. Every response
   carries a new token, so a host that waited longer than an hour reads the session again.
 - Any other checkout is redirect-only: its `continue_url` is the `continueUrlTemplate`, or absent
   without one. On the embedded checkout page, the _Continue checkout_ link leads to the

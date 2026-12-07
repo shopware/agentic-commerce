@@ -43,6 +43,30 @@ final class ShopwareEmbeddedPageAuthenticatorTest extends TestCase
     }
 
     #[Test]
+    public function aCartPageReadsItsTokenFromEpAuth(): void
+    {
+        $token = $this->tokens->issue('sales-channel-1', 'cart', 'cart-1')->token;
+
+        self::assertTrue($this->authenticator->authenticate($this->page('cart', 'cart-1', ['ep_auth' => $token])));
+    }
+
+    #[Test]
+    public function aCartPageDoesNotAcceptItsTokenInEcAuth(): void
+    {
+        $token = $this->tokens->issue('sales-channel-1', 'cart', 'cart-1')->token;
+
+        self::assertFalse($this->authenticator->authenticate($this->page('cart', 'cart-1', ['ec_auth' => $token])));
+    }
+
+    #[Test]
+    public function aCheckoutPageDoesNotAcceptItsTokenInEpAuth(): void
+    {
+        $token = $this->tokens->issue('sales-channel-1', 'checkout', 'checkout-1')->token;
+
+        self::assertFalse($this->authenticator->authenticate($this->page('checkout', 'checkout-1', ['ep_auth' => $token])));
+    }
+
+    #[Test]
     public function aLoadWithoutATokenIsNotAuthenticated(): void
     {
         self::assertFalse($this->authenticator->authenticate($this->page('checkout', 'checkout-1', [])));

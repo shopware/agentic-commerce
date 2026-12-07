@@ -1,46 +1,8 @@
 import { expect, test } from '@fixtures/AcceptanceTest';
-import type { FixtureTypes } from '@fixtures/AcceptanceTest';
 import { openInEmbeddingHost } from '@services/embeddedHost';
-import { CARTS_PATH, CHECKOUT_SESSIONS_PATH } from '@services/shoppingRoutes';
+import { createEmbeddedSession, FRAMING_ONLY_HOST_ORIGIN, TRUSTED_HOST_ORIGIN } from '@services/embeddedSession';
 
-const TRUSTED_HOST_ORIGIN = 'http://trusted-host.example';
 const FOREIGN_HOST_ORIGIN = 'http://foreign-host.example';
-const FRAMING_ONLY_HOST_ORIGIN = 'http://framing-only-host.example';
-// The page answers only its own `ucp.embedded` messages, not the Embedded Protocol's JSON-RPC.
-const BRIDGE_PING = { channel: 'ucp.embedded', type: 'ucp.embedded.ping' };
-
-type EmbeddedSurface = 'cart' | 'checkout';
-
-const CREATION_PATH_BY_SURFACE: Record<EmbeddedSurface, string> = { cart: CARTS_PATH, checkout: CHECKOUT_SESSIONS_PATH };
-
-interface EmbeddedSession {
-    url: string
-    id: string
-    productName: string
-}
-
-async function createEmbeddedSession(
-    TestDataService: FixtureTypes['TestDataService'],
-    UcpAgent: FixtureTypes['UcpAgent'],
-    surface: EmbeddedSurface,
-    configOverrides: { continueUrlTemplate?: string } = {},
-): Promise<EmbeddedSession> {
-    const embeddingChannel = await TestDataService.createStorefrontSalesChannel();
-    await TestDataService.activateUcp(embeddingChannel.salesChannel.id, {
-        enabledTransports: ['rest', 'embedded'],
-        embeddedAllowedOrigins: [TRUSTED_HOST_ORIGIN],
-        embeddedFrameAncestors: [TRUSTED_HOST_ORIGIN, FRAMING_ONLY_HOST_ORIGIN],
-        ...configOverrides,
-    });
-    const product = await TestDataService.createBasicProduct({ visibilities: [{ salesChannelId: embeddingChannel.salesChannel.id, visibility: 30 }] });
-    const embeddedSessionResponse = await UcpAgent.at(embeddingChannel.url).rest.send('POST', CREATION_PATH_BY_SURFACE[surface], { body: { line_items: [{ item: { id: product.id }, quantity: 1 }] } });
-    expect(embeddedSessionResponse.ok(), await embeddedSessionResponse.text()).toBeTruthy();
-    // A channel that serves the embedded page hands it out, with its ec_auth token, as continue_url.
-    const { id, continue_url: url = '' } = (await embeddedSessionResponse.json()) as { id: string, continue_url?: string };
-    expect(url, 'the session continues on its embedded page').toContain(`${embeddingChannel.url}ucp/embedded/${surface}/${id}?ec_auth=`);
-
-    return { url, id, productName: product.name };
-}
 
 test.describe('Embedded checkout framing @UcpEmbedded', () => {
     test('a trusted host frames the embedded checkout and a foreign host cannot', async ({ TestDataService, UcpAgent, browser }) => {
@@ -52,55 +14,6 @@ test.describe('Embedded checkout framing @UcpEmbedded', () => {
 
         const foreignHost = await openInEmbeddingHost(browser, FOREIGN_HOST_ORIGIN, checkoutUrl);
         await expect.poll(() => foreignHost.frameAncestorRefusals.length, 'the browser refuses to frame the page').toBeGreaterThan(0);
-    });
-
-    test('a host that may frame the page but is no allowed origin receives no message, also after it posts one', async ({ TestDataService, UcpAgent, browser }) => {
-        const { url: checkoutUrl, id: checkoutId } = await createEmbeddedSession(TestDataService, UcpAgent, 'checkout');
-
-        const framingOnlyHost = await openInEmbeddingHost(browser, FRAMING_ONLY_HOST_ORIGIN, checkoutUrl);
-        await expect(framingOnlyHost.page.frameLocator('iframe').getByRole('heading', { name: 'Checkout session' })).toBeVisible();
-        await framingOnlyHost.postFromHost(BRIDGE_PING);
-
-        const trustedHost = await openInEmbeddingHost(browser, TRUSTED_HOST_ORIGIN, checkoutUrl);
-        await expect.poll(async () => JSON.stringify(await trustedHost.receivedMessages()), 'the messages the embedded checkout posted to the trusted host').toContain(checkoutId);
-
-        expect(await framingOnlyHost.receivedMessages()).toEqual([]);
-    });
-
-    test('a sibling frame on the trusted origin cannot make the embedded checkout answer the host', async ({ TestDataService, UcpAgent, browser }) => {
-        const { url: checkoutUrl } = await createEmbeddedSession(TestDataService, UcpAgent, 'checkout');
-        const trustedHost = await openInEmbeddingHost(browser, TRUSTED_HOST_ORIGIN, checkoutUrl, { withSiblingFrame: true });
-        await expect(trustedHost.page.frameLocator('iframe[title="Embedded checkout"]').getByRole('heading', { name: 'Checkout session' })).toBeVisible();
-
-        await trustedHost.postFromSiblingFrame(BRIDGE_PING);
-        await trustedHost.postFromHost(BRIDGE_PING);
-
-        const countReceivedPongs = async () => (await trustedHost.receivedMessages()).filter(message => (message as { type?: string }).type === 'ucp.embedded.pong').length;
-        await expect.poll(countReceivedPongs, 'the pong to the host\'s own ping').toBeGreaterThan(0);
-        expect(await countReceivedPongs(), 'the sibling\'s ping, sent first, got no pong').toBe(1);
-    });
-
-    test('a trusted host that frames the page without a referrer receives no message until its first ping', async ({ TestDataService, UcpAgent, browser }) => {
-        const { url: checkoutUrl } = await createEmbeddedSession(TestDataService, UcpAgent, 'checkout');
-        const trustedHost = await openInEmbeddingHost(browser, TRUSTED_HOST_ORIGIN, checkoutUrl, { referrerPolicy: 'no-referrer' });
-        await expect(trustedHost.page.frameLocator('iframe').getByRole('heading', { name: 'Checkout session' })).toBeVisible();
-        expect(await trustedHost.receivedMessages(), 'without a referrer the page does not know its parent yet').toEqual([]);
-
-        await trustedHost.postFromHost(BRIDGE_PING);
-
-        const receivedTypes = async () => (await trustedHost.receivedMessages()).map(message => (message as { type?: string }).type);
-        await expect.poll(receivedTypes, 'the messages after the host\'s ping').toEqual(['ucp.embedded.ready', 'ucp.embedded.state', 'ucp.embedded.pong']);
-    });
-
-    test('a refresh from the trusted host makes the embedded checkout send its state again', async ({ TestDataService, UcpAgent, browser }) => {
-        const { url: checkoutUrl, id: checkoutId } = await createEmbeddedSession(TestDataService, UcpAgent, 'checkout');
-        const trustedHost = await openInEmbeddingHost(browser, TRUSTED_HOST_ORIGIN, checkoutUrl);
-        const receivedStates = async () => (await trustedHost.receivedMessages()).filter(message => (message as { type?: string }).type === 'ucp.embedded.state') as { id?: string }[];
-        await expect.poll(async () => (await receivedStates()).length, 'the state sent on load').toBe(1);
-
-        await trustedHost.postFromHost({ channel: 'ucp.embedded', type: 'ucp.embedded.refresh' });
-
-        await expect.poll(async () => (await receivedStates()).map(state => state.id), 'the state sent again after the refresh').toEqual([checkoutId, checkoutId]);
     });
 
     test('the embedded checkout links to the configured continue URL', async ({ TestDataService, UcpAgent, page }) => {

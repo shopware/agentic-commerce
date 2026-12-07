@@ -154,13 +154,6 @@ export const knownBlockers: KnownBlocker[] = [
         reviewBy: '2026-12-31',
     },
     {
-        key: 'D37',
-        description: 'The embedded page sends ucp.embedded.ready and ucp.embedded.state, where UCP 2026-08-25 loads the embedded checkout from continue_url with ec_version and starts it with the JSON-RPC request ec.ready.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/shopware/agentic-commerce/issues/281',
-        reviewBy: '2026-12-31',
-    },
-    {
         key: 'D39',
         description: 'The SDK rejects an agent profile whose payment_handlers entries have the shape of UCP 2026-08-25 (id, version, spec, schema), because it requires name, config_schema and instrument_schemas. It negotiates on the entry id, where the specification keys the registry by handler name and makes id an instance identifier.',
         owner: 'dgrothaus-sw',
