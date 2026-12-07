@@ -328,4 +328,104 @@ final class EmbeddedResponseListenerTest extends TestCase
         self::assertSame('no-referrer', $response->headers->get('Referrer-Policy'));
         self::assertSame('noindex, nofollow', $response->headers->get('X-Robots-Tag'));
     }
+
+    #[Test]
+    #[DataProvider('embeddedPaths')]
+    public function testItSetsTheEmbeddedHeadersOnEveryRouteShapeTheSdkMounts(string $path): void
+    {
+        $response = new Response();
+
+        $this->listener->onKernelResponse(new ResponseEvent(
+            $this->kernel,
+            Request::create('https://shop.example'.$path),
+            HttpKernelInterface::MAIN_REQUEST,
+            $response,
+        ));
+
+        self::assertSame('no-store, private', $response->headers->get('Cache-Control'));
+        self::assertSame('no-referrer', $response->headers->get('Referrer-Policy'));
+    }
+
+    #[Test]
+    #[DataProvider('embeddedPaths')]
+    public function testItRefusesAForeignOriginOnEveryRouteShapeTheSdkMounts(string $path): void
+    {
+        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example']);
+        $event = new RequestEvent(
+            $this->kernel,
+            Request::create('https://shop.example'.$path, server: ['HTTP_ORIGIN' => 'https://foreign.example']),
+            HttpKernelInterface::MAIN_REQUEST,
+        );
+
+        $this->listener->onKernelRequest($event);
+
+        self::assertTrue($event->hasResponse());
+        self::assertSame(Response::HTTP_FORBIDDEN, $event->getResponse()->getStatusCode());
+    }
+
+    #[Test]
+    #[DataProvider('embeddedPaths')]
+    public function testItAnswersAPreflightOnEveryRouteShapeTheSdkMounts(string $path): void
+    {
+        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example']);
+        $event = new RequestEvent(
+            $this->kernel,
+            Request::create('https://shop.example'.$path, Request::METHOD_OPTIONS, server: ['HTTP_ORIGIN' => 'https://assistant.example']),
+            HttpKernelInterface::MAIN_REQUEST,
+        );
+
+        $this->listener->onKernelRequest($event);
+
+        self::assertTrue($event->hasResponse());
+        self::assertSame(Response::HTTP_NO_CONTENT, $event->getResponse()->getStatusCode());
+    }
+
+    #[Test]
+    #[DataProvider('pathsThatAreNotEmbeddedRoutes')]
+    public function testItLeavesEveryOtherPathAlone(string $path): void
+    {
+        $this->config = new UcpConfig(active: true, enabledTransports: ['rest', 'embedded'], embeddedAllowedOrigins: ['https://assistant.example']);
+        $request = Request::create('https://shop.example'.$path, server: ['HTTP_ORIGIN' => 'https://foreign.example']);
+        $requestEvent = new RequestEvent($this->kernel, $request, HttpKernelInterface::MAIN_REQUEST);
+        $response = new Response();
+
+        $this->listener->onKernelRequest($requestEvent);
+        $this->listener->onKernelResponse(new ResponseEvent($this->kernel, $request, HttpKernelInterface::MAIN_REQUEST, $response));
+
+        self::assertFalse($requestEvent->hasResponse());
+        self::assertFalse($response->headers->has('Content-Security-Policy'));
+        self::assertStringNotContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function embeddedPaths(): iterable
+    {
+        yield 'unversioned cart' => ['/ucp/embedded/cart/cart-id'];
+        yield 'unversioned checkout' => ['/ucp/embedded/checkout/checkout-id'];
+        yield 'unversioned payment action' => ['/ucp/embedded/payment-action/action-id'];
+        yield 'versioned cart' => ['/ucp/2026-08-25/embedded/cart/cart-id'];
+        yield 'versioned checkout of the older version' => ['/ucp/2026-04-08/embedded/checkout/checkout-id'];
+        yield 'versioned payment action' => ['/ucp/2026-08-25/embedded/payment-action/action-id'];
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function pathsThatAreNotEmbeddedRoutes(): iterable
+    {
+        yield 'a longer first segment' => ['/ucp/embeddedx/cart/cart-id'];
+        yield 'the store-api prefix' => ['/store-api/ucp/embedded/cart/cart-id'];
+        yield 'the store-api prefix on a versioned path' => ['/store-api/ucp/2026-08-25/embedded/cart/cart-id'];
+        yield 'a sales channel path prefix that was not stripped' => ['/de/ucp/embedded/cart/cart-id'];
+        yield 'a version that is not a date' => ['/ucp/v1/embedded/cart/cart-id'];
+        yield 'a version with the wrong shape' => ['/ucp/2026-8-25/embedded/cart/cart-id'];
+        yield 'a type the route does not accept' => ['/ucp/2026-08-25/embedded/order/order-id'];
+        yield 'an unversioned type the route does not accept' => ['/ucp/embedded/order/order-id'];
+        yield 'a missing id' => ['/ucp/2026-08-25/embedded/cart/'];
+        yield 'an id with a further segment' => ['/ucp/embedded/cart/cart-id/extra'];
+        yield 'the versioned REST route' => ['/ucp/2026-08-25/v1/carts'];
+        yield 'the discovery document' => ['/.well-known/ucp'];
+    }
 }

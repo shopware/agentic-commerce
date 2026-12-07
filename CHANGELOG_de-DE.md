@@ -1,5 +1,6 @@
 # next version
 
+- Die Origin-Freigabeliste, die Framing-Richtlinie und die No-Store-Header der eingebetteten Seite gelten jetzt auch für die versionierten Embedded-URLs (`/ucp/<version>/embedded/...`), nicht nur für `/ucp/embedded/...`.
 - Die Produktexporte eines Verkaufskanals lassen sich wieder laden, etwa in Erweiterungen, die `sales_channel.productExports` lesen. Bisher schlugen diese Anfragen mit `FRAMEWORK__DEFINITION_NOT_FOUND` fehl, weil die Erweiterung die Definition der Produktexporte ein zweites Mal registrierte.
 - Beim Verlassen einer Agentic-Datei wird zum Tab „Agentic Commerce“ zurückgekehrt, wenn dieser verfügbar ist. Andernfalls führt der Link zurück zum Tab „Agentic-Dateien“, der für Verkaufskanäle und Benutzer ohne den Tab „Agentic Commerce“ wieder angezeigt wird.
 - UCP-Einstellungen werden für Benutzer mit Leserechten schreibgeschützt angezeigt.
