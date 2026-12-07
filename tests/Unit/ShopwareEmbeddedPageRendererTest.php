@@ -104,7 +104,8 @@ final class ShopwareEmbeddedPageRendererTest extends TestCase
         $content = (string) $response->getContent();
         self::assertStringContainsString('Demo &lt;Guitar&gt;', $content);
         self::assertStringContainsString('<span>Order total</span>', $content);
-        self::assertStringContainsString('<td>20.00</td>', $content);
+        self::assertStringContainsString('<td class="num">20.00&nbsp;EUR</td>', $content);
+        self::assertStringContainsString('<span>20.00&nbsp;EUR</span>', $content);
         self::assertStringContainsString('"line_items":[{"id":"line-1","item":{"id":"sku-1"', $content);
         self::assertStringContainsString('"targetOrigin":"https:\/\/assistant.example"', $content);
     }

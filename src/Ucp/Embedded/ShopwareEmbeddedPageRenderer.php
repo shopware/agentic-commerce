@@ -101,6 +101,8 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
             'colorScheme' => $this->colorScheme($query[$parameterPrefix.'color_scheme'] ?? null),
             'continueUrl' => $continueUrl,
             'minorUnitExponent' => $this->minorUnitExponent($data),
+            // The ISO 4217 code after each amount: the page has no buyer locale to format a symbol for.
+            'currency' => \is_string($data['currency'] ?? null) && '' !== $data['currency'] ? $data['currency'] : null,
             'stateJson' => json_encode($state, \JSON_THROW_ON_ERROR | \JSON_HEX_TAG | \JSON_HEX_APOS | \JSON_HEX_AMP | \JSON_HEX_QUOT),
         ]), Response::HTTP_OK, [
             'Content-Type' => 'text/html; charset=UTF-8',
