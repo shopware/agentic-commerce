@@ -6,25 +6,21 @@ namespace Swag\AgenticCommerce\Tests\Functional\Ucp;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Shopware\Core\DevOps\Environment\EnvironmentHelper;
-use Shopware\Core\Framework\Test\TestCaseBase\KernelLifecycleManager;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Drives a real UCP runtime route through the booted test kernel via a Symfony browser — the first
- * functional test in this plugin. It proves the SDK request-time validation
- * (DefaultHttpRequestContextFactory) rejects a runtime request that omits the UCP-Agent header with
- * a 422, replacing the equivalent shell-smoke assertion with a readable PHP test, and that the
- * OAuth-metadata endpoint stays a 501 stub until identity linking is enabled.
+ * The checks the SDK runs before an operation, through the booted test kernel.
  *
- * The strict-policy tests persist `signaturePolicy=strict` through UcpConfigService (the service behind
- * `ucp:config:set`), overriding the `log` system config from {@see UcpFlowTestBehaviour::configureUcpRuntime()}.
- * A2A is refused with the same 401 body as REST. The embedded page must still be served: browsers
- * cannot sign an iframe load, and the Embedded Checkout Protocol authorizes it through the token in the URL.
+ * A request without a UCP-Agent header has no profile URL, which UCP answers with
+ * `invalid_profile_url` (overview/index.md, Error Codes). The OAuth metadata is served only while
+ * the channel enables identity linking (decision I1). Under the strict signature policy an unsigned
+ * REST or A2A request is refused as `signature_missing`, while the embedded page is still served:
+ * a browser cannot sign an iframe load, so the page is authorized by the `ep_auth` token that
+ * `continue_url` carries.
  *
- * Requests target `APP_URL` — the test database's default storefront sales-channel domain — exactly
- * as Shopware's own functional tests do.
+ * Requests target `APP_URL`, the test database's default storefront sales-channel domain, as
+ * Shopware's own functional tests do.
  *
  * @internal
  */
@@ -35,46 +31,47 @@ final class UcpRequestContextGuardTest extends TestCase
     #[Test]
     public function testRuntimeRequestWithoutUcpAgentHeaderIsRejected(): void
     {
-        $browser = KernelLifecycleManager::createBrowser($this->getKernel());
+        $this->configureUcpRuntime();
 
-        $browser->request('POST', $this->appUrl().'/ucp/v1/catalog/search', [], [], [
+        $this->browser->request('POST', $this->ucpDomain.'/ucp/v1/catalog/search', [], [], [
             'CONTENT_TYPE' => 'application/json',
             'HTTP_IDEMPOTENCY_KEY' => 'it-no-agent-'.uniqid('', true),
         ], '{"query":"smoke","limit":1}');
+        $response = $this->browser->getResponse();
 
-        $response = $browser->getResponse();
-
-        self::assertSame(Response::HTTP_UNPROCESSABLE_ENTITY, $response->getStatusCode());
-        $payload = json_decode((string) $response->getContent(), true, 512, \JSON_THROW_ON_ERROR);
-        self::assertSame('$.headers.ucp-agent is required', $payload['messages'][0]['content'] ?? null);
+        self::assertSame(Response::HTTP_BAD_REQUEST, $response->getStatusCode());
+        self::assertSame('invalid_profile_url', $this->decode($response)['code'] ?? null);
     }
 
     #[Test]
-    public function testOAuthMetadataStaysUnsupportedUntilIdentityLinkingIsEnabled(): void
+    public function testOAuthMetadataIsNotServedWhileIdentityLinkingIsDisabled(): void
     {
-        $browser = KernelLifecycleManager::createBrowser($this->getKernel());
+        $this->configureUcpRuntime();
 
-        $browser->request('GET', $this->appUrl().'/.well-known/oauth-authorization-server');
+        $this->browser->request('GET', $this->ucpDomain.'/.well-known/oauth-authorization-server');
+        $response = $this->browser->getResponse();
 
-        self::assertSame(Response::HTTP_NOT_IMPLEMENTED, $browser->getResponse()->getStatusCode());
+        self::assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
+        self::assertSame('endpoint_not_found', $this->decode($response)['code'] ?? null);
     }
 
     #[Test]
     public function testUnsignedCatalogSearchIsRejectedUnderStrictSignaturePolicy(): void
     {
         $this->configureUcpRuntime();
-        $this->enforceStrictSignaturePolicy();
+        $this->saveTransportConfig('strict');
 
         $response = $this->ucpRequest('POST', '/ucp/v1/catalog/search', ['query' => 'Kernel', 'limit' => 1]);
 
-        $this->assertMissingSignatureRejection($response);
+        self::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
+        self::assertSame('signature_missing', $this->decode($response)['code'] ?? null);
     }
 
     #[Test]
     public function testUnsignedA2aRequestIsRejectedUnderStrictSignaturePolicy(): void
     {
         $this->configureUcpRuntime();
-        $this->enforceStrictSignaturePolicy();
+        $this->saveTransportConfig('strict');
 
         $response = $this->ucpRequest('POST', '/ucp/a2a', [
             'jsonrpc' => '2.0',
@@ -83,50 +80,46 @@ final class UcpRequestContextGuardTest extends TestCase
             'params' => ['query' => 'Kernel', 'limit' => 1],
         ]);
 
-        $this->assertMissingSignatureRejection($response);
-        self::assertArrayNotHasKey('result', $this->decode($response));
+        self::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
+        $payload = $this->decode($response);
+        self::assertSame('signature_missing', $payload['error']['data']['code'] ?? null);
+        self::assertArrayNotHasKey('result', $payload);
     }
 
     #[Test]
     public function testUnsignedEmbeddedCartPageIsServedUnderStrictSignaturePolicy(): void
     {
         $this->configureUcpRuntime();
+        $this->saveTransportConfig('log');
         $productId = $this->seedStorefrontProduct('Kernel Test Album');
         $create = $this->ucpRequest('POST', '/ucp/v1/carts', [
-            'line_items' => [['item' => ['id' => $productId, 'title' => 'Kernel Test Album', 'price' => 19.99], 'quantity' => 1]],
+            'line_items' => [['item' => ['id' => $productId], 'quantity' => 1]],
         ]);
-        self::assertSame(Response::HTTP_CREATED, $create->getStatusCode());
-        $cartId = $this->decode($create)['id'];
-        $this->enforceStrictSignaturePolicy();
+        self::assertSame(Response::HTTP_CREATED, $create->getStatusCode(), (string) $create->getContent());
+        $continueUrl = $this->decode($create)['continue_url'] ?? null;
+        self::assertIsString($continueUrl);
+        self::assertStringContainsString('ep_auth=', $continueUrl);
+        $this->saveTransportConfig('strict');
 
-        $response = $this->ucpRequest('GET', '/ucp/embedded/cart/'.$cartId);
+        // A browser loading the iframe: no UCP-Agent, no signature, no Origin.
+        $this->browser->request('GET', $continueUrl);
+        $response = $this->browser->getResponse();
 
-        self::assertSame(Response::HTTP_OK, $response->getStatusCode());
+        self::assertSame(Response::HTTP_OK, $response->getStatusCode(), (string) $response->getContent());
         self::assertStringStartsWith('text/html', (string) $response->headers->get('Content-Type'));
     }
 
-    private function enforceStrictSignaturePolicy(): void
+    private function saveTransportConfig(string $signaturePolicy): void
     {
         $config = static::getContainer()->get(UcpConfigService::class)->saveConfig([
-            'signaturePolicy' => 'strict',
+            'signaturePolicy' => $signaturePolicy,
             'enabledTransports' => ['rest', 'a2a', 'embedded'],
-            // EmbeddedResponseListener answers 403 before routing while no origin is allowlisted.
+            // EmbeddedSessionOffer offers the page, and EmbeddedResponseListener serves it, only
+            // with both lists set (EM15).
             'embeddedAllowedOrigins' => [$this->ucpDomain],
+            'embeddedFrameAncestors' => [$this->ucpDomain],
         ], $this->ucpSalesChannelId);
 
-        self::assertSame('strict', $config->signaturePolicy);
-    }
-
-    private function assertMissingSignatureRejection(Response $response): void
-    {
-        self::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
-        $message = $this->decode($response)['messages'][0] ?? [];
-        self::assertSame('signature_invalid', $message['code'] ?? null);
-        self::assertSame('Missing signature headers.', $message['content'] ?? null);
-    }
-
-    private function appUrl(): string
-    {
-        return rtrim((string) EnvironmentHelper::getVariable('APP_URL'), '/');
+        self::assertSame($signaturePolicy, $config->signaturePolicy);
     }
 }
