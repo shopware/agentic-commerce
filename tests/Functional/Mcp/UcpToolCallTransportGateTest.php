@@ -46,7 +46,8 @@ final class UcpToolCallTransportGateTest extends TestCase
 
     protected function setUp(): void
     {
-        if (!(new ShopwareVersionDetector())->supportsStoreApiMcp()) {
+        $kernelVersion = static::getContainer()->getParameter('kernel.shopware_version');
+        if (!(new ShopwareVersionDetector(null, \is_string($kernelVersion) ? $kernelVersion : null))->supportsStoreApiMcp()) {
             self::markTestSkipped('Needs the Store API MCP endpoint.');
         }
 
