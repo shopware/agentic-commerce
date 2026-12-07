@@ -255,15 +255,8 @@ return static function (ContainerConfigurator $container): void {
         ->args([service(Connection::class)])
         ->tag('kernel.reset', ['method' => 'close']);
 
-    // Code that does not compile against SDK v1 yet; see sdk_v1_pending.php.
-    $sdkV1PendingPaths = array_map(
-        static fn (string $path): string => \dirname(__DIR__, 3).'/'.$path,
-        (require __DIR__.'/sdk_v1_pending.php')['src'],
-    );
-
     $services->load('Swag\\AgenticCommerce\\', __DIR__.'/../../*')
         ->exclude([
-            ...$sdkV1PendingPaths,
             __DIR__.'/../../Resources',
             // Test-only helpers (issue #53): registered explicitly below, and only outside prod.
             __DIR__.'/../../Ucp/Test',
