@@ -142,6 +142,7 @@ use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCancelTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCreateTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartUpdateTool;
+use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogGetProductTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogSearchTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCheckoutCancelTool;
@@ -448,6 +449,7 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(UcpCatalogSearchTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCatalogLookupTool::class)->tag('shopware.store_api_mcp.tool');
+    $services->set(UcpCatalogGetProductTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCartCreateTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCartGetTool::class)->tag('shopware.store_api_mcp.tool');
     $services->set(UcpCartUpdateTool::class)->tag('shopware.store_api_mcp.tool');

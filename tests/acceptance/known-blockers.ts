@@ -21,13 +21,6 @@ export const knownBlockers: KnownBlocker[] = [
         reviewBy: '2026-12-31',
     },
     {
-        key: 'D5',
-        description: 'tools/list offers no get_product, which the catalog MCP binding of UCP 2026-08-25 defines.',
-        owner: 'dgrothaus-sw',
-        issueUrl: 'https://github.com/shopware/agentic-commerce/issues/329',
-        reviewBy: '2026-12-31',
-    },
-    {
         key: 'D9',
         description: 'Below Shopware 6.7.12.0 the plugin\'s fallback controller serves the discovery files and answers 404 for all of them once UCP is switched off, although the files do not depend on UCP.',
         owner: 'dgrothaus-sw',
