@@ -16,6 +16,7 @@ use Shopware\Core\Checkout\Cart\Price\Struct\CartPrice;
 use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTax;
 use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTaxCollection;
 use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRuleCollection;
+use Shopware\Core\Checkout\Promotion\Cart\Error\PromotionNotFoundError;
 use Shopware\Core\System\Currency\CurrencyEntity;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Tests\Unit\CartErrorFixture;
@@ -196,6 +197,20 @@ final class ShopwareCartMapperTest extends TestCase
         $cart = (new ShopwareCartMapper())->toCart($shopwareCart, $this->salesChannelContext());
 
         self::assertEquals([$expected], $cart->messages);
+    }
+
+    #[Test]
+    public function testAnUnknownDiscountCodeIsAWarningThatNamesTheCodeInTheCodeList(): void
+    {
+        $shopwareCart = $this->cartWithoutPromotion();
+        $shopwareCart->addErrors(new PromotionNotFoundError('NO-SUCH-CODE'));
+
+        $cart = (new ShopwareCartMapper())->toCart($shopwareCart, $this->salesChannelContext(), ['NO-SUCH-CODE']);
+
+        self::assertCount(1, $cart->messages);
+        self::assertSame(MessageType::Warning, $cart->messages[0]->type);
+        self::assertSame('discount_code_invalid', $cart->messages[0]->code);
+        self::assertSame('$.discounts.codes[0]', $cart->messages[0]->path);
     }
 
     /**
