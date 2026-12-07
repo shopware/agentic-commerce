@@ -10,8 +10,9 @@ use Shopware\Core\Checkout\Order\OrderStates;
 use Shopware\Core\Framework\Log\Package;
 use Ucp\Sdk\Domain\Common\Buyer;
 use Ucp\Sdk\Domain\Common\Item;
-use Ucp\Sdk\Domain\Common\JsonObject;
 use Ucp\Sdk\Domain\Common\LineItem;
+use Ucp\Sdk\Domain\Common\Message;
+use Ucp\Sdk\Domain\Common\MessageType;
 use Ucp\Sdk\Domain\Common\MinorUnits;
 use Ucp\Sdk\Domain\Common\Total;
 use Ucp\Sdk\Domain\Order\Order;
@@ -141,7 +142,7 @@ final class ShopwareOrderMapper
     }
 
     /**
-     * @return list<JsonObject>
+     * @return list<Message>
      */
     private function messages(OrderEntity $order): array
     {
@@ -152,7 +153,7 @@ final class ShopwareOrderMapper
             default => null,
         };
 
-        return null === $message ? [] : [new JsonObject(['type' => 'info', 'code' => $message[0], 'content' => $message[1]])];
+        return null === $message ? [] : [new Message(MessageType::Info, $message[1], $message[0])];
     }
 
     /**

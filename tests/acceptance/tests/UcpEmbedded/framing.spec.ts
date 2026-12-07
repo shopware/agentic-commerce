@@ -37,7 +37,9 @@ async function createEmbeddedSession(
     expect(embeddedSessionResponse.ok(), await embeddedSessionResponse.text()).toBeTruthy();
     const { id } = (await embeddedSessionResponse.json()) as { id: string };
 
-    return { url: `${embeddingChannel.url}ucp/embedded/${surface}/${id}`, id, productName: product.name };
+    const url = await TestDataService.embeddedPageUrl(embeddingChannel.salesChannel.id, embeddingChannel.url, surface, id);
+
+    return { url, id, productName: product.name };
 }
 
 test.describe('Embedded checkout framing @UcpEmbedded', () => {

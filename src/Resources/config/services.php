@@ -101,6 +101,7 @@ use Swag\AgenticCommerce\TestData\Seeder\TestDataTax;
 use Swag\AgenticCommerce\TestData\ShopLanguagesLoader;
 use Swag\AgenticCommerce\TestData\TestDataEnvironment;
 use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
+use Swag\AgenticCommerce\Ucp\Admin\Api\UcpEmbeddedAuthController;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
@@ -123,7 +124,9 @@ use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
 use Swag\AgenticCommerce\Ucp\Config\SystemConfigLegacyConfigStore;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedAuthToken;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedResponseListener;
+use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageAuthenticator;
 use Swag\AgenticCommerce\Ucp\Embedded\ShopwareEmbeddedPageRenderer;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderPaymentGatewayInterface;
@@ -473,6 +476,9 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
         ->tag('controller.service_arguments');
 
+    $services->set(UcpEmbeddedAuthController::class)
+        ->tag('controller.service_arguments');
+
     // ── Test-only helpers (issue #53) ─────────────────────────────────────────
     // Registered only outside prod so the webhook-capture endpoint and its capture/write store
     // never enter the production service graph. The matching test route
@@ -599,6 +605,9 @@ return static function (ContainerConfigurator $container): void {
 
     // Autoconfigured with the SDK's `ucp_sdk.embedded_renderer` tag, which EmbeddedController iterates.
     $services->set(ShopwareEmbeddedPageRenderer::class);
+    $services->set(EmbeddedAuthToken::class)
+        ->arg('$appSecret', param('kernel.secret'));
+    $services->set(ShopwareEmbeddedPageAuthenticator::class);
 
     // Event listeners.
 
