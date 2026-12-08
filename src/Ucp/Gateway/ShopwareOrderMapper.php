@@ -210,14 +210,16 @@ final class ShopwareOrderMapper
     }
 
     /**
-     * The order's deliveries in the order Shopware created them.
+     * The order's deliveries in the order Shopware created them, by id where they share a creation
+     * time, so the expectations keep their order between two reads. The delivery `position` field
+     * is not available on every supported Shopware version.
      *
      * @return list<OrderDeliveryEntity>
      */
     private function deliveries(OrderEntity $order): array
     {
         $deliveries = array_values($order->getDeliveries()?->getElements() ?? []);
-        usort($deliveries, static fn (OrderDeliveryEntity $a, OrderDeliveryEntity $b): int => [$a->getPosition(), $a->getId()] <=> [$b->getPosition(), $b->getId()]);
+        usort($deliveries, static fn (OrderDeliveryEntity $a, OrderDeliveryEntity $b): int => [$a->getCreatedAt(), $a->getId()] <=> [$b->getCreatedAt(), $b->getId()]);
 
         return $deliveries;
     }

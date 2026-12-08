@@ -32,6 +32,7 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Ucp\Sdk\Domain\Common\Message;
 use Ucp\Sdk\Domain\Common\MessageType;
 use Ucp\Sdk\Domain\Common\Total;
+use Ucp\Sdk\Domain\Order\OrderExpectation;
 use Ucp\Sdk\Domain\Order\OrderLineItem;
 use Ucp\Sdk\Domain\Order\OrderLineQuantity;
 use Ucp\Sdk\Enum\OrderAdjustmentStatus;
@@ -293,6 +294,21 @@ final class ShopwareOrderMapperTest extends TestCase
         $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', []);
 
         self::assertSame([], $mapped->expectations);
+    }
+
+    #[Test]
+    public function testTheExpectationsFollowTheOrderInWhichShopwareCreatedTheDeliveries(): void
+    {
+        $order = $this->order([$this->lineItem('line-a', 'product-a', 1, 5.0, 5.0), $this->lineItem('line-b', 'product-b', 1, 5.0, 5.0)]);
+        $later = $this->delivery('delivery-a', OrderDeliveryStates::STATE_OPEN, ['line-b' => 1]);
+        $later->setCreatedAt(new \DateTimeImmutable('2026-12-08T10:00:01+00:00'));
+        $earlier = $this->delivery('delivery-b', OrderDeliveryStates::STATE_OPEN, ['line-a' => 1]);
+        $earlier->setCreatedAt(new \DateTimeImmutable('2026-12-08T10:00:00+00:00'));
+        $order->setDeliveries(new OrderDeliveryCollection([$later, $earlier]));
+
+        $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', []);
+
+        self::assertSame(['delivery-b', 'delivery-a'], array_map(static fn (OrderExpectation $expectation): string => $expectation->id, $mapped->expectations));
     }
 
     #[Test]
