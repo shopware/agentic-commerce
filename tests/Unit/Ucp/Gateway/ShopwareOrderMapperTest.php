@@ -14,16 +14,28 @@ use Shopware\Core\Checkout\Cart\Tax\Struct\CalculatedTaxCollection;
 use Shopware\Core\Checkout\Cart\Tax\Struct\TaxRuleCollection;
 use Shopware\Core\Checkout\Order\Aggregate\OrderAddress\OrderAddressEntity;
 use Shopware\Core\Checkout\Order\Aggregate\OrderCustomer\OrderCustomerEntity;
+use Shopware\Core\Checkout\Order\Aggregate\OrderDelivery\OrderDeliveryCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderDelivery\OrderDeliveryEntity;
+use Shopware\Core\Checkout\Order\Aggregate\OrderDelivery\OrderDeliveryStates;
+use Shopware\Core\Checkout\Order\Aggregate\OrderDeliveryPosition\OrderDeliveryPositionCollection;
+use Shopware\Core\Checkout\Order\Aggregate\OrderDeliveryPosition\OrderDeliveryPositionEntity;
 use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemCollection;
 use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemEntity;
 use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Checkout\Order\OrderStates;
+use Shopware\Core\Checkout\Shipping\ShippingMethodEntity;
 use Shopware\Core\Content\Media\MediaEntity;
+use Shopware\Core\System\Country\Aggregate\CountryState\CountryStateEntity;
+use Shopware\Core\System\Country\CountryEntity;
 use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachineStateEntity;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
+use Ucp\Sdk\Domain\Common\Address;
 use Ucp\Sdk\Domain\Common\Message;
 use Ucp\Sdk\Domain\Common\MessageType;
 use Ucp\Sdk\Domain\Common\Total;
+use Ucp\Sdk\Domain\Order\OrderExpectation;
+use Ucp\Sdk\Domain\Order\OrderLineItem;
+use Ucp\Sdk\Domain\Order\OrderLineQuantity;
 use Ucp\Sdk\Enum\OrderAdjustmentStatus;
 use Ucp\Sdk\Enum\OrderLineStatus;
 
@@ -122,7 +134,7 @@ final class ShopwareOrderMapperTest extends TestCase
     #[Test]
     public function testTheOrderNamesItsCheckoutAndPermalinkAndReportsEachLineAsOrderedAndNotYetShipped(): void
     {
-        $order = $this->mapper->toOrder($this->order([$this->lineItem('line-a', 'product-a', 2, 5.0, 10.0)]), 'checkout-1', 'https://shop.example/account/order/code', 'EUR');
+        $order = $this->mapper->toOrder($this->order([$this->lineItem('line-a', 'product-a', 2, 5.0, 10.0)]), 'checkout-1', 'https://shop.example/account/order/code', 'EUR', []);
 
         self::assertSame('order-1', $order->id);
         self::assertSame('checkout-1', $order->checkoutId);
@@ -139,7 +151,7 @@ final class ShopwareOrderMapperTest extends TestCase
     #[Test]
     public function testAnOrderInProgressSaysSoInAnInfoMessage(): void
     {
-        $order = $this->mapper->toOrder($this->orderInState(OrderStates::STATE_IN_PROGRESS), 'checkout-1', 'https://shop.example/account/order', 'EUR');
+        $order = $this->mapper->toOrder($this->orderInState(OrderStates::STATE_IN_PROGRESS), 'checkout-1', 'https://shop.example/account/order', 'EUR', []);
 
         self::assertSame([[MessageType::Info, 'order_in_progress', 'The merchant is processing this order.']], array_map(static fn (Message $message): array => [$message->type, $message->code, $message->content], $order->messages));
         self::assertSame([], $order->adjustments);
@@ -151,14 +163,226 @@ final class ShopwareOrderMapperTest extends TestCase
         $shopwareOrder = $this->orderInState(OrderStates::STATE_CANCELLED);
         $shopwareOrder->setUpdatedAt(new \DateTimeImmutable('2026-12-05T10:00:00+00:00'));
 
-        $order = $this->mapper->toOrder($shopwareOrder, 'checkout-1', 'https://shop.example/account/order', 'EUR');
+        $order = $this->mapper->toOrder($shopwareOrder, 'checkout-1', 'https://shop.example/account/order', 'EUR', []);
 
         self::assertCount(1, $order->adjustments);
         self::assertSame('order-1-cancellation', $order->adjustments[0]->id);
         self::assertSame('cancellation', $order->adjustments[0]->type);
         self::assertSame('2026-12-05T10:00:00+00:00', $order->adjustments[0]->occurredAt);
         self::assertSame(OrderAdjustmentStatus::Completed, $order->adjustments[0]->status);
+        self::assertSame('The merchant cancelled this order.', $order->adjustments[0]->description);
         self::assertSame([], $order->messages);
+    }
+
+    #[Test]
+    public function testAnOpenDeliveryIsAShippingExpectationToItsAddressWithItsShippingWindow(): void
+    {
+        $order = $this->order([$this->lineItem('line-a', 'product-a', 2, 5.0, 10.0)]);
+        $order->setDeliveries(new OrderDeliveryCollection([$this->delivery('delivery-1', OrderDeliveryStates::STATE_OPEN, ['line-a' => 2])]));
+
+        $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', []);
+
+        self::assertCount(1, $mapped->expectations);
+        $expectation = $mapped->expectations[0];
+        self::assertSame('delivery-1', $expectation->id);
+        self::assertSame([['line-a', 2]], $this->references($expectation->lineItems));
+        self::assertSame('shipping', $expectation->methodType);
+        self::assertEquals(new Address(
+            streetAddress: 'Main Street 1',
+            extendedAddress: 'Floor 2',
+            addressLocality: 'Berlin',
+            addressRegion: 'Berlin',
+            addressCountry: 'DE',
+            postalCode: '10115',
+            firstName: 'Ada',
+            lastName: 'Lovelace',
+        ), $expectation->destination);
+        self::assertSame('Ships between 2026-12-08 and 2026-12-10.', $expectation->description);
+        self::assertSame(0, $mapped->lineItems[0]->quantity->fulfilled);
+        self::assertSame([], $mapped->events);
+    }
+
+    #[Test]
+    public function testAShippedDeliveryFulfilsItsPositionsAndIsAShippedEventWithItsTracking(): void
+    {
+        $order = $this->order([$this->lineItem('line-a', 'product-a', 2, 5.0, 10.0), $this->lineItem('line-b', 'product-b', 1, 5.0, 5.0)]);
+        $order->setDeliveries(new OrderDeliveryCollection([$this->delivery('delivery-1', OrderDeliveryStates::STATE_SHIPPED, ['line-a' => 2], ['TRACK 1'])]));
+
+        $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', ['delivery-1' => new \DateTimeImmutable('2026-12-09T14:00:00+00:00')]);
+
+        self::assertSame([OrderLineStatus::Fulfilled, OrderLineStatus::Processing], array_map(static fn (OrderLineItem $line): OrderLineStatus => $line->status(), $mapped->lineItems));
+        self::assertNull($mapped->expectations[0]->description);
+        self::assertCount(1, $mapped->events);
+        $event = $mapped->events[0];
+        self::assertSame('delivery-1-shipped', $event->id);
+        self::assertSame('2026-12-09T14:00:00+00:00', $event->occurredAt);
+        self::assertSame('shipped', $event->type);
+        self::assertSame([['line-a', 2]], $this->references($event->lineItems));
+        self::assertSame('TRACK 1', $event->trackingNumber);
+        self::assertSame('https://carrier.example/track?code=TRACK%201', $event->trackingUrl);
+    }
+
+    #[Test]
+    public function testAPartlyShippedDeliveryFulfilsNothingBecauseShopwareDoesNotSayWhichPositionsShipped(): void
+    {
+        $order = $this->order([$this->lineItem('line-a', 'product-a', 2, 5.0, 10.0)]);
+        $order->setDeliveries(new OrderDeliveryCollection([$this->delivery('delivery-1', OrderDeliveryStates::STATE_PARTIALLY_SHIPPED, ['line-a' => 2], ['TRACK1'])]));
+
+        $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', []);
+
+        self::assertSame(0, $mapped->lineItems[0]->quantity->fulfilled);
+        self::assertSame('Ships between 2026-12-08 and 2026-12-10.', $mapped->expectations[0]->description);
+        self::assertSame([], $mapped->events);
+    }
+
+    #[Test]
+    public function testAReturnedDeliveryCountsAsFulfilledOnlyWhenItShippedInFullBefore(): void
+    {
+        $order = $this->order([$this->lineItem('line-a', 'product-a', 1, 5.0, 5.0), $this->lineItem('line-b', 'product-b', 1, 5.0, 5.0)]);
+        $order->setDeliveries(new OrderDeliveryCollection([
+            $this->delivery('delivery-1', OrderDeliveryStates::STATE_RETURNED, ['line-a' => 1]),
+            $this->delivery('delivery-2', OrderDeliveryStates::STATE_PARTIALLY_RETURNED, ['line-b' => 1]),
+        ]));
+
+        $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', ['delivery-1' => new \DateTimeImmutable('2026-12-09T14:00:00+00:00')]);
+
+        self::assertSame([1, 0], array_map(static fn (OrderLineItem $line): int => $line->quantity->fulfilled, $mapped->lineItems));
+    }
+
+    #[Test]
+    public function testAShipmentWithoutATrackingUrlFulfilsItsPositionsButIsNoEvent(): void
+    {
+        $order = $this->order([$this->lineItem('line-a', 'product-a', 2, 5.0, 10.0)]);
+        $delivery = $this->delivery('delivery-1', OrderDeliveryStates::STATE_SHIPPED, ['line-a' => 2], ['TRACK1']);
+        $delivery->getShippingMethod()?->setTrackingUrl(null);
+        $order->setDeliveries(new OrderDeliveryCollection([$delivery]));
+
+        $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', ['delivery-1' => new \DateTimeImmutable('2026-12-09T14:00:00+00:00')]);
+
+        self::assertSame(2, $mapped->lineItems[0]->quantity->fulfilled);
+        self::assertSame([], $mapped->events);
+    }
+
+    #[Test]
+    public function testAShipmentWithSeveralTrackingCodesIsNoEventBecauseShopwareDoesNotSayWhatEachParcelHolds(): void
+    {
+        $order = $this->order([$this->lineItem('line-a', 'product-a', 2, 5.0, 10.0)]);
+        $order->setDeliveries(new OrderDeliveryCollection([$this->delivery('delivery-1', OrderDeliveryStates::STATE_SHIPPED, ['line-a' => 2], ['TRACK1', 'TRACK2'])]));
+
+        $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', ['delivery-1' => new \DateTimeImmutable('2026-12-09T14:00:00+00:00')]);
+
+        self::assertSame([], $mapped->events);
+    }
+
+    #[Test]
+    public function testAShipmentTheShopCannotDateIsNoEvent(): void
+    {
+        $order = $this->order([$this->lineItem('line-a', 'product-a', 2, 5.0, 10.0)]);
+        $order->setDeliveries(new OrderDeliveryCollection([$this->delivery('delivery-1', OrderDeliveryStates::STATE_SHIPPED, ['line-a' => 2], ['TRACK1'])]));
+
+        $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', []);
+
+        self::assertSame(2, $mapped->lineItems[0]->quantity->fulfilled);
+        self::assertSame([], $mapped->events);
+    }
+
+    #[Test]
+    public function testACancelledDeliveryIsNoExpectation(): void
+    {
+        $order = $this->order([$this->lineItem('line-a', 'product-a', 2, 5.0, 10.0)]);
+        $order->setDeliveries(new OrderDeliveryCollection([$this->delivery('delivery-1', OrderDeliveryStates::STATE_CANCELLED, ['line-a' => 2])]));
+
+        $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', []);
+
+        self::assertSame([], $mapped->expectations);
+    }
+
+    #[Test]
+    public function testTheExpectationsFollowTheOrderInWhichShopwareCreatedTheDeliveries(): void
+    {
+        $order = $this->order([$this->lineItem('line-a', 'product-a', 1, 5.0, 5.0), $this->lineItem('line-b', 'product-b', 1, 5.0, 5.0)]);
+        $later = $this->delivery('delivery-a', OrderDeliveryStates::STATE_OPEN, ['line-b' => 1]);
+        $later->setCreatedAt(new \DateTimeImmutable('2026-12-08T10:00:01+00:00'));
+        $earlier = $this->delivery('delivery-b', OrderDeliveryStates::STATE_OPEN, ['line-a' => 1]);
+        $earlier->setCreatedAt(new \DateTimeImmutable('2026-12-08T10:00:00+00:00'));
+        $order->setDeliveries(new OrderDeliveryCollection([$later, $earlier]));
+
+        $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', []);
+
+        self::assertSame(['delivery-b', 'delivery-a'], array_map(static fn (OrderExpectation $expectation): string => $expectation->id, $mapped->expectations));
+    }
+
+    #[Test]
+    public function testADeliveryPositionOfALineTheOrderDoesNotReportIsLeftOut(): void
+    {
+        $order = $this->order([$this->lineItem('line-a', 'product-a', 2, 5.0, 10.0), $this->lineItem('promotion', 'promotion', 1, -2.0, -2.0)]);
+        $order->setDeliveries(new OrderDeliveryCollection([$this->delivery('delivery-1', OrderDeliveryStates::STATE_OPEN, ['line-a' => 2, 'promotion' => 1])]));
+
+        $mapped = $this->mapper->toOrder($order, 'checkout-1', 'https://shop.example/account/order', 'EUR', []);
+
+        self::assertSame([['line-a', 2]], $this->references($mapped->expectations[0]->lineItems));
+    }
+
+    /**
+     * @param list<OrderLineQuantity> $references
+     *
+     * @return list<array{0: string, 1: int}>
+     */
+    private function references(array $references): array
+    {
+        return array_map(static fn (OrderLineQuantity $reference): array => [$reference->lineItemId, $reference->quantity], $references);
+    }
+
+    /**
+     * @param array<string, int> $positions     order line item id => quantity
+     * @param list<string>       $trackingCodes
+     */
+    private function delivery(string $id, string $state, array $positions, array $trackingCodes = []): OrderDeliveryEntity
+    {
+        $stateEntity = new StateMachineStateEntity();
+        $stateEntity->setTechnicalName($state);
+
+        $country = new CountryEntity();
+        $country->setId('country-de');
+        $country->setIso('DE');
+        $countryState = new CountryStateEntity();
+        $countryState->setId('state-be');
+        $countryState->setName('Berlin');
+        $address = new OrderAddressEntity();
+        $address->setId('address-1');
+        $address->setFirstName('Ada');
+        $address->setLastName('Lovelace');
+        $address->setStreet('Main Street 1');
+        $address->setAdditionalAddressLine1('Floor 2');
+        $address->setZipcode('10115');
+        $address->setCity('Berlin');
+        $address->setCountry($country);
+        $address->setCountryState($countryState);
+
+        $method = new ShippingMethodEntity();
+        $method->setId('method-1');
+        $method->setTrackingUrl('https://carrier.example/track?code=%s');
+
+        $positionEntities = [];
+        foreach ($positions as $lineItemId => $quantity) {
+            $position = new OrderDeliveryPositionEntity();
+            $position->setId($id.'-'.$lineItemId);
+            $position->setOrderLineItemId($lineItemId);
+            $position->setQuantity($quantity);
+            $positionEntities[] = $position;
+        }
+
+        $delivery = new OrderDeliveryEntity();
+        $delivery->setId($id);
+        $delivery->setStateMachineState($stateEntity);
+        $delivery->setShippingOrderAddress($address);
+        $delivery->setShippingMethod($method);
+        $delivery->setTrackingCodes($trackingCodes);
+        $delivery->setShippingDateEarliest(new \DateTimeImmutable('2026-12-08T00:00:00+00:00'));
+        $delivery->setShippingDateLatest(new \DateTimeImmutable('2026-12-10T00:00:00+00:00'));
+        $delivery->setPositions(new OrderDeliveryPositionCollection($positionEntities));
+
+        return $delivery;
     }
 
     private function orderInState(string $technicalName): OrderEntity

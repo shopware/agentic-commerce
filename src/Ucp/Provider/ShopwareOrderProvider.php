@@ -9,6 +9,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
 use Swag\AgenticCommerce\Ucp\Gateway\OrderGatewayInterface;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderDeliveryHistory;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Ucp\Sdk\Domain\Order\Order;
@@ -42,6 +43,7 @@ final class ShopwareOrderProvider implements OrderProviderInterface
         private readonly OrderGatewayInterface $orderGateway,
         private readonly ShopwareOrderMapper $mapper,
         private readonly OrderPermalinkBuilder $permalinkBuilder,
+        private readonly ShopwareOrderDeliveryHistory $deliveryHistory,
     ) {
     }
 
@@ -78,6 +80,7 @@ final class ShopwareOrderProvider implements OrderProviderInterface
             $checkoutId,
             $this->permalinkBuilder->build($order, $context),
             $order->getCurrency()?->getIsoCode() ?? $salesChannelContext->getCurrency()->getIsoCode(),
+            $this->deliveryHistory->shippedAt($order, $salesChannelContext->getContext()),
         );
     }
 

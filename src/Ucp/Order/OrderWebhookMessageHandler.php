@@ -15,6 +15,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
 use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderDeliveryHistory;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
@@ -45,6 +46,7 @@ final class OrderWebhookMessageHandler
         private readonly ShopwareOrderMapper $mapper,
         private readonly OrderPermalinkBuilder $permalinkBuilder,
         private readonly OrderWebhookPublisherInterface $publisher,
+        private readonly ShopwareOrderDeliveryHistory $deliveryHistory,
         private readonly ?LoggerInterface $logger = null,
     ) {
     }
@@ -62,9 +64,10 @@ final class OrderWebhookMessageHandler
     private function send(OrderWebhookMessage $message): void
     {
         $checkoutId = $this->completionStore->completedCheckoutId($message->orderId);
+        $context = Context::createDefaultContext();
         $order = $this->orderRepository->search(
             (new Criteria([$message->orderId]))->addAssociations(ShopwareOrderGateway::ORDER_ASSOCIATIONS),
-            Context::createDefaultContext(),
+            $context,
         )->getEntities()->first();
 
         if (null === $checkoutId || !$order instanceof OrderEntity) {
@@ -82,7 +85,13 @@ final class OrderWebhookMessageHandler
             ?? throw new \LogicException(\sprintf('Order "%s" was loaded without its currency.', $message->orderId));
 
         $result = $this->publisher->publish(
-            $this->mapper->toOrder($order, $checkoutId, $this->permalinkBuilder->buildForBaseUri($order, $config->protocol->baseUri), $currency),
+            $this->mapper->toOrder(
+                $order,
+                $checkoutId,
+                $this->permalinkBuilder->buildForBaseUri($order, $config->protocol->baseUri),
+                $currency,
+                $this->deliveryHistory->shippedAt($order, $context),
+            ),
             $message->targetUrl,
             $config,
         );

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Swag\AgenticCommerce\Ucp\Order;
 
+use Shopware\Core\Checkout\Order\Aggregate\OrderDelivery\OrderDeliveryStates;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Checkout\Order\Event\OrderStateMachineStateChangeEvent;
 use Shopware\Core\Checkout\Order\OrderStates;
@@ -11,7 +12,7 @@ use Shopware\Core\Framework\Log\Package;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 /**
- * Sends the order again on every change of its state or of its payment, because the business
+ * Sends the order again on every change of its state, its payment or its deliveries, because the business
  * "MUST send full order entity on updates" (`shopping/order/index.md` "Events", Guidelines).
  *
  * @internal
@@ -48,6 +49,21 @@ final class OrderStateSubscriber implements EventSubscriberInterface
         OrderTransactionStates::STATE_FAILED,
     ];
 
+    /**
+     * A delivery transition changes the order's fulfillment: its expectations, the fulfilled
+     * quantities of its lines and its `shipped` events.
+     *
+     * @var list<string>
+     */
+    private const DELIVERY_STATES = [
+        OrderDeliveryStates::STATE_OPEN,
+        OrderDeliveryStates::STATE_PARTIALLY_SHIPPED,
+        OrderDeliveryStates::STATE_SHIPPED,
+        OrderDeliveryStates::STATE_RETURNED,
+        OrderDeliveryStates::STATE_PARTIALLY_RETURNED,
+        OrderDeliveryStates::STATE_CANCELLED,
+    ];
+
     public function __construct(
         private readonly OrderWebhookEmitter $webhookEmitter,
     ) {
@@ -63,6 +79,11 @@ final class OrderStateSubscriber implements EventSubscriberInterface
         // Core dispatches a payment transition as the same event class, carrying the order.
         foreach (self::TRANSACTION_STATES as $state) {
             $events['state_enter.'.OrderTransactionStates::STATE_MACHINE.'.'.$state] = 'onOrderStateChanged';
+        }
+
+        // Core dispatches a delivery transition as a subclass of that event, carrying the order.
+        foreach (self::DELIVERY_STATES as $state) {
+            $events['state_enter.'.OrderDeliveryStates::STATE_MACHINE.'.'.$state] = 'onOrderStateChanged';
         }
 
         return $events;

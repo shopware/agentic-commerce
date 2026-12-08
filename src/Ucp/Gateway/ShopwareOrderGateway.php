@@ -35,6 +35,11 @@ final class ShopwareOrderGateway implements OrderGatewayInterface
         'lineItems.cover',
         'stateMachineState',
         'transactions.stateMachineState',
+        'deliveries.stateMachineState',
+        'deliveries.positions',
+        'deliveries.shippingMethod',
+        'deliveries.shippingOrderAddress.country',
+        'deliveries.shippingOrderAddress.countryState',
     ];
 
     public function __construct(

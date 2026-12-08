@@ -5,6 +5,11 @@ import { createCompletableCheckout, placeOrder } from '@services/completableChec
 import { changeOrderState, checkWebhookSignature, clearCapturedWebhook, placeOrderSendingWebhooksToCapture, waitForCapturedWebhook } from '@services/webhookCapture';
 import type { CapturedWebhook, WebhookCapture } from '@services/webhookCapture';
 
+interface OrderDocument {
+    line_items: { id: string, quantity: { total: number }, status: string }[]
+    fulfillment: { expectations: unknown[], events: unknown[] }
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function expectSignedOrderWebhook(
@@ -97,6 +102,50 @@ test.describe('Order webhook @UcpSerial', () => {
 
         const creationWebhook = await waitForCapturedWebhook(TestDataService, request, capture, 'no webhook reached the URL the agent published');
         expect(creationWebhook.body).toContain(placedOrder.id);
+    });
+
+    // shopping/order/index.md, "Fulfillment" and "Events" Guidelines: shipping the delivery changes the
+    // order, and the business MUST send the full order entity on updates.
+    test('shipping the order\'s delivery sends the order with the shipment', async ({ TestDataService, UcpAgent, UcpSigner, request }) => {
+        const { capture, salesChannelId, placedOrder } = await placeOrderSendingWebhooksToCapture(TestDataService, UcpAgent, request);
+        const creation = JSON.parse((await waitForCapturedWebhook(TestDataService, request, capture)).body) as OrderDocument;
+        const lineReferences = creation.line_items.map(line => ({ id: line.id, quantity: line.quantity.total }));
+        expect(creation.fulfillment.expectations, 'the open delivery is a shipping expectation').toEqual([expect.objectContaining({ method_type: 'shipping', line_items: lineReferences })]);
+        expect(creation.fulfillment.events).toEqual([]);
+
+        const deliverySearch = await TestDataService.AdminApiClient.post('./search/order-delivery', {
+            data: { filter: [{ type: 'equals', field: 'orderId', value: placedOrder.id }], associations: { shippingMethod: {} } },
+        });
+        expect(deliverySearch.ok(), await deliverySearch.text()).toBeTruthy();
+        const [delivery] = ((await deliverySearch.json()) as { data: { id: string, shippingMethodId: string, shippingMethod: { trackingUrl: string | null } }[] }).data;
+        const previousTrackingUrl = delivery.shippingMethod.trackingUrl;
+
+        const setTrackingUrl = async (trackingUrl: string | null) => {
+            const response = await TestDataService.AdminApiClient.patch(`./shipping-method/${delivery.shippingMethodId}`, { data: { trackingUrl } });
+            expect(response.ok(), await response.text()).toBeTruthy();
+        };
+
+        await setTrackingUrl('https://carrier.example/track/%s');
+        try {
+            const tracking = await TestDataService.AdminApiClient.patch(`./order-delivery/${delivery.id}`, { data: { trackingCodes: ['UCP-TRACK-1'] } });
+            expect(tracking.ok(), await tracking.text()).toBeTruthy();
+            await clearCapturedWebhook(request, capture);
+
+            const ship = await TestDataService.AdminApiClient.post(`./_action/order_delivery/${delivery.id}/state/ship`, { data: {} });
+            expect(ship.ok(), await ship.text()).toBeTruthy();
+
+            const shipped = JSON.parse((await expectSignedOrderWebhook({ TestDataService, UcpSigner, request }, capture, salesChannelId, placedOrder.id)).body) as OrderDocument;
+            expect(shipped.line_items.map(line => line.status), 'every shipped line is fulfilled').toEqual(creation.line_items.map(() => 'fulfilled'));
+            expect(shipped.fulfillment.events).toEqual([expect.objectContaining({
+                type: 'shipped',
+                line_items: lineReferences,
+                tracking_number: 'UCP-TRACK-1',
+                tracking_url: 'https://carrier.example/track/UCP-TRACK-1',
+            })]);
+        }
+        finally {
+            await setTrackingUrl(previousTrackingUrl);
+        }
     });
 
     test('the webhook body is the order', async ({ TestDataService, UcpAgent, request }) => {

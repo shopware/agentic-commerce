@@ -31,7 +31,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 final class OrderStateSubscriberTest extends TestCase
 {
     #[Test]
-    public function testItListensToEveryOrderStateAndEveryPaymentState(): void
+    public function testItListensToEveryOrderStatePaymentStateAndDeliveryState(): void
     {
         $events = array_keys(OrderStateSubscriber::getSubscribedEvents());
 
@@ -39,7 +39,9 @@ final class OrderStateSubscriberTest extends TestCase
         self::assertContains('state_enter.order.state.cancelled', $events);
         self::assertContains('state_enter.order_transaction.state.paid', $events);
         self::assertContains('state_enter.order_transaction.state.refunded', $events);
-        self::assertCount(16, $events);
+        self::assertContains('state_enter.order_delivery.state.shipped', $events);
+        self::assertContains('state_enter.order_delivery.state.returned', $events);
+        self::assertCount(22, $events);
     }
 
     #[Test]
