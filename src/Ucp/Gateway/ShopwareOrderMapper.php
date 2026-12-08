@@ -11,9 +11,9 @@ use Shopware\Core\Checkout\Order\Aggregate\OrderLineItem\OrderLineItemEntity;
 use Shopware\Core\Checkout\Order\OrderEntity;
 use Shopware\Core\Checkout\Order\OrderStates;
 use Shopware\Core\Framework\Log\Package;
+use Ucp\Sdk\Domain\Common\Address;
 use Ucp\Sdk\Domain\Common\Buyer;
 use Ucp\Sdk\Domain\Common\Item;
-use Ucp\Sdk\Domain\Common\JsonObject;
 use Ucp\Sdk\Domain\Common\LineItem;
 use Ucp\Sdk\Domain\Common\Message;
 use Ucp\Sdk\Domain\Common\MessageType;
@@ -287,7 +287,7 @@ final class ShopwareOrderMapper
                 $delivery->getId(),
                 $positions,
                 'shipping',
-                new JsonObject($this->postalAddress($address)),
+                $this->postalAddress($address),
                 description: \in_array($state, [OrderDeliveryStates::STATE_OPEN, OrderDeliveryStates::STATE_PARTIALLY_SHIPPED], true)
                     ? $this->shippingWindow($delivery)
                     : null,
@@ -365,11 +365,10 @@ final class ShopwareOrderMapper
     }
 
     /**
-     * The delivery address as a postal address (`common/types/postal_address.json`).
-     *
-     * @return array<string, string>
+     * The delivery address as a postal address (`common/types/postal_address.json`). An empty
+     * Shopware field is left out rather than sent as an empty string.
      */
-    private function postalAddress(OrderAddressEntity $address): array
+    private function postalAddress(OrderAddressEntity $address): Address
     {
         $extended = implode(', ', array_filter(
             [$address->getAdditionalAddressLine1(), $address->getAdditionalAddressLine2()],
@@ -378,17 +377,22 @@ final class ShopwareOrderMapper
 
         $region = $address->getCountryState()?->getTranslation('name') ?? $address->getCountryState()?->getName();
 
-        return array_filter([
-            'first_name' => $address->getFirstName(),
-            'last_name' => $address->getLastName(),
-            'street_address' => $address->getStreet(),
-            'extended_address' => $extended,
-            'address_locality' => $address->getCity(),
-            'address_region' => \is_string($region) ? $region : null,
-            'postal_code' => $address->getZipcode(),
-            'address_country' => $address->getCountry()?->getIso(),
-            'phone_number' => $address->getPhoneNumber(),
-        ], static fn (?string $value): bool => null !== $value && '' !== trim($value));
+        return new Address(
+            streetAddress: $this->nonEmpty($address->getStreet()),
+            extendedAddress: $this->nonEmpty($extended),
+            addressLocality: $this->nonEmpty($address->getCity()),
+            addressRegion: \is_string($region) ? $this->nonEmpty($region) : null,
+            addressCountry: $this->nonEmpty($address->getCountry()?->getIso()),
+            postalCode: $this->nonEmpty($address->getZipcode()),
+            firstName: $this->nonEmpty($address->getFirstName()),
+            lastName: $this->nonEmpty($address->getLastName()),
+            phoneNumber: $this->nonEmpty($address->getPhoneNumber()),
+        );
+    }
+
+    private function nonEmpty(?string $value): ?string
+    {
+        return null !== $value && '' !== trim($value) ? $value : null;
     }
 
     private function isDiscountLine(OrderLineItemEntity $lineItem): bool

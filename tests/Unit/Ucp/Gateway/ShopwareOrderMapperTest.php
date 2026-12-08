@@ -29,6 +29,7 @@ use Shopware\Core\System\Country\Aggregate\CountryState\CountryStateEntity;
 use Shopware\Core\System\Country\CountryEntity;
 use Shopware\Core\System\StateMachine\Aggregation\StateMachineState\StateMachineStateEntity;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
+use Ucp\Sdk\Domain\Common\Address;
 use Ucp\Sdk\Domain\Common\Message;
 use Ucp\Sdk\Domain\Common\MessageType;
 use Ucp\Sdk\Domain\Common\Total;
@@ -186,16 +187,16 @@ final class ShopwareOrderMapperTest extends TestCase
         self::assertSame('delivery-1', $expectation->id);
         self::assertSame([['line-a', 2]], $this->references($expectation->lineItems));
         self::assertSame('shipping', $expectation->methodType);
-        self::assertSame([
-            'first_name' => 'Ada',
-            'last_name' => 'Lovelace',
-            'street_address' => 'Main Street 1',
-            'extended_address' => 'Floor 2',
-            'address_locality' => 'Berlin',
-            'address_region' => 'Berlin',
-            'postal_code' => '10115',
-            'address_country' => 'DE',
-        ], $expectation->destination->toArray());
+        self::assertEquals(new Address(
+            streetAddress: 'Main Street 1',
+            extendedAddress: 'Floor 2',
+            addressLocality: 'Berlin',
+            addressRegion: 'Berlin',
+            addressCountry: 'DE',
+            postalCode: '10115',
+            firstName: 'Ada',
+            lastName: 'Lovelace',
+        ), $expectation->destination);
         self::assertSame('Ships between 2026-12-08 and 2026-12-10.', $expectation->description);
         self::assertSame(0, $mapped->lineItems[0]->quantity->fulfilled);
         self::assertSame([], $mapped->events);
