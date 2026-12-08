@@ -3,7 +3,8 @@
 # Installs the plugin into a shop the way a developer does with `composer require
 # shopware/agentic-commerce` from Packagist: the source packed like GitHub packs a tag, required into
 # vendor/, installed and activated on the command line, checked before and after the project builds
-# the Administration, and finally uninstalled.
+# the Administration, and finally uninstalled. While composer.json pins a prerelease SDK, the shop
+# requires that SDK version as well, as a developer has to.
 #
 # Fails when
 #   - requiring the plugin moved or removed a package the shop already had,
@@ -116,9 +117,18 @@ else
   head -n 10 <<< "${unexpected_files}" | sed 's/^/        /' >&2
 fi
 
-echo "== requiring ${PACKAGE}:${version}"
+# A shop's minimum-stability is "stable", and Composer honours the stability of an exact prerelease pin
+# (1.0.0-beta12) only for a root requirement. While the plugin pins a prerelease SDK, a developer has
+# to require that SDK version next to the plugin, so this does the same. A stable pin is left to the
+# plugin's own requirement.
+prerelease_sdk_requires="$(jq -er '[.require | to_entries[]
+  | select((.key | startswith("ucp-php-sdk/")) and (.value | test("-")))
+  | "\(.key):\(.value)"] | join(" ")' "${PLUGIN_ROOT}/composer.json")"
+
+echo "== requiring ${PACKAGE}:${version} ${prerelease_sdk_requires}"
 capture_composer_state before
-in_shop "composer require --no-interaction ${PACKAGE}:${version}" || setup_failure "composer require failed."
+in_shop "composer require --no-interaction ${PACKAGE}:${version} ${prerelease_sdk_requires}" \
+  || setup_failure "composer require failed."
 capture_composer_state required
 
 # Once the version is on Packagist too, an archive Composer cannot read would silently fall back to it.
