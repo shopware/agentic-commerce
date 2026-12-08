@@ -99,6 +99,9 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
     {
         $this->channelConfig = UcpConfig::fromArray(['active' => true, 'enabledTransports' => ['rest', 'mcp']]);
         $this->shopwareVersion = '6.7.12.0';
+        if (!(new ShopwareVersionDetector($this->shopwareVersion))->supportsStoreApiMcp()) {
+            static::markTestSkipped('The Store API MCP server needs a Shopware core that ships it with MCP_SERVER active.');
+        }
 
         $transport = $this->resolve('https://shop.example/de/ucp/v1/carts')->transport;
 
