@@ -25,6 +25,8 @@ test.describe('Product feed export settings @UcpAdmin', () => {
             headerTemplate: google.headerTemplate,
             bodyTemplate: google.bodyTemplate,
             footerTemplate: google.footerTemplate,
+            generateByCronjob: true,
+            interval: 86400,
         });
     });
 
