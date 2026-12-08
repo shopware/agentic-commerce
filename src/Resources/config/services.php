@@ -583,10 +583,7 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(UcpConfigService::class)
         ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
-        ->arg('$salesChannelTypeResolver', service(AbstractSalesChannelTypeResolver::class))
-        // An allowlist edit reaches a running messenger worker only through a new container, so
-        // ask the workers to stop: the same signal PluginLifecycleService raises after an install.
-        ->arg('$restartSignalCachePool', service('cache.messenger.restart_workers_signal')->nullOnInvalid());
+        ->arg('$salesChannelTypeResolver', service(AbstractSalesChannelTypeResolver::class));
 
     $services->alias(AbstractSalesChannelTypeResolver::class, SalesChannelTypeResolver::class);
     $services->alias(UcpConfigRepositoryInterface::class, DoctrineDbalUcpConfigRepository::class);
