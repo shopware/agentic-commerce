@@ -95,6 +95,17 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
         self::assertSame([Transport::Rest], $this->resolve('https://shop.example/ucp/v1/carts')->transport->enabled);
     }
 
+    public function testItAdvertisesTheVersionedMcpRouteInTheOlderVersionsProfile(): void
+    {
+        $this->channelConfig = UcpConfig::fromArray(['active' => true, 'enabledTransports' => ['rest', 'mcp']]);
+        $this->shopwareVersion = '6.7.12.0';
+
+        $transport = $this->resolve('https://shop.example/de/ucp/v1/carts')->transport;
+
+        self::assertSame('https://shop.example/de/ucp/mcp', $transport->endpointFor(Transport::Mcp, UcpProtocolVersion::V20260825));
+        self::assertSame('https://shop.example/de/ucp/2026-04-08/mcp', $transport->endpointFor(Transport::Mcp, UcpProtocolVersion::V20260408));
+    }
+
     public function testItTakesEmbeddedOriginsAndIdempotencyFromTheChannel(): void
     {
         $this->channelConfig = UcpConfig::fromArray([

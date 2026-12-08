@@ -39,6 +39,19 @@ test.describe('MCP transport @UcpProtocol', () => {
         })]);
     });
 
+    test('the 2026-04-08 profile advertises the MCP route of that version', async ({ TestDataService, browser }) => {
+        const ownHostMcpChannel = await TestDataService.createStorefrontSalesChannelOnOwnHost();
+        await TestDataService.activateUcp(ownHostMcpChannel.salesChannel.id, { enabledTransports: ['rest', 'mcp'] });
+
+        const { ucp } = await fetchDiscoveryDocument(browser, ownHostMcpChannel.url, '2026-04-08');
+
+        const mcpServices = Object.values(ucp.services).flat().filter(service => service.transport === 'mcp');
+        expect(ucp.version).toBe('2026-04-08');
+        expect(mcpServices).toEqual([expect.objectContaining({
+            endpoint: `${ownHostMcpChannel.url.replace(/\/+$/, '')}/ucp/2026-04-08/mcp`,
+        })]);
+    });
+
     test('an initialized session lists the UCP shopping tools', async ({ TestDataService, UcpAgent }) => {
         const mcpChannel = await TestDataService.createStorefrontSalesChannel();
         await TestDataService.activateUcp(mcpChannel.salesChannel.id, { enabledTransports: ['rest', 'mcp'] });

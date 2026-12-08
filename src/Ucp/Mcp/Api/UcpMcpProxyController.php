@@ -23,6 +23,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Http\TransportRequest;
 use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Enum\UcpProtocolVersion;
 use Ucp\Sdk\Kernel\Operation\McpTransportBinding;
 use Ucp\Sdk\Kernel\Operation\OperationRegistry;
 use Ucp\Sdk\Kernel\UcpKernel;
@@ -31,6 +32,13 @@ use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 /**
  * Serves `/ucp/mcp` from core's Store API MCP server, with the sales channel's access key kept
  * server-side.
+ *
+ * `/ucp/mcp` serves the primary protocol version, and `/ucp/{version}/mcp` a named one, the shape
+ * the SDK mounts REST (`/ucp/{version}/v1/...`) and A2A (`/ucp/{version}/a2a`) under. The route's
+ * version goes to the SDK kernel as the request's route version, read from the request attribute
+ * the SDK's own controllers use (`_ucp_version`), so an agent on an older version is checked
+ * against that version rather than the primary one. The older version's profile advertises its
+ * own route (see ShopwareRuntimeConfigResolver).
  *
  * A UCP tool's `tools/call` is checked by the SDK kernel the tool hands it to (see
  * UcpMcpToolContext). Every other message -- the MCP session methods (`initialize`, `tools/list`,
@@ -44,6 +52,12 @@ use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
 #[Package('checkout')]
 final class UcpMcpProxyController
 {
+    /** The request attribute holding the version a versioned route names; the SDK's controllers read the same one. */
+    public const VERSION_ATTRIBUTE = '_ucp_version';
+
+    /** The versions `/ucp/{version}/mcp` accepts: those this plugin serves. A version a channel does not serve is refused by the SDK kernel. */
+    private const VERSION_REQUIREMENT = '2026-08-25|2026-04-08';
+
     /**
      * @param EntityRepository<\Shopware\Core\System\SalesChannel\SalesChannelCollection> $salesChannelRepository
      */
@@ -63,6 +77,16 @@ final class UcpMcpProxyController
     #[Route(
         path: '/ucp/mcp',
         name: 'swag_agentic_commerce.ucp.mcp.proxy',
+        defaults: [
+            PlatformRequest::ATTRIBUTE_ROUTE_SCOPE => [StorefrontRouteScope::ID, StoreApiRouteScope::ID],
+            'auth_required' => false,
+        ],
+        methods: [Request::METHOD_GET, Request::METHOD_POST, Request::METHOD_DELETE, Request::METHOD_OPTIONS],
+    )]
+    #[Route(
+        path: '/ucp/{'.self::VERSION_ATTRIBUTE.'}/mcp',
+        name: 'swag_agentic_commerce.ucp.mcp.proxy_versioned',
+        requirements: [self::VERSION_ATTRIBUTE => self::VERSION_REQUIREMENT],
         defaults: [
             PlatformRequest::ATTRIBUTE_ROUTE_SCOPE => [StorefrontRouteScope::ID, StoreApiRouteScope::ID],
             'auth_required' => false,
@@ -97,13 +121,24 @@ final class UcpMcpProxyController
         }
 
         if (!$this->isUcpToolCall($request->getContent())) {
-            $refusal = $this->ucpKernel->authenticate(new TransportRequest(Transport::Mcp, $this->httpBridge->toSdkRequest($request)));
+            $refusal = $this->ucpKernel->authenticate(new TransportRequest(Transport::Mcp, $this->httpBridge->toSdkRequest($request), self::routeVersion($request)));
             if (null !== $refusal) {
                 return SymfonyHttpBridge::toSymfonyResponse($refusal->response);
             }
         }
 
         return $this->dispatchToStoreApiMcp($request, $salesChannel['accessKey']);
+    }
+
+    /**
+     * The protocol version the route the request came in on names, or null on `/ucp/mcp`, which
+     * serves the primary version.
+     */
+    public static function routeVersion(Request $request): ?UcpProtocolVersion
+    {
+        $version = $request->attributes->get(self::VERSION_ATTRIBUTE);
+
+        return \is_string($version) ? UcpProtocolVersion::tryFrom($version) : null;
     }
 
     /**
@@ -141,7 +176,7 @@ final class UcpMcpProxyController
         );
         $subRequest->headers->replace($request->headers->all());
 
-        // Keep the key server-side: clients discover /ucp/mcp, while this
+        // Keep the key server-side: clients discover /ucp/mcp or /ucp/{version}/mcp, while this
         // internal sub-request authenticates against /store-api/_mcp.
         $subRequest->headers->set(PlatformRequest::HEADER_ACCESS_KEY, $accessKey);
         $subRequest->headers->remove('sw-secret-access-key');
