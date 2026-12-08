@@ -70,11 +70,8 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
             : (\is_string($data['continue_url'] ?? null) ? $data['continue_url'] : null);
 
         $isCheckout = 'checkout' === $page->type;
-        // The checkout binding names its query parameters `ec_*`, the cart binding `ep_*`
-        // (`shopping/checkout/embedded.md` and `shopping/cart/embedded.md`, "Loading an Embedded ... URL").
-        $parameterPrefix = $isCheckout ? 'ec_' : 'ep_';
-        $query = $page->request->query->all();
-        $requestedVersion = $query[$parameterPrefix.'version'] ?? null;
+        // `ec_*` on a checkout page, `ep_*` on a cart page, read by the SDK for the page's binding.
+        $host = $page->hostParameters();
 
         // The listener supplies the sales-channel allowlist for origin-less iframe loads.
         $allowedOrigins = $page->request->attributes->get('ucp_embedded_allowed_origins', []);
@@ -83,7 +80,7 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
             'resourceName' => $page->type,
             'nativeGlobal' => $isCheckout ? 'EmbeddedCheckoutProtocol' : 'EmbeddedCartProtocol',
             'version' => $page->context->version()->value,
-            'requestedVersion' => \is_string($requestedVersion) && '' !== $requestedVersion ? $requestedVersion : null,
+            'requestedVersion' => $host->version,
             'targetOrigin' => $page->verifiedOrigin,
             'allowedOrigins' => $allowedOrigins,
             // `checkout.json` and `cart.json` require `ucp`, so `ec.start` carries the resource with it.
@@ -98,7 +95,10 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
             'id' => $page->id,
             'title' => $isCheckout ? 'Checkout session' : 'Cart',
             'data' => $data,
-            'colorScheme' => $this->colorScheme($query[$parameterPrefix.'color_scheme'] ?? null),
+            // `light` and `dark` override the buyer's system preference; without a value, or with a
+            // value the binding does not define, the page follows `prefers-color-scheme`
+            // (`shopping/checkout/embedded.md`, "Color Scheme": businesses MAY ignore unsupported values).
+            'colorScheme' => $host->colorScheme,
             'continueUrl' => $continueUrl,
             'minorUnitExponent' => $this->minorUnitExponent($data),
             // The ISO 4217 code after each amount: the page has no buyer locale to format a symbol for.
@@ -108,19 +108,6 @@ final class ShopwareEmbeddedPageRenderer implements EmbeddedPageRendererInterfac
             'Content-Type' => 'text/html; charset=UTF-8',
             'Vary' => 'Origin',
         ]);
-    }
-
-    /**
-     * `light` and `dark` override the buyer's system preference; without a value, or with a value the
-     * binding does not define, the page follows `prefers-color-scheme`
-     * (`shopping/checkout/embedded.md`, "Color Scheme": businesses MAY ignore unsupported values).
-     */
-    private function colorScheme(mixed $requested): ?string
-    {
-        return match ($requested) {
-            'light', 'dark' => $requested,
-            default => null,
-        };
     }
 
     /**

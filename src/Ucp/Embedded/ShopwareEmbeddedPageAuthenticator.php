@@ -25,12 +25,11 @@ final class ShopwareEmbeddedPageAuthenticator implements EmbeddedPageAuthenticat
 
     public function authenticate(EmbeddedPage $page): bool
     {
-        // all() rather than get(): get() throws on `ec_auth[]=...`, which is a refusal, not a failure.
-        $token = $page->request->query->all()[EmbeddedAuthToken::queryParameter($page->type)] ?? null;
+        // Absent, empty or array-valued (`ec_auth[]=...`) reads as null: a refusal, not a failure.
+        $token = $page->hostParameters()->auth;
         $salesChannelId = $page->context->config->tenantId;
 
-        return \is_string($token)
-            && '' !== $token
+        return null !== $token
             && null !== $salesChannelId
             && $this->tokens->verify($token, $salesChannelId, $page->type, $page->id);
     }
