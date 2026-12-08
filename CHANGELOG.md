@@ -1,3 +1,7 @@
+# next version
+
+- New product feeds of Agentic Commerce sales channels are rebuilt daily by the scheduled task. Before, the feed URL built the file once and then served it unchanged, so prices and stock in the feed went stale. A scheduled build that fails the feed's validation now keeps the previous file and writes the errors to the log, instead of publishing the invalid file. Existing feeds keep their setting; turn on _Generate via scheduler_ on the channel's product export to switch them over.
+
 # 1.5.0
 
 - Agentic Commerce is no longer a beta. The Store lists this version without the beta label. It fixes the problems that kept the extension a beta, among them shops that answered `500` after updating to 1.4.0 and agent orders placed without a payment.

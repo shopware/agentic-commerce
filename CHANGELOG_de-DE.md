@@ -1,3 +1,7 @@
+# next version
+
+- Neue Produkt-Feeds von Agentic-Commerce-Verkaufskanälen werden täglich von der geplanten Aufgabe neu erstellt. Bisher erstellte die Feed-URL die Datei einmal und lieferte sie danach unverändert aus, sodass Preise und Bestand im Feed veralteten. Besteht ein geplanter Build die Validierung des Feeds nicht, bleibt die bisherige Datei erhalten und die Fehler landen im Log, statt dass die ungültige Datei veröffentlicht wird. Bestehende Feeds behalten ihre Einstellung; aktiviere beim Produktexport des Kanals „Per Scheduler generieren“, um sie umzustellen.
+
 # 1.5.0
 
 - Agentic Commerce ist keine Beta-Version mehr. Im Store erscheint diese Version ohne Beta-Kennzeichnung. Sie behebt die Probleme, wegen derer die Erweiterung bisher eine Beta-Version blieb, darunter, dass Shops nach dem Update auf 1.4.0 mit `500` antworteten und Agentenbestellungen ohne Zahlung aufgegeben wurden.

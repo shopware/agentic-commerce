@@ -192,7 +192,7 @@ final class ScheduledProductExportPublicationTest extends TestCase
     {
         /** @var EntityRepository<ProductExportCollection> $repository */
         $repository = $this->getContainer()->get('product_export.repository');
-        $productExport = $repository->search(new Criteria([$this->productExportId]), $this->context)->first();
+        $productExport = $repository->search(new Criteria([$this->productExportId]), $this->context)->getEntities()->first();
         static::assertInstanceOf(ProductExportEntity::class, $productExport);
 
         return $productExport;

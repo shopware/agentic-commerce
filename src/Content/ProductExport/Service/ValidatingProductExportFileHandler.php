@@ -121,7 +121,7 @@ final class ValidatingProductExportFileHandler implements ProductExportFileHandl
         $criteria->addFilter(new EqualsFilter('fileName', substr($finalFilePath, \strlen($prefix))));
         $criteria->setLimit(1);
 
-        $productExport = $this->productExportRepository->search($criteria, Context::createDefaultContext())->first();
+        $productExport = $this->productExportRepository->search($criteria, Context::createDefaultContext())->getEntities()->first();
         if (!$productExport instanceof ProductExportEntity || !$productExport->has('provider')) {
             return null;
         }
