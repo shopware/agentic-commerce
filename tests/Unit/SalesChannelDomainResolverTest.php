@@ -218,7 +218,7 @@ final class SalesChannelDomainResolverTest extends TestCase
             $this->domain('domain-en', 'sales-channel-a', 'https://shop.example/en'),
         ], assertCriteria: static function (Criteria $criteria): void {
             static::assertEquals([new EqualsFilter('salesChannelId', 'sales-channel-a')], $criteria->getFilters());
-            static::assertEquals([new FieldSorting('createdAt'), new FieldSorting('id')], array_values($criteria->getSorting()));
+            static::assertEquals([new FieldSorting('createdAt'), new FieldSorting('id')], $criteria->getSorting());
         }));
 
         $resolution = $resolver->resolveFirstDomainOf('sales-channel-a');
