@@ -17,8 +17,10 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Profile\ProfilePreviewBuilder;
 use Swag\AgenticCommerce\Ucp\Profile\ServingNothingProfileListener;
+use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ControllerEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
@@ -77,7 +79,7 @@ final class ServingNothingProfileListenerTest extends TestCase
             $domainResolver,
             $configService,
             new ProfilePreviewBuilder(
-                new ShopwareRuntimeConfigResolver(RuntimeConfig::builder('https://bundle.example')->build(), $domainResolver, $configService, new ShopwareVersionDetector('6.7.0.0')),
+                new ShopwareRuntimeConfigResolver(RuntimeConfig::builder('https://bundle.example')->build(), new RequestSalesChannelResolver($domainResolver, new RequestStack()), $configService, new ShopwareVersionDetector('6.7.0.0')),
                 $this->createMock(ProfileBuilderInterface::class),
                 new ProtocolPackRegistry([new ProtocolPack20260825(), new ProtocolPack20260408()]),
                 new PublishedSigningKeysResolver($signingKeys, $signingKeyManager),

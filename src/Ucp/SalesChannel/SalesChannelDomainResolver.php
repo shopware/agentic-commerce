@@ -8,7 +8,9 @@ use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\ContainsFilter;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsFilter;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\MultiFilter;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Sorting\FieldSorting;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Storefront\Framework\Routing\RequestTransformer;
@@ -104,6 +106,26 @@ final class SalesChannelDomainResolver
         }
 
         return $bestMatch;
+    }
+
+    /**
+     * The oldest domain of a sales channel, for a request that addresses the channel without
+     * naming one of its domains. Null when the channel has none.
+     */
+    public function resolveFirstDomainOf(string $salesChannelId, ?Context $context = null): ?SalesChannelResolution
+    {
+        $criteria = (new Criteria())
+            ->addFilter(new EqualsFilter('salesChannelId', $salesChannelId))
+            ->addSorting(new FieldSorting('createdAt'), new FieldSorting('id'));
+
+        foreach ($this->domainRepository->search($criteria, $context ?? Context::createDefaultContext())->getEntities() as $domain) {
+            $candidate = $this->candidateFromDomain($domain);
+            if (null !== $candidate) {
+                return $this->resolutionFromCandidate($candidate);
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -42,7 +42,9 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderDeliveryHistory;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookMessage;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookMessageHandler;
+use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Order\Order;
 use Ucp\Sdk\Domain\Webhook\WebhookDispatchResult;
@@ -211,7 +213,7 @@ final class OrderWebhookMessageHandlerTest extends TestCase
             $configService,
             new ShopwareRuntimeConfigResolver(
                 RuntimeConfig::builder('https://bundle.example')->build(),
-                new SalesChannelDomainResolver($this->createMock(EntityRepository::class)),
+                new RequestSalesChannelResolver(new SalesChannelDomainResolver($this->createMock(EntityRepository::class)), new RequestStack()),
                 $configService,
                 new ShopwareVersionDetector('6.7.0.0'),
             ),

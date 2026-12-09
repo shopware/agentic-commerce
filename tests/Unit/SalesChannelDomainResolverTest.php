@@ -12,7 +12,9 @@ use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\ContainsFilter;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsFilter;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\MultiFilter;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Sorting\FieldSorting;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Storefront\Framework\Routing\RequestTransformer;
@@ -207,6 +209,33 @@ final class SalesChannelDomainResolverTest extends TestCase
         static::assertNotNull($secondResolution);
         static::assertSame('sales-channel-a', $firstResolution->salesChannelId);
         static::assertSame('sales-channel-a', $secondResolution->salesChannelId);
+    }
+
+    public function testItResolvesTheOldestDomainOfASalesChannel(): void
+    {
+        $resolver = new SalesChannelDomainResolver($this->domainRepository([
+            $this->domain('domain-de', 'sales-channel-a', 'https://shop.example/de/'),
+            $this->domain('domain-en', 'sales-channel-a', 'https://shop.example/en'),
+        ], assertCriteria: static function (Criteria $criteria): void {
+            static::assertEquals([new EqualsFilter('salesChannelId', 'sales-channel-a')], $criteria->getFilters());
+            static::assertEquals([new FieldSorting('createdAt'), new FieldSorting('id')], $criteria->getSorting());
+        }));
+
+        $resolution = $resolver->resolveFirstDomainOf('sales-channel-a');
+
+        static::assertNotNull($resolution);
+        static::assertSame('sales-channel-a', $resolution->salesChannelId);
+        static::assertSame('domain-de', $resolution->domainId);
+        static::assertSame('https://shop.example/de', $resolution->baseUrl);
+        static::assertSame('language-domain-de', $resolution->languageId);
+        static::assertSame('currency-domain-de', $resolution->currencyId);
+    }
+
+    public function testASalesChannelWithoutADomainHasNoFirstDomain(): void
+    {
+        $resolver = new SalesChannelDomainResolver($this->domainRepository([]));
+
+        static::assertNull($resolver->resolveFirstDomainOf('sales-channel-headless'));
     }
 
     public function testCacheInvalidatorSubscribesToDomainWriteEvents(): void

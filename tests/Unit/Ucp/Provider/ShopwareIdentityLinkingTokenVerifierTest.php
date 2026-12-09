@@ -20,8 +20,10 @@ use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\StaticSalesChannelContextService;
 use Swag\AgenticCommerce\Ucp\Identity\DoctrineDbalUcpOAuthStore;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingTokenVerifier;
+use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Capability\BuyerIdentity;
 use Ucp\Sdk\Domain\Http\HttpRequest;
@@ -83,7 +85,7 @@ final class ShopwareIdentityLinkingTokenVerifierTest extends TestCase
 
         $this->verifier = new ShopwareIdentityLinkingTokenVerifier(
             new SalesChannelContextResolver(
-                new SalesChannelDomainResolver($domains),
+                new RequestSalesChannelResolver(new SalesChannelDomainResolver($domains), new RequestStack()),
                 new StaticSalesChannelContextService($this->createMock(SalesChannelContext::class)),
                 $this->createMock(SalesChannelContextPersister::class),
             ),
