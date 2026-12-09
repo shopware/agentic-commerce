@@ -113,6 +113,20 @@ api() { curl -sS -o "$2" -w '%{http_code}' --max-time 300 -H "Authorization: Bea
 
 archive_version() { unzip -p "$1" "${PLUGIN}/composer.json" | jq -r '.version'; }
 
+# The version Shopware records for a plugin: Composer's normalised form without its fourth number
+# (VersionSanitizer). A pre-release loses the dot before its number, and rc becomes RC, so the
+# archive of tag v2.0.0-beta.1 installs as 2.0.0-beta1. The tag pattern of store-release.yml admits
+# no other suffix.
+shopware_version() {
+  if [[ "$1" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-(alpha|beta|rc)\.?([0-9]+)$ ]]; then
+    local stability="${BASH_REMATCH[2]}"
+    [[ "${stability}" == "rc" ]] && stability="RC"
+    printf '%s-%s%s\n' "${BASH_REMATCH[1]}" "${stability}" "${BASH_REMATCH[3]}"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
 # 1.4.0 ships neither the bundled SDK nor the marker of 1.3.0, so Shopware has to install it
 # through Composer.
 archive_needs_composer() {
@@ -546,10 +560,11 @@ else
 fi
 
 installed_version="$(jq -r '.data[0].version // ""' "${work_dir}/plugin.json")"
-if [[ "${installed_version}" == "${tested_version}" ]]; then
+expected_version="$(shopware_version "${tested_version}")"
+if [[ "${installed_version}" == "${expected_version}" ]]; then
   say "the installed version is ${installed_version}"
 else
-  echo "FAIL: the plugin is at version '${installed_version}', expected ${tested_version}." >&2
+  echo "FAIL: the plugin is at version '${installed_version}', expected ${expected_version}." >&2
   has_failed=1
 fi
 
