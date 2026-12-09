@@ -7,7 +7,9 @@ namespace Swag\AgenticCommerce\Ucp\Config;
 use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Http\PathPrefixRestorer;
+use Swag\AgenticCommerce\Ucp\Mcp\StoreApiMcpSalesChannel;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Ucp\Sdk\Model\Config\RuntimeConfiguration;
 use Ucp\Sdk\Model\Http\HttpRequest;
 use Ucp\Sdk\Service\RuntimeConfigurationResolverInterface;
@@ -21,6 +23,8 @@ final class ShopwareRuntimeConfigurationResolver implements RuntimeConfiguration
         private readonly SalesChannelDomainResolver $domainResolver,
         private readonly ShopwareVersionDetector $versionDetector,
         private readonly PathPrefixRestorer $pathPrefixRestorer,
+        private readonly StoreApiMcpSalesChannel $storeApiMcpSalesChannel,
+        private readonly SalesChannelViewProvider $salesChannelViewProvider,
         private readonly bool $profileFetchingDevelopmentMode = false,
     ) {
     }
@@ -28,13 +32,22 @@ final class ShopwareRuntimeConfigurationResolver implements RuntimeConfiguration
     public function resolve(HttpRequest $request): RuntimeConfiguration
     {
         $resolution = $this->domainResolver->resolveByAbsoluteUri($this->pathPrefixRestorer->restore($request->absoluteUri));
-        $config = $this->configService->getConfig($resolution?->salesChannelId);
+        $salesChannelId = $resolution?->salesChannelId;
         $baseUri = $this->fallbackBaseUri($request->absoluteUri);
         if (null !== $resolution) {
             $baseUri = $resolution->baseUrl;
         }
 
-        return $config->toRuntimeConfiguration($baseUri, $resolution?->salesChannelId, $this->versionDetector->supportsStoreApiMcp(), $this->profileFetchingDevelopmentMode);
+        $storeApiSalesChannelId = $this->storeApiMcpSalesChannel->id();
+        if (null !== $storeApiSalesChannelId && $storeApiSalesChannelId !== $salesChannelId) {
+            // The host names another sales channel or none. The base URI selects the channel of
+            // the cart and the fallback of the platform allowlist, so it must not come from the host.
+            $salesChannelId = $storeApiSalesChannelId;
+            $baseUri = $this->salesChannelViewProvider->firstDomainUrl($salesChannelId) ?? '';
+        }
+
+        return $this->configService->getConfig($salesChannelId)
+            ->toRuntimeConfiguration($baseUri, $salesChannelId, $this->versionDetector->supportsStoreApiMcp(), $this->profileFetchingDevelopmentMode);
     }
 
     private function fallbackBaseUri(string $absoluteUri): string

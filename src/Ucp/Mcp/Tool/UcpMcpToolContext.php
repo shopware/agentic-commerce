@@ -9,6 +9,7 @@ use Psr\Log\LoggerInterface;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
 use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
+use Swag\AgenticCommerce\Ucp\Mcp\StoreApiMcpSalesChannel;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -47,6 +48,7 @@ final class UcpMcpToolContext
         private readonly RequestStack $requestStack,
         private readonly Connection $connection,
         private readonly LoggerInterface $logger,
+        private readonly StoreApiMcpSalesChannel $storeApiMcpSalesChannel,
         ?bool $toolResults = null,
     ) {
         $this->toolResults = $toolResults ?? UcpMcpToolset::toolsReturnToolResults();
@@ -60,6 +62,8 @@ final class UcpMcpToolContext
             if ($context instanceof RequestContext) {
                 return $context;
             }
+
+            $this->storeApiMcpSalesChannel->assertUcpIsActive();
 
             return $this->requestContextFactory->create($mainRequest);
         }

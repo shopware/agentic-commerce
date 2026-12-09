@@ -1,3 +1,7 @@
+# next version
+
+- Die UCP-Tools unter `/store-api/_mcp?toolsets=ucp` verwenden den Verkaufskanal des `sw-access-key`, wie die übrige Store API. Bisher nahmen diese Tools den Verkaufskanal vom Host des Requests. Ein Request an einen Host, der keine Domain des Verkaufskanals des Schlüssels ist, lief ohne die UCP-Einstellungen dieses Verkaufskanals, etwa die Signaturrichtlinie und die Continue-URL, und ein Schlüssel eines Verkaufskanals mit ausgeschaltetem UCP erhielt Warenkörbe und Checkouts in dem Verkaufskanal, zu dem der Host gehört. Ein Schlüssel eines Verkaufskanals mit ausgeschaltetem UCP wird jetzt mit `not_found` und „UCP is not active for the sales channel of this access key.“ abgelehnt. `/ucp/mcp` löst wie bisher zuerst den Host auf und ändert sich nicht.
+
 # 1.5.0
 
 - Agentic Commerce ist keine Beta-Version mehr. Im Store erscheint diese Version ohne Beta-Kennzeichnung. Sie behebt die Probleme, wegen derer die Erweiterung bisher eine Beta-Version blieb, darunter, dass Shops nach dem Update auf 1.4.0 mit `500` antworteten und Agentenbestellungen ohne Zahlung aufgegeben wurden.
