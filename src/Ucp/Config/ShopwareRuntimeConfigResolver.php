@@ -89,6 +89,11 @@ final class ShopwareRuntimeConfigResolver implements RuntimeConfigResolverInterf
                 ->withAllowedAgentDomains($config->allowedAgentDomains($baseUrl)))
             ->withTransport($configured->transport
                 ->withEnabled($transports, $config->transportEndpoints($baseUrl, $storeApiMcpAvailable))
+                // `/ucp/mcp` serves the primary version; every other version advertises its own route.
+                ->withVersionEndpoints(array_replace_recursive(
+                    $configured->transport->versionEndpoints,
+                    $config->versionTransportEndpoints($baseUrl, $storeApiMcpAvailable, \array_slice(self::VERSIONS, 1)),
+                ))
                 ->withAllowedEmbeddedOrigins($config->embeddedAllowedOrigins)
                 ->withEmbeddedFrameAncestors($config->embeddedFrameAncestors))
             ->withIdempotency($configured->idempotency

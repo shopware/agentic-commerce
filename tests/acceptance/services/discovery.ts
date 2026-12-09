@@ -14,16 +14,17 @@ const OWN_HOST_REQUIREMENT = 'A channel on a host of its own needs the web serve
  * seconds, so read it after the change under test, not before. A browser is needed: only it resolves
  * the per-channel hosts of `createStorefrontSalesChannelOnOwnHost()`.
  */
-export async function fetchDiscoveryDocument(browser: Browser, baseUrl: string): Promise<UcpProfileDocument> {
-    return (await fetchDiscoveryResponse(browser, baseUrl)).document;
+export async function fetchDiscoveryDocument(browser: Browser, baseUrl: string, version?: string): Promise<UcpProfileDocument> {
+    return (await fetchDiscoveryResponse(browser, baseUrl, version)).document;
 }
 
-export async function fetchDiscoveryResponse(browser: Browser, baseUrl: string): Promise<{ headers: Record<string, string>, document: UcpProfileDocument }> {
+/** `version` reads the profile of that protocol version (`/.well-known/ucp/{version}`) instead of the primary one. */
+export async function fetchDiscoveryResponse(browser: Browser, baseUrl: string, version?: string): Promise<{ headers: Record<string, string>, document: UcpProfileDocument }> {
     return readDiscoveryResponse(browser, baseUrl, async (response) => {
         expect(response.ok(), `${await response.text()}\nIf the host is not served: ${OWN_HOST_REQUIREMENT}`).toBeTruthy();
 
         return { headers: response.headers(), document: (await response.json()) as UcpProfileDocument };
-    });
+    }, version);
 }
 
 export async function fetchRawDiscoveryResponse(browser: Browser, baseUrl: string): Promise<{ status: number, body: string }> {
@@ -75,8 +76,8 @@ export async function fetchChannelFileText(browser: Browser, baseUrl: string, fi
     });
 }
 
-async function readDiscoveryResponse<T>(browser: Browser, baseUrl: string, toResult: (response: Response) => T | Promise<T>): Promise<T> {
-    return readPageResponse(browser, `${baseUrl.replace(/\/+$/, '')}/.well-known/ucp`, toResult);
+async function readDiscoveryResponse<T>(browser: Browser, baseUrl: string, toResult: (response: Response) => T | Promise<T>, version?: string): Promise<T> {
+    return readPageResponse(browser, `${baseUrl.replace(/\/+$/, '')}/.well-known/ucp${version === undefined ? '' : `/${version}`}`, toResult);
 }
 
 async function readPageResponse<T>(browser: Browser, url: string, toResult: (response: Response) => T | Promise<T>): Promise<T> {

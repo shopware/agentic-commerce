@@ -8,6 +8,7 @@ use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
+use Swag\AgenticCommerce\Ucp\Mcp\Api\UcpMcpProxyController;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Domain\Http\HttpResponse;
@@ -30,6 +31,9 @@ use Ucp\Sdk\Symfony\Bridge\SymfonyHttpBridge;
  * can be verified, and the kernel reads `meta`, `id` and the resource object from them exactly as
  * the UCP MCP binding names them. The call therefore gets the same signature verification, agent
  * profile, negotiation, idempotency, schema validation and error rendering as REST.
+ *
+ * The main request is the one on `/ucp/mcp` or `/ucp/{version}/mcp`, so the call carries the
+ * protocol version that route names, as the proxy's check of the session methods does.
  *
  * @internal
  */
@@ -72,7 +76,7 @@ final class UcpMcpToolContext
             $body = $request->getContent();
             self::assertCallsTool($body, $tool);
 
-            $transportRequest = new TransportRequest(Transport::Mcp, $this->httpBridge->toSdkRequest($request));
+            $transportRequest = new TransportRequest(Transport::Mcp, $this->httpBridge->toSdkRequest($request), UcpMcpProxyController::routeVersion($request));
 
             if (true !== $dryRun) {
                 return $this->render($this->kernel->handle($transportRequest)->response, $dryRun);

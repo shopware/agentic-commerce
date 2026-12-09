@@ -30,6 +30,7 @@ use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Config\SecurityConfig;
 use Ucp\Sdk\Domain\Http\HttpRequest;
 use Ucp\Sdk\Domain\Http\TransportResponse;
+use Ucp\Sdk\Enum\UcpProtocolVersion;
 use Ucp\Sdk\Error\JsonRpcErrorRenderer;
 use Ucp\Sdk\Error\ProtocolErrorCode;
 use Ucp\Sdk\Error\RestErrorRenderer;
@@ -57,10 +58,14 @@ final class UcpMcpProxyControllerTest extends TestCase
     /** @var list<string> the bodies the SDK kernel authenticated */
     private array $authenticated = [];
 
+    /** @var list<UcpProtocolVersion|null> the route version of each message the SDK kernel authenticated */
+    private array $authenticatedRouteVersions = [];
+
     protected function setUp(): void
     {
         $this->signatureRefusal = null;
         $this->authenticated = [];
+        $this->authenticatedRouteVersions = [];
     }
 
     public static function setUpBeforeClass(): void
@@ -337,6 +342,32 @@ final class UcpMcpProxyControllerTest extends TestCase
     }
 
     #[Test]
+    public function testItAuthenticatesASessionMethodOnTheUnversionedRouteWithoutARouteVersion(): void
+    {
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $kernel->method('handle')->willReturn(new Response('proxied'));
+        $controller = $this->controller($this->knownDomains(), $this->knownSalesChannels(), new UcpConfig(active: true, enabledTransports: ['mcp']), $kernel);
+
+        $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST, content: '{"jsonrpc":"2.0","id":"init-1","method":"initialize","params":{}}'));
+
+        self::assertSame([null], $this->authenticatedRouteVersions, '/ucp/mcp serves the primary version.');
+    }
+
+    #[Test]
+    public function testItAuthenticatesASessionMethodOnAVersionedRouteForThatVersion(): void
+    {
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $kernel->method('handle')->willReturn(new Response('proxied'));
+        $controller = $this->controller($this->knownDomains(), $this->knownSalesChannels(), new UcpConfig(active: true, enabledTransports: ['mcp']), $kernel);
+        $request = Request::create('https://shop.example/ucp/2026-04-08/mcp', Request::METHOD_POST, content: '{"jsonrpc":"2.0","id":"init-1","method":"initialize","params":{}}');
+        $request->attributes->set(UcpMcpProxyController::VERSION_ATTRIBUTE, '2026-04-08');
+
+        $controller->proxy($request);
+
+        self::assertSame([UcpProtocolVersion::V20260408], $this->authenticatedRouteVersions);
+    }
+
+    #[Test]
     public function testItAuthenticatesACallToACoreToolset(): void
     {
         $this->signatureRefusal = new UcpProtocolException(ProtocolErrorCode::SignatureMissing, 'The request carries no signature.');
@@ -393,6 +424,7 @@ final class UcpMcpProxyControllerTest extends TestCase
                 throw $this->signatureRefusal;
             }
             $this->authenticated[] = $context->request->body;
+            $this->authenticatedRouteVersions[] = $context->routeVersion;
 
             return $next($context);
         });

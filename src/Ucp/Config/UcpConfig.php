@@ -10,6 +10,7 @@ use Swag\AgenticCommerce\Ucp\UcpProtocol;
 use Ucp\Sdk\Enum\PlatformPolicy;
 use Ucp\Sdk\Enum\SignaturePolicy;
 use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Enum\UcpProtocolVersion;
 
 /** @internal */
 #[Package('framework')]
@@ -244,6 +245,31 @@ final class UcpConfig
         return [
             Transport::Mcp->value => $this->resolveBaseUri($fallbackBaseUri).'/ucp/mcp',
         ];
+    }
+
+    /**
+     * The endpoints the profiles of the given versions advertise instead of transportEndpoints():
+     * `/ucp/{version}/mcp`, the route that binds an MCP request to that version. `/ucp/mcp` serves
+     * the primary version only, so an older version's profile must not point there.
+     *
+     * @param list<UcpProtocolVersion> $versions
+     *
+     * @return array<string, array<string, string>> protocol version => transport => endpoint
+     */
+    public function versionTransportEndpoints(string $fallbackBaseUri, bool $storeApiMcpAvailable, array $versions): array
+    {
+        if ([] === $this->transportEndpoints($fallbackBaseUri, $storeApiMcpAvailable)) {
+            return [];
+        }
+
+        $endpoints = [];
+        foreach ($versions as $version) {
+            $endpoints[$version->value] = [
+                Transport::Mcp->value => $this->resolveBaseUri($fallbackBaseUri).'/ucp/'.$version->value.'/mcp',
+            ];
+        }
+
+        return $endpoints;
     }
 
     /**

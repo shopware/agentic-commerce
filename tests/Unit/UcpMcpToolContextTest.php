@@ -12,6 +12,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Shopware\Core\Framework\Feature;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
+use Swag\AgenticCommerce\Ucp\Mcp\Api\UcpMcpProxyController;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpMcpToolContext;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Symfony\Component\HttpFoundation\Request;
@@ -21,6 +22,7 @@ use Ucp\Sdk\Domain\Http\HttpRequest;
 use Ucp\Sdk\Domain\Http\HttpResponse;
 use Ucp\Sdk\Domain\Http\TransportResponse;
 use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Enum\UcpProtocolVersion;
 use Ucp\Sdk\Error\JsonRpcErrorRenderer;
 use Ucp\Sdk\Error\ProtocolErrorCode;
 use Ucp\Sdk\Error\ResourceNotFoundException;
@@ -135,6 +137,29 @@ final class UcpMcpToolContextTest extends TestCase
         self::assertSame('https://shop.example/ucp/mcp?toolsets=ucp', $this->kernelContext->request->absoluteUri);
         self::assertSame('sig1=:abc:', $this->kernelContext->header('Signature'));
         self::assertSame(self::CALL, $this->kernelContext->request->body);
+    }
+
+    #[Test]
+    public function testItHandsACallOnTheUnversionedRouteToTheKernelWithoutARouteVersion(): void
+    {
+        $this->toolContext()->call('get_cart');
+
+        self::assertNotNull($this->kernelContext);
+        self::assertNull($this->kernelContext->routeVersion, '/ucp/mcp serves the primary version.');
+    }
+
+    #[Test]
+    public function testItHandsACallOnAVersionedRouteToTheKernelForThatVersion(): void
+    {
+        $request = Request::create('https://shop.example/ucp/2026-04-08/mcp', Request::METHOD_POST, content: self::CALL);
+        $request->attributes->set(UcpMcpProxyController::VERSION_ATTRIBUTE, '2026-04-08');
+        $this->requestStack = new RequestStack();
+        $this->requestStack->push($request);
+
+        $this->toolContext()->call('get_cart');
+
+        self::assertNotNull($this->kernelContext);
+        self::assertSame(UcpProtocolVersion::V20260408, $this->kernelContext->routeVersion);
     }
 
     #[Test]

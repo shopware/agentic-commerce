@@ -12,6 +12,7 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigException;
 use Swag\AgenticCommerce\Ucp\UcpProtocol;
 use Ucp\Sdk\Enum\Transport;
+use Ucp\Sdk\Enum\UcpProtocolVersion;
 
 /** @internal */
 final class UcpConfigTest extends TestCase
@@ -130,6 +131,29 @@ final class UcpConfigTest extends TestCase
         self::assertSame([
             'mcp' => 'https://merchant.example/ucp/mcp',
         ], $config->transportEndpoints('https://merchant.example', true));
+    }
+
+    #[Test]
+    public function testItGivesEachListedVersionItsOwnMcpRoute(): void
+    {
+        $config = UcpConfig::fromArray([
+            'active' => true,
+            'enabledTransports' => ['rest', 'mcp'],
+        ]);
+
+        self::assertSame([
+            '2026-04-08' => ['mcp' => 'https://merchant.example/de/ucp/2026-04-08/mcp'],
+        ], $config->versionTransportEndpoints('https://merchant.example/de', true, [UcpProtocolVersion::V20260408]));
+    }
+
+    #[Test]
+    public function testItGivesNoVersionAnMcpRouteWhileMcpIsNotServed(): void
+    {
+        $mcp = UcpConfig::fromArray(['active' => true, 'enabledTransports' => ['rest', 'mcp']]);
+        $restOnly = UcpConfig::fromArray(['active' => true, 'enabledTransports' => ['rest']]);
+
+        self::assertSame([], $mcp->versionTransportEndpoints('https://merchant.example', false, [UcpProtocolVersion::V20260408]));
+        self::assertSame([], $restOnly->versionTransportEndpoints('https://merchant.example', true, [UcpProtocolVersion::V20260408]));
     }
 
     #[Test]
