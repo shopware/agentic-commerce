@@ -43,6 +43,10 @@ listed on every Store API session. What the first `tools/list` of a fresh sessio
   before the internal sub-request to `/store-api/_mcp`.
 - A plain Store API client on 6.7.15 or later reaches the UCP tools with `?toolsets=ucp` or
   `shopware-toolset-enable`.
+- On `/store-api/_mcp` the UCP tools use the sales channel of `sw-access-key`, not the one the host
+  belongs to. When the host is not a domain of that sales channel, the oldest domain of the sales
+  channel supplies the base URI, language and currency; a sales channel without a domain is not
+  served there. `/ucp/mcp` resolves the host first and passes on that sales channel's key.
 
 ## Rules We Must Keep
 

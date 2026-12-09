@@ -38,9 +38,11 @@ use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedAuthToken;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedSessionOffer;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartMapper;
+use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Common\Item;
 use Ucp\Sdk\Domain\Common\LineItem as UcpLineItem;
@@ -747,7 +749,7 @@ final class ShopwareCartGatewayTest extends TestCase
         ));
 
         return new SalesChannelContextResolver(
-            new SalesChannelDomainResolver($domainRepository),
+            new RequestSalesChannelResolver(new SalesChannelDomainResolver($domainRepository), new RequestStack()),
             new StaticSalesChannelContextService($salesChannelContext),
             $this->createMock(SalesChannelContextPersister::class),
         );

@@ -9,7 +9,7 @@ use Psr\Log\NullLogger;
 use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
-use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Http\HttpRequest;
 use Ucp\Sdk\Enum\PlatformPolicy;
@@ -41,7 +41,7 @@ final class ShopwareRuntimeConfigResolver implements RuntimeConfigResolverInterf
 
     public function __construct(
         private readonly RuntimeConfig $configured,
-        private readonly SalesChannelDomainResolver $domainResolver,
+        private readonly RequestSalesChannelResolver $salesChannelResolver,
         private readonly UcpConfigService $configService,
         private readonly ShopwareVersionDetector $versionDetector,
         private readonly LoggerInterface $logger = new NullLogger(),
@@ -50,7 +50,7 @@ final class ShopwareRuntimeConfigResolver implements RuntimeConfigResolverInterf
 
     public function resolve(HttpRequest $request): RuntimeConfig
     {
-        $channel = $this->domainResolver->resolveByAbsoluteUri($request->absoluteUri) ?? throw self::notServed();
+        $channel = $this->salesChannelResolver->resolve($request->absoluteUri) ?? throw self::notServed();
 
         return $this->forChannel($this->configService->getConfig($channel->salesChannelId), $channel->salesChannelId, $channel->baseUrl)
             ?? throw self::notServed();
