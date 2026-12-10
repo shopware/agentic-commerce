@@ -42,6 +42,8 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
 use Shopware\Core\Framework\Validation\DataBag\RequestDataBag;
 use Shopware\Core\System\Country\CountryEntity;
 use Shopware\Core\System\Currency\CurrencyEntity;
+use Shopware\Core\System\Currency\SalesChannel\AbstractCurrencyRoute;
+use Shopware\Core\System\Language\SalesChannel\AbstractLanguageRoute;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
@@ -97,6 +99,7 @@ use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelLocaleSelector;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Lock\LockFactory;
@@ -1065,6 +1068,8 @@ final class ShopwareCheckoutGatewayTest extends TestCase
             new RequestSalesChannelResolver(new SalesChannelDomainResolver($domainRepository), new RequestStack()),
             new StaticSalesChannelContextService($salesChannelContext),
             $this->createMock(SalesChannelContextPersister::class),
+            new SalesChannelLocaleSelector($this->createMock(AbstractLanguageRoute::class), $this->createMock(AbstractCurrencyRoute::class)),
+            $this->createMock(AbstractContextSwitchRoute::class),
         );
     }
 

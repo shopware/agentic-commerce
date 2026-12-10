@@ -47,6 +47,10 @@ listed on every Store API session. What the first `tools/list` of a fresh sessio
   belongs to. When the host is not a domain of that sales channel, the oldest domain of the sales
   channel supplies the base URI, language and currency; a sales channel without a domain is not
   served there. `/ucp/mcp` resolves the host first and passes on that sales channel's key.
+- On `/store-api/_mcp` the UCP tools read `sw-language-id` and `sw-currency-id` like the rest of the
+  Store API; a UCP `context.language` or `context.currency` wins over them. Shopware 6.5 and 6.6
+  have no `overwriteCurrencyId`, so a currency a UCP `context` selects for a cart is stored with the
+  context switch on every line (decisions log, LC3).
 
 ## Rules We Must Keep
 

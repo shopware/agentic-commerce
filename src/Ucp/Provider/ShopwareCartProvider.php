@@ -7,6 +7,7 @@ namespace Swag\AgenticCommerce\Ucp\Provider;
 use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCartGateway;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
+use Swag\AgenticCommerce\Ucp\SalesChannel\LocalePreference;
 use Ucp\Sdk\Domain\Cart\Cart;
 use Ucp\Sdk\Domain\Cart\CartCreateCommand;
 use Ucp\Sdk\Domain\Cart\CartReference;
@@ -38,7 +39,7 @@ final class ShopwareCartProvider implements CartProviderInterface
 
     public function create(CartCreateCommand $command, RequestContext $context): Cart
     {
-        return ShopwareRequestRejectedException::guard(fn (): Cart => $this->gateway->createCart($this->contextTokenGenerator->generate(), $command->lineItems, $command->discountCodes, $context));
+        return ShopwareRequestRejectedException::guard(fn (): Cart => $this->gateway->createCart($this->contextTokenGenerator->generate(), $command->lineItems, $command->discountCodes, $context, LocalePreference::fromContext($command->context)));
     }
 
     public function get(CartReference $reference, RequestContext $context): Cart
@@ -48,7 +49,7 @@ final class ShopwareCartProvider implements CartProviderInterface
 
     public function update(string $id, CartUpdateCommand $command, RequestContext $context): Cart
     {
-        return ShopwareRequestRejectedException::guard(fn (): Cart => $this->gateway->updateCart($id, $command->lineItems, $command->discountCodes, $context));
+        return ShopwareRequestRejectedException::guard(fn (): Cart => $this->gateway->updateCart($id, $command->lineItems, $command->discountCodes, $context, LocalePreference::fromContext($command->context)));
     }
 
     public function cancel(CartReference $reference, RequestContext $context): Cart

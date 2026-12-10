@@ -9,6 +9,7 @@ use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Api\Util\AccessKeyHelper;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsFilter;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
@@ -56,14 +57,39 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
         static::assertStringNotContainsString('Kernel Test Album', $answer);
     }
 
-    private function searchCatalog(string $origin, string $accessKey): string
+    public function testTheStoreApiCurrencyHeaderSelectsTheCurrencyAndTheUcpContextWinsOverIt(): void
+    {
+        $dollarId = static::getContainer()->get('currency.repository')
+            ->searchIds((new Criteria())->addFilter(new EqualsFilter('isoCode', 'USD')), Context::createDefaultContext())
+            ->firstId();
+        static::assertIsString($dollarId);
+        static::getContainer()->get('sales_channel.repository')->update([[
+            'id' => $this->ucpSalesChannelId,
+            'currencies' => [['id' => $dollarId]],
+        ]], Context::createDefaultContext());
+        $accessKey = $this->ucpSalesChannel()->getAccessKey();
+
+        $byHeader = $this->searchCatalog($this->ucpDomain, $accessKey, ['HTTP_SW_CURRENCY_ID' => $dollarId]);
+        $byContext = $this->searchCatalog($this->ucpDomain, $accessKey, ['HTTP_SW_CURRENCY_ID' => $dollarId], ['currency' => 'EUR']);
+
+        static::assertStringContainsString('Kernel Test Album', $byHeader);
+        static::assertStringContainsString('USD', $byHeader);
+        static::assertStringContainsString('EUR', $byContext);
+        static::assertStringNotContainsString('USD', $byContext);
+    }
+
+    /**
+     * @param array<string, string>     $headers
+     * @param array<string, mixed>|null $ucpContext
+     */
+    private function searchCatalog(string $origin, string $accessKey, array $headers = [], ?array $ucpContext = null): string
     {
         $endpoint = $origin.'/store-api/_mcp';
         $server = [
             'HTTP_ACCEPT' => 'application/json, text/event-stream',
             'HTTP_SW_ACCESS_KEY' => $accessKey,
             'CONTENT_TYPE' => 'application/json',
-        ];
+        ] + $headers;
 
         $initialize = $this->mcpRequest($endpoint, $server, [
             'jsonrpc' => '2.0',
@@ -91,7 +117,7 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
                 'name' => 'search_catalog',
                 'arguments' => [
                     'meta' => ['ucp-agent' => ['profile' => $this->ucpDomain.'/.well-known/ucp']],
-                    'catalog' => ['query' => 'Kernel'],
+                    'catalog' => ['query' => 'Kernel'] + (null !== $ucpContext ? ['context' => $ucpContext] : []),
                 ],
             ],
         ]);

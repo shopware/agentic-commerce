@@ -6,6 +6,7 @@ namespace Swag\AgenticCommerce\Ucp\Provider;
 
 use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareCatalogGateway;
+use Swag\AgenticCommerce\Ucp\SalesChannel\LocalePreference;
 use Ucp\Sdk\Domain\Catalog\CatalogLookupQuery;
 use Ucp\Sdk\Domain\Catalog\CatalogLookupResult;
 use Ucp\Sdk\Domain\Catalog\CatalogSearchQuery;
@@ -34,16 +35,16 @@ final class ShopwareCatalogProvider implements CatalogProviderInterface
 
     public function search(CatalogSearchQuery $query, RequestContext $context): CatalogSearchResult
     {
-        return ShopwareRequestRejectedException::guard(fn (): CatalogSearchResult => new CatalogSearchResult($this->gateway->search($query->query ?? '', $query->pagination?->limit, $context)));
+        return ShopwareRequestRejectedException::guard(fn (): CatalogSearchResult => new CatalogSearchResult($this->gateway->search($query->query ?? '', $query->pagination?->limit, $context, LocalePreference::fromContext($query->context))));
     }
 
     public function lookup(CatalogLookupQuery $query, RequestContext $context): CatalogLookupResult
     {
-        return ShopwareRequestRejectedException::guard(fn (): CatalogLookupResult => new CatalogLookupResult($this->gateway->lookup($query->ids, $context)));
+        return ShopwareRequestRejectedException::guard(fn (): CatalogLookupResult => new CatalogLookupResult($this->gateway->lookup($query->ids, $context, LocalePreference::fromContext($query->context))));
     }
 
     public function product(ProductQuery $query, RequestContext $context): ProductDetail
     {
-        return ShopwareRequestRejectedException::guard(fn (): ProductDetail => new ProductDetail($this->gateway->getProduct($query->id, $context)));
+        return ShopwareRequestRejectedException::guard(fn (): ProductDetail => new ProductDetail($this->gateway->getProduct($query->id, $context, LocalePreference::fromContext($query->context))));
     }
 }
