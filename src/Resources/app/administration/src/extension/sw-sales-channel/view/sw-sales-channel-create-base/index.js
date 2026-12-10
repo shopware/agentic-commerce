@@ -26,7 +26,8 @@ Component.override('sw-sales-channel-create-base', {
             // storefrontSalesChannelId, salesChannelDomainId, currencyId and
             // productStreamId still require the user to select values in the UI.
             this.productExport.encoding = 'UTF-8';
-            this.productExport.generateByCronjob = false;
+            // With the cronjob off, core builds the file once and then serves it unchanged.
+            this.productExport.generateByCronjob = true;
             this.productExport.interval = 86400;
         },
     },

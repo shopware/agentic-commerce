@@ -11,6 +11,6 @@ Shopware.Service('exportTemplateService').registerProductExportTemplate({
     encoding: 'UTF-8',
     fileFormat: 'jsonl',
     includeVariants: false,
-    generateByCronjob: false,
+    generateByCronjob: true,
     interval: 86400,
 });
