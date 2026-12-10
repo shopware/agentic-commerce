@@ -44,9 +44,19 @@ listed on every Store API session. What the first `tools/list` of a fresh sessio
 - A plain Store API client on 6.7.15 or later reaches the UCP tools with `?toolsets=ucp` or
   `shopware-toolset-enable`.
 - On `/store-api/_mcp` the UCP tools use the sales channel of `sw-access-key`, not the one the host
-  belongs to. When the host is not a domain of that sales channel, the oldest domain of the sales
-  channel supplies the base URI, language and currency; a sales channel without a domain is not
-  served there. `/ucp/mcp` resolves the host first and passes on that sales channel's key.
+  belongs to. `/ucp/mcp` resolves the host first and passes on that sales channel's key.
+- When the host is not a domain of that sales channel, one of its domains supplies the base URI,
+  language and currency: the domain flagged `is_external_storefront` (Headless channels, from
+  6.7.14.0), then the domain in the language and currency of `sw-language-id` and `sw-currency-id`
+  (else of the channel defaults), then the oldest. The host of the request is never used, because on
+  a Composable Frontends shop it is the API's host, not the shop's.
+- A sales channel without a domain, typically a Headless one, is served there only with a profile
+  domain (`bin/console ucp:config:set --sales-channel=<id> --profile-domain=<shop URL>`). It then
+  supplies the base URI, the profile URL, order links and the OAuth issuer (identity linking needs
+  it on https), and language and currency are the channel defaults. Shopware answers
+  `/.well-known/ucp` only on a domain of a sales channel, so the profile at that URL needs the
+  frontend to forward it. Without a profile domain the tools answer `endpoint_not_found` with a
+  message that asks for one.
 
 ## Rules We Must Keep
 

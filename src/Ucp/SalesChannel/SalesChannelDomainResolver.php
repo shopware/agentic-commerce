@@ -109,23 +109,42 @@ final class SalesChannelDomainResolver
     }
 
     /**
-     * The oldest domain of a sales channel, for a request that addresses the channel without
-     * naming one of its domains. Null when the channel has none.
+     * The domain of a sales channel for a request that addresses the channel without naming one of
+     * its domains: the external storefront, then the language and currency asked for (else the
+     * channel defaults), then the oldest. Null when the channel has none.
+     *
+     * @see docs/shopware-version-differences.md
      */
-    public function resolveFirstDomainOf(string $salesChannelId, ?Context $context = null): ?SalesChannelResolution
+    public function resolveDomainOf(string $salesChannelId, ?string $languageId = null, ?string $currencyId = null, ?Context $context = null): ?SalesChannelResolution
     {
         $criteria = (new Criteria())
             ->addFilter(new EqualsFilter('salesChannelId', $salesChannelId))
+            ->addAssociation('salesChannel')
             ->addSorting(new FieldSorting('createdAt'), new FieldSorting('id'));
 
+        $chosen = null;
+        $chosenRank = -1;
         foreach ($this->domainRepository->search($criteria, $context ?? Context::createDefaultContext())->getEntities() as $domain) {
             $candidate = $this->candidateFromDomain($domain);
-            if (null !== $candidate) {
-                return $this->resolutionFromCandidate($candidate);
+            $rank = self::rank($domain, $languageId, $currencyId);
+            if (null !== $candidate && $rank > $chosenRank) {
+                $chosen = $candidate;
+                $chosenRank = $rank;
             }
         }
 
-        return null;
+        return null !== $chosen ? $this->resolutionFromCandidate($chosen) : null;
+    }
+
+    private static function rank(SalesChannelDomainEntity $domain, ?string $languageId, ?string $currencyId): int
+    {
+        // `isExternalStorefront` exists from Shopware 6.7.14 on, so it is read without its getter.
+        $isExternalStorefront = true === ($domain->getVars()['isExternalStorefront'] ?? null);
+        $salesChannel = $domain->getSalesChannel();
+
+        return ($isExternalStorefront ? 4 : 0)
+            + ($domain->getLanguageId() === ($languageId ?? $salesChannel?->getLanguageId()) ? 2 : 0)
+            + ($domain->getCurrencyId() === ($currencyId ?? $salesChannel?->getCurrencyId()) ? 1 : 0);
     }
 
     /**

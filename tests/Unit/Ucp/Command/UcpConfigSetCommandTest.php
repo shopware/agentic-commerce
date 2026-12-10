@@ -110,6 +110,31 @@ class UcpConfigSetCommandTest extends TestCase
         static::assertStringContainsString('"platformPolicy": "listed"', $tester->getDisplay());
     }
 
+    public function testItPersistsTheProfileDomain(): void
+    {
+        $configRepository = $this->createMock(UcpConfigRepositoryInterface::class);
+        $configRepository->method('find')->with(self::STORE_ID)->willReturn(null);
+        $configRepository->expects(static::once())
+            ->method('save')
+            ->with(
+                self::STORE_ID,
+                static::callback(static function (mixed $config): bool {
+                    static::assertInstanceOf(UcpConfig::class, $config);
+                    static::assertSame('https://shop.example.com', $config->profileDomain);
+
+                    return true;
+                }),
+            );
+
+        $tester = new CommandTester($this->command($configRepository));
+        $status = $tester->execute([
+            '--sales-channel' => 'Storefront',
+            '--profile-domain' => 'https://shop.example.com',
+        ], ['interactive' => false]);
+
+        static::assertSame(Command::SUCCESS, $status);
+    }
+
     public function testItRejectsInvalidIdempotencyWithoutPersisting(): void
     {
         $configRepository = $this->createMock(UcpConfigRepositoryInterface::class);

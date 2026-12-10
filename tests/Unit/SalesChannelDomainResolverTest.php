@@ -17,6 +17,7 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\MultiFilter;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Sorting\FieldSorting;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
+use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Shopware\Storefront\Framework\Routing\RequestTransformer;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolverCacheInvalidator;
@@ -211,7 +212,7 @@ final class SalesChannelDomainResolverTest extends TestCase
         static::assertSame('sales-channel-a', $secondResolution->salesChannelId);
     }
 
-    public function testItResolvesTheOldestDomainOfASalesChannel(): void
+    public function testWithoutAnythingToPreferItResolvesTheOldestDomainOfASalesChannel(): void
     {
         $resolver = new SalesChannelDomainResolver($this->domainRepository([
             $this->domain('domain-de', 'sales-channel-a', 'https://shop.example/de/'),
@@ -221,7 +222,7 @@ final class SalesChannelDomainResolverTest extends TestCase
             static::assertEquals([new FieldSorting('createdAt'), new FieldSorting('id')], $criteria->getSorting());
         }));
 
-        $resolution = $resolver->resolveFirstDomainOf('sales-channel-a');
+        $resolution = $resolver->resolveDomainOf('sales-channel-a');
 
         static::assertNotNull($resolution);
         static::assertSame('sales-channel-a', $resolution->salesChannelId);
@@ -231,11 +232,56 @@ final class SalesChannelDomainResolverTest extends TestCase
         static::assertSame('currency-domain-de', $resolution->currencyId);
     }
 
-    public function testASalesChannelWithoutADomainHasNoFirstDomain(): void
+    public function testTheExternalStorefrontDomainComesBeforeTheOldest(): void
+    {
+        if (!property_exists(SalesChannelDomainEntity::class, 'isExternalStorefront')) {
+            static::markTestSkipped('Shopware before 6.7.14 has no external storefront domain.');
+        }
+        $frontend = $this->domain('domain-frontend', 'sales-channel-headless', 'https://frontend.example');
+        $frontend->assign(['isExternalStorefront' => true]);
+        $resolver = new SalesChannelDomainResolver($this->domainRepository([
+            $this->domain('domain-api', 'sales-channel-headless', 'https://api.example'),
+            $frontend,
+        ]));
+
+        static::assertSame('https://frontend.example', $resolver->resolveDomainOf('sales-channel-headless')?->baseUrl);
+    }
+
+    public function testTheDomainInTheLanguageAndCurrencyAskedForComesBeforeTheOldest(): void
+    {
+        $resolver = new SalesChannelDomainResolver($this->domainRepository([
+            $this->domain('domain-de', 'sales-channel-a', 'https://shop.example/de'),
+            $this->domain('domain-en', 'sales-channel-a', 'https://shop.example/en'),
+        ]));
+
+        $resolution = $resolver->resolveDomainOf('sales-channel-a', 'language-domain-en', 'currency-domain-en');
+
+        static::assertSame('domain-en', $resolution?->domainId);
+    }
+
+    public function testWithoutALanguageAskedForTheDomainInTheChannelDefaultsComesFirst(): void
+    {
+        $salesChannel = new SalesChannelEntity();
+        $salesChannel->setId('sales-channel-a');
+        $salesChannel->setLanguageId('language-domain-en');
+        $salesChannel->setCurrencyId('currency-domain-en');
+        $domains = [
+            $this->domain('domain-de', 'sales-channel-a', 'https://shop.example/de'),
+            $this->domain('domain-en', 'sales-channel-a', 'https://shop.example/en'),
+        ];
+        foreach ($domains as $domain) {
+            $domain->setSalesChannel($salesChannel);
+        }
+        $resolver = new SalesChannelDomainResolver($this->domainRepository($domains));
+
+        static::assertSame('domain-en', $resolver->resolveDomainOf('sales-channel-a')?->domainId);
+    }
+
+    public function testASalesChannelWithoutADomainHasNoDomainToResolve(): void
     {
         $resolver = new SalesChannelDomainResolver($this->domainRepository([]));
 
-        static::assertNull($resolver->resolveFirstDomainOf('sales-channel-headless'));
+        static::assertNull($resolver->resolveDomainOf('sales-channel-headless'));
     }
 
     public function testCacheInvalidatorSubscribesToDomainWriteEvents(): void

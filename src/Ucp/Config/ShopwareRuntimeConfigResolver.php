@@ -51,9 +51,17 @@ final class ShopwareRuntimeConfigResolver implements RuntimeConfigResolverInterf
     public function resolve(HttpRequest $request): RuntimeConfig
     {
         $channel = $this->salesChannelResolver->resolve($request->absoluteUri) ?? throw self::notServed();
+        $config = $this->configService->getConfig($channel->salesChannelId);
 
-        return $this->forChannel($this->configService->getConfig($channel->salesChannelId), $channel->salesChannelId, $channel->baseUrl)
-            ?? throw self::notServed();
+        // A channel without a domain, on `/store-api/_mcp`. The request host must not stand in:
+        // it is the API's host, not the shop's.
+        if ('' === $config->resolveBaseUri($channel->baseUrl)) {
+            $servesSomething = [] !== $config->runtimeEnabledCapabilityDescriptors() && [] !== $config->runtimeTransports($this->versionDetector->supportsStoreApiMcp());
+
+            throw $servesSomething ? self::withoutDomain() : self::notServed();
+        }
+
+        return $this->forChannel($config, $channel->salesChannelId, $channel->baseUrl) ?? throw self::notServed();
     }
 
     /**
@@ -124,6 +132,14 @@ final class ShopwareRuntimeConfigResolver implements RuntimeConfigResolverInterf
         ]);
 
         return array_values(array_diff($capabilities, [UcpCapabilityCatalog::DESCRIPTOR_IDENTITY_LINKING]));
+    }
+
+    private static function withoutDomain(): UcpProtocolException
+    {
+        return new UcpProtocolException(
+            ProtocolErrorCode::EndpointNotFound,
+            'The sales channel of this access key has no domain. Set its UCP profile domain to the URL of the shop: bin/console ucp:config:set --sales-channel=<id> --profile-domain=<URL>.',
+        );
     }
 
     private static function notServed(): UcpProtocolException

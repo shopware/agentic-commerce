@@ -54,6 +54,7 @@ final class UcpConfigSetCommand extends Command
     private const NULLABLE_OPTIONS = [
         'webhook-url-override' => 'webhookUrlOverride',
         'continue-url-template' => 'continueUrlTemplate',
+        'profile-domain' => 'profileDomain',
     ];
 
     public function __construct(
@@ -76,7 +77,8 @@ final class UcpConfigSetCommand extends Command
             ->addOption('embedded-allowed-origins', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Origin (scheme + host) allowed to embed the UCP checkout (repeatable). Omit to leave unchanged. Example: --embedded-allowed-origins=https://chatgpt.com')
             ->addOption('embedded-frame-ancestors', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'CSP frame-ancestors source allowed to iframe the embedded page (repeatable). Omit to leave unchanged. Example: --embedded-frame-ancestors=https://chatgpt.com')
             ->addOption('webhook-url-override', null, InputOption::VALUE_REQUIRED, 'Absolute https URL for outbound webhooks; its host must be in an allowlist. Pass an empty value to clear. Example: --webhook-url-override=https://hooks.example.com/ucp')
-            ->addOption('continue-url-template', null, InputOption::VALUE_REQUIRED, 'Absolute URL the shopper returns to after checkout; supports {checkoutId}, {cartId}, {salesChannelId}. Pass an empty value to clear. Example: --continue-url-template="https://shop.example.com/return?id={checkoutId}"');
+            ->addOption('continue-url-template', null, InputOption::VALUE_REQUIRED, 'Absolute URL the shopper returns to after checkout; supports {checkoutId}, {cartId}, {salesChannelId}. Pass an empty value to clear. Example: --continue-url-template="https://shop.example.com/return?id={checkoutId}"')
+            ->addOption('profile-domain', null, InputOption::VALUE_REQUIRED, 'Absolute URL of the shop that names it in UCP (base URI, profile, links), instead of a domain of the sales channel. Needed for a sales channel without a domain on /store-api/_mcp. Pass an empty value to clear. Example: --profile-domain=https://shop.example.com');
 
         $this->setHelp($this->helpText());
     }
