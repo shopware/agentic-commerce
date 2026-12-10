@@ -138,13 +138,28 @@ class MetaProductExportFeedRenderTest extends TestCase
         static::assertSame(['12.50 EUR'], $item['g:price']);
     }
 
-    public function testDescriptionIsPlainTextAndOmittedWhenEmpty(): void
+    public function testDescriptionIsPlainText(): void
     {
         $item = $this->renderItem(['translated' => ['name' => 'Test Product', 'description' => '<p>Soft&nbsp;cotton</p><p>Machine<br/>washable</p>']]);
-        static::assertSame(['Soft cotton Machine washable'], $item['g:description']);
 
-        $item = $this->renderItem(['translated' => ['name' => 'Test Product', 'description' => null]]);
-        static::assertArrayNotHasKey('g:description', $item);
+        static::assertSame(['Soft cotton Machine washable'], $item['g:description']);
+    }
+
+    /**
+     * @return iterable<string, array{string|null}>
+     */
+    public static function emptyDescriptionProvider(): iterable
+    {
+        yield 'no description' => [null];
+        yield 'markup without text' => ['<p>&nbsp;</p>'];
+    }
+
+    #[DataProvider('emptyDescriptionProvider')]
+    public function testEmptyDescriptionFallsBackToTheTitle(?string $description): void
+    {
+        $item = $this->renderItem(['translated' => ['name' => 'Test Product', 'description' => $description]]);
+
+        static::assertSame(['Test Product'], $item['g:description']);
     }
 
     #[DataProvider('escapeStrategyProvider')]

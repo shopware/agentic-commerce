@@ -3,6 +3,7 @@
 
 export default `{%- set title = product.translated.name|default(product.name)|default('')|trim -%}
 {%- set description = product.translated.description|default('')|replace({'&nbsp;': ' ', '<br>': ' ', '<br/>': ' ', '<br />': ' ', '</p>': ' ', '</li>': ' ', '</div>': ' '})|striptags|trim -%}
+{%- set description = description|default(title) -%}
 {%- set price = product.calculatedPrice -%}
 {%- if product.calculatedPrices.count > 0 -%}
     {%- set price = product.calculatedPrices.first -%}
@@ -184,13 +185,11 @@ export default `{%- set title = product.translated.name|default(product.name)|de
 {%- endif -%}
 
 {# Skip rows Meta rejects anyway; a skipped row is removed from a scheduled replace feed. #}
-{%- if title and imageUrl and price -%}
+{%- if title and imageUrl -%}
 <item>
     <g:id>{{ itemId|escape }}</g:id>
     <g:title>{{ title|slice(0, 200)|escape }}</g:title>
-    {%- if description %}
     <g:description>{{ description|slice(0, 9999)|escape }}</g:description>
-    {%- endif %}
     <g:link>{{ productUrl|escape }}</g:link>
     <g:image_link>{{ imageUrl|escape }}</g:image_link>
     {%- for additionalImageUrl in additionalImageUrls|slice(0, 10) %}
