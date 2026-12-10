@@ -28,6 +28,28 @@ test.describe('Product feed export settings @UcpAdmin', () => {
         });
     });
 
+    test('the Meta template turns variant rows on and switching away from it turns them off again', async ({ TestDataService, AdminPage }) => {
+        const { salesChannel } = await TestDataService.createFeedSalesChannelWithExport('google');
+        const feed = new AgenticCommerceFeedDetail(AdminPage);
+        await feed.open(salesChannel.id);
+
+        await feed.chooseTemplate('meta');
+        await feed.confirmTemplateChange();
+        await feed.save();
+        expect((await TestDataService.getSalesChannelReadback(salesChannel.id)).productExports[0]).toMatchObject({
+            provider: 'meta',
+            includeVariants: true,
+        });
+
+        await feed.chooseTemplate('google');
+        await feed.confirmTemplateChange();
+        await feed.save();
+        expect((await TestDataService.getSalesChannelReadback(salesChannel.id)).productExports[0]).toMatchObject({
+            provider: 'google',
+            includeVariants: false,
+        });
+    });
+
     test('cancelling the template change keeps the current template and file', async ({ TestDataService, AdminPage }) => {
         const { salesChannel, productExport } = await TestDataService.createFeedSalesChannelWithExport('open-ai');
         await TestDataService.setChannelSystemConfig(salesChannel.id, { [RETURN_POLICY_URL]: 'https://shop.example/returns' });

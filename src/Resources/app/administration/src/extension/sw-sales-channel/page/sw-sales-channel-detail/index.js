@@ -178,6 +178,12 @@ export const swSalesChannelDetailOverride = {
                     titleSnippet: 'sw-sales-channel.detail.agenticCommerce.googleSettingsTitle',
                     positionIdentifier: 'sw-sales-channel-detail-base-agentic-commerce-export-config-provider',
                 },
+                {
+                    provider: 'meta',
+                    systemConfigDomain: 'SwagAgenticCommerce.metaProductExport',
+                    titleSnippet: 'sw-sales-channel.detail.agenticCommerce.metaSettingsTitle',
+                    positionIdentifier: 'sw-sales-channel-detail-base-agentic-commerce-export-config-provider',
+                },
             ];
         },
     },

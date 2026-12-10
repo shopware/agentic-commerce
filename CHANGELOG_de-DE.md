@@ -1,3 +1,7 @@
+# next version
+
+- Für den Produkt-Feed von Agentic-Commerce-Verkaufskanälen gibt es die Vorlage „Meta-Katalog (XML)“, die im Meta Commerce Manager als geplanter Daten-Feed hinzugefügt wird. Der Feed verwendet Metas eigene Werte wie `in stock` und `out of stock` und behält ausverkaufte Produkte als `out of stock`, weil Meta jedes Produkt entfernt, das ein Feed nicht mehr enthält. Er listet Varianten statt ihrer Hauptprodukte, gruppiert nach `item_group_id`, und in der neuen Karte „Meta-Einstellungen“ wird festgelegt, welche Eigenschaftsgruppen Geschlecht, Altersgruppe und Zustand liefern. Der Feed sendet kein `google_product_category`, `fb_product_category`, `shipping`, `native_commerce` oder `checkout_url`. Beim Anwenden der Vorlage „Google Shopping (XML)“ oder „OpenAI (JSONL)“ werden die Variantenzeilen jetzt ausgeschaltet, sodass ein Feed, der von Meta wechselt, wieder Hauptprodukte listet.
+
 # 1.5.0
 
 - Agentic Commerce ist keine Beta-Version mehr. Im Store erscheint diese Version ohne Beta-Kennzeichnung. Sie behebt die Probleme, wegen derer die Erweiterung bisher eine Beta-Version blieb, darunter, dass Shops nach dem Update auf 1.4.0 mit `500` antworteten und Agentenbestellungen ohne Zahlung aufgegeben wurden.

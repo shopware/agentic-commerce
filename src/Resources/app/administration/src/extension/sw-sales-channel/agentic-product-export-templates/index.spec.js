@@ -2,7 +2,7 @@
  * @sw-package discovery
  *
  * The template bodies are rendered and checked by the PHP suite; this pins how they are
- * registered, so the two providers can never swap names, formats or whitespace handling.
+ * registered, so the providers can never swap names, formats or whitespace handling.
  */
 
 const AGENTIC_COMMERCE_TYPE_ID = '5e29f9890c4d4d519a1c7f9d5c24b7c1';
@@ -27,12 +27,31 @@ describe('agentic-product-export-templates', () => {
         delete global.Shopware;
     });
 
-    it('registers one OpenAI and one Google template for Agentic Commerce channels', () => {
+    it('registers one OpenAI, one Google and one Meta template for Agentic Commerce channels', () => {
         const shared = { salesChannelTypeId: AGENTIC_COMMERCE_TYPE_ID, encoding: 'UTF-8', generateByCronjob: false, interval: 86400 };
 
-        expect(Object.keys(registered).sort()).toEqual(['google', 'open_ai']);
+        expect(Object.keys(registered).sort()).toEqual(['google', 'meta', 'open_ai']);
         expect(registered.open_ai).toMatchObject({ ...shared, providerName: 'open-ai', fileFormat: 'jsonl' });
         expect(registered.google).toMatchObject({ ...shared, providerName: 'google', fileFormat: 'xml' });
+        expect(registered.meta).toMatchObject({ ...shared, providerName: 'meta', fileFormat: 'xml' });
+    });
+
+    it('lists variants instead of parent products only for Meta', () => {
+        expect(registered.meta.includeVariants).toBe(true);
+        // Applying a template copies only the keys it declares, so Meta's setting would otherwise stay.
+        expect(registered.google.includeVariants).toBe(false);
+        expect(registered.open_ai.includeVariants).toBe(false);
+    });
+
+    it('keeps the Meta body byte for byte and registers the RSS header and footer', () => {
+        const header = require('./meta/header.xml.twig.js').default;
+        const body = require('./meta/body.xml.twig.js').default;
+        const footer = require('./meta/footer.xml.twig.js').default;
+
+        expect(registered.meta.bodyTemplate).toBe(body);
+        expect(registered.meta.headerTemplate).toBe(header.trim());
+        expect(registered.meta.headerTemplate).toMatch(/^<\?xml[\s\S]*<rss /);
+        expect(registered.meta.footerTemplate).toBe(footer.trim());
     });
 
     it('trims the OpenAI body and leaves its header and footer empty', () => {
