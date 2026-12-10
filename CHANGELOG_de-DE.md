@@ -1,5 +1,6 @@
 # next version
 
+- „Speichern“ in einem Produkt-Feed-Kanal wartet, bis die Feed-Einstellungen geladen sind. Bisher konnte ein schneller Klick auf „Speichern“ direkt nach dem Öffnen des Kanals ihn ohne die erforderliche URL der Rückgaberichtlinie speichern.
 - Für den Produkt-Feed von Agentic-Commerce-Verkaufskanälen gibt es die Vorlage „Meta-Katalog (XML)“, die im Meta Commerce Manager als geplanter Daten-Feed hinzugefügt wird. Der Feed verwendet Metas eigene Werte wie `in stock` und `out of stock` und behält ausverkaufte Produkte als `out of stock`, weil Meta jedes Produkt entfernt, das ein Feed nicht mehr enthält. Er listet Varianten statt ihrer Hauptprodukte, gruppiert nach `item_group_id`, und in der neuen Karte „Meta-Einstellungen“ wird festgelegt, welche Eigenschaftsgruppen Geschlecht, Altersgruppe und Zustand liefern. Der Feed sendet kein `google_product_category`, `fb_product_category`, `shipping`, `native_commerce` oder `checkout_url`. Beim Anwenden der Vorlage „Google Shopping (XML)“ oder „OpenAI (JSONL)“ werden die Variantenzeilen jetzt ausgeschaltet, sodass ein Feed, der von Meta wechselt, wieder Hauptprodukte listet.
 
 # 1.5.0
