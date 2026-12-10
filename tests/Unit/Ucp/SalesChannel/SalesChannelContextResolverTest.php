@@ -90,8 +90,10 @@ final class SalesChannelContextResolverTest extends TestCase
 
         $switchRoute = $this->createMock(AbstractContextSwitchRoute::class);
         $switchRoute->method('switchContext')->willReturnCallback(function (RequestDataBag $data): ContextTokenResponse {
-            $this->switches[] = $data->all();
-            $this->payload = [...$this->payload, ...$data->all()];
+            /** @var array<string, mixed> $parameters */
+            $parameters = $data->all();
+            $this->switches[] = $parameters;
+            $this->payload = [...$this->payload, ...$parameters];
 
             return new ContextTokenResponse(self::TOKEN);
         });

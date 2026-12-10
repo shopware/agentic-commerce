@@ -6,6 +6,7 @@ namespace Swag\AgenticCommerce\Tests\Functional\Ucp;
 
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Framework\Context;
+use Shopware\Core\Framework\DataAbstractionLayer\EntityCollection;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Filter\EqualsFilter;
 use Symfony\Component\HttpFoundation\Response;
@@ -33,11 +34,8 @@ final class UcpLanguageAndCurrencyTest extends TestCase
             'id' => $this->productId,
             'translations' => ['de-DE' => ['name' => 'Kernel Testalbum']],
         ]], $context);
-        $container->get('sales_channel.repository')->update([[
-            'id' => $this->ucpSalesChannelId,
-            'languages' => [['id' => $this->languageIdOf('de-DE')]],
-            'currencies' => [['id' => $this->currencyIdOf('USD')]],
-        ]], $context);
+        $this->assignToTheSalesChannel('languages', $this->languageIdOf('de-DE'));
+        $this->assignToTheSalesChannel('currencies', $this->currencyIdOf('USD'));
     }
 
     public function testTheUcpContextSelectsTheLanguageAndCurrencyOfAProduct(): void
@@ -97,6 +95,20 @@ final class UcpLanguageAndCurrencyTest extends TestCase
 
         static::assertSame(Response::HTTP_CREATED, $create->getStatusCode(), (string) $create->getContent());
         static::assertSame('EUR', $this->decode($create)['currency'] ?? null);
+    }
+
+    /**
+     * Some lines' test databases assign it already, and assigning it twice fails.
+     */
+    private function assignToTheSalesChannel(string $association, string $id): void
+    {
+        $repository = static::getContainer()->get('sales_channel.repository');
+        $criteria = (new Criteria([$this->ucpSalesChannelId]))->addAssociation($association);
+        $assigned = $repository->search($criteria, Context::createDefaultContext())->first()?->get($association);
+        static::assertInstanceOf(EntityCollection::class, $assigned);
+        if (!$assigned->has($id)) {
+            $repository->update([['id' => $this->ucpSalesChannelId, $association => [['id' => $id]]]], Context::createDefaultContext());
+        }
     }
 
     private function languageIdOf(string $localeCode): string
