@@ -20,6 +20,7 @@ use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Cart\CartSessionStore;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedSessionOffer;
+use Swag\AgenticCommerce\Ucp\SalesChannel\LocalePreference;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Symfony\Component\HttpFoundation\Request;
 use Ucp\Sdk\Domain\Cart\Cart;
@@ -63,9 +64,9 @@ final class ShopwareCartGateway
      *
      * @throws BusinessOutcomeException when a requested product did not end up in the cart
      */
-    public function createCart(string $token, array $lineItems, ?array $discountCodes, RequestContext $requestContext): Cart
+    public function createCart(string $token, array $lineItems, ?array $discountCodes, RequestContext $requestContext, ?LocalePreference $preference = null): Cart
     {
-        $context = $this->contextResolver->resolve($token, $requestContext);
+        $context = $this->contextResolver->resolve($token, $requestContext, $preference);
         $cart = $this->synchronize($context, $lineItems, $discountCodes);
         $this->cartSessions->register($context);
 
@@ -90,10 +91,14 @@ final class ShopwareCartGateway
      * @throws ResourceNotFoundException when no UCP cart was ever created under this id
      * @throws BusinessOutcomeException  when a requested product did not end up in the cart
      */
-    public function updateCart(string $token, array $lineItems, ?array $discountCodes, RequestContext $requestContext): Cart
+    public function updateCart(string $token, array $lineItems, ?array $discountCodes, RequestContext $requestContext, ?LocalePreference $preference = null): Cart
     {
         $context = $this->contextResolver->resolve($token, $requestContext);
         $this->requireKnownCart($token, $context);
+        // Only now, so a token nobody handed out gets nothing stored.
+        if (null !== $preference && !$preference->isEmpty()) {
+            $context = $this->contextResolver->resolve($token, $requestContext, $preference);
+        }
         $cart = $this->synchronize($context, $lineItems, $discountCodes);
 
         return $this->openCart($cart, $context, $discountCodes, $requestContext);
@@ -131,9 +136,9 @@ final class ShopwareCartGateway
      *
      * @return array{0: SalesChannelContext, 1: ShopwareCart}
      */
-    public function synchronizeCheckoutCart(string $token, array $lineItems, array $discountCodes, RequestContext $requestContext): array
+    public function synchronizeCheckoutCart(string $token, array $lineItems, array $discountCodes, RequestContext $requestContext, ?LocalePreference $preference = null): array
     {
-        $context = $this->contextResolver->resolve($token, $requestContext);
+        $context = $this->contextResolver->resolve($token, $requestContext, $preference);
         $cart = $this->synchronize($context, $lineItems, $discountCodes);
 
         return [$context, $cart];

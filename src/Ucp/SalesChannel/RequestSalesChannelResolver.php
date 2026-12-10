@@ -19,7 +19,7 @@ use Symfony\Component\HttpFoundation\RequestStack;
 #[Package('checkout')]
 final class RequestSalesChannelResolver
 {
-    private const STORE_API_MCP_PATH = '/store-api/_mcp';
+    public const STORE_API_MCP_PATH = '/store-api/_mcp';
 
     public function __construct(
         private readonly SalesChannelDomainResolver $domainResolver,

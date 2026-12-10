@@ -23,6 +23,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\Payment\PaymentFailedMessage;
 use Swag\AgenticCommerce\Ucp\Embedded\EmbeddedSessionOffer;
 use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
+use Swag\AgenticCommerce\Ucp\SalesChannel\LocalePreference;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Ucp\Sdk\Domain\Checkout\Checkout;
 use Ucp\Sdk\Domain\Checkout\CheckoutCompleteCommand;
@@ -120,7 +121,7 @@ final class ShopwareCheckoutGateway
             $submittedCodes = null;
         } else {
             $submittedCodes = $command->discountCodes;
-            [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($this->contextTokenGenerator->generate(), $command->lineItems, $submittedCodes ?? [], $requestContext);
+            [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($this->contextTokenGenerator->generate(), $command->lineItems, $submittedCodes ?? [], $requestContext, LocalePreference::fromCheckoutContext($command->context));
         }
 
         $selection = FulfillmentSelection::read($this->fulfillment($command->extensions), null, fn (): array => $this->optionIds($cart, $context));
@@ -204,7 +205,7 @@ final class ShopwareCheckoutGateway
         // Everything that can still refuse the request runs before the shipping method is switched.
         $addresses = $this->addressResolver->resolveAddresses($selection->addressSource(), $metadata, $command->payment);
         $submittedCodes = $command->discountCodes;
-        [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($token, $command->lineItems, $submittedCodes ?? [], $requestContext);
+        [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($token, $command->lineItems, $submittedCodes ?? [], $requestContext, LocalePreference::fromCheckoutContext($command->context));
         [$context, $cart, $paymentMessages] = $this->selectPayment($command->payment, $context, $cart, $requestContext);
         [$context, $cart] = $this->selectShippingMethod($selection, $context, $cart, $requestContext);
 

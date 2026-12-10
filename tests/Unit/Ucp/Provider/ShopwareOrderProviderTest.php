@@ -19,9 +19,12 @@ use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
 use Shopware\Core\System\Currency\CurrencyEntity;
+use Shopware\Core\System\Currency\SalesChannel\AbstractCurrencyRoute;
+use Shopware\Core\System\Language\SalesChannel\AbstractLanguageRoute;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
+use Shopware\Core\System\SalesChannel\SalesChannel\AbstractContextSwitchRoute;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Tests\Unit\BuildsUcpRequestContext;
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\StaticSalesChannelContextService;
@@ -36,6 +39,7 @@ use Swag\AgenticCommerce\Ucp\Provider\ShopwareOrderProvider;
 use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelLocaleSelector;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Domain\Profile\PlatformProfile;
 use Ucp\Sdk\Domain\Security\SignatureVerificationResult;
@@ -181,6 +185,8 @@ final class ShopwareOrderProviderTest extends TestCase
             new RequestSalesChannelResolver(new SalesChannelDomainResolver($domainRepository), new RequestStack()),
             new StaticSalesChannelContextService($salesChannelContext),
             $this->createMock(SalesChannelContextPersister::class),
+            new SalesChannelLocaleSelector($this->createMock(AbstractLanguageRoute::class), $this->createMock(AbstractCurrencyRoute::class)),
+            $this->createMock(AbstractContextSwitchRoute::class),
         );
     }
 
