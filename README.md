@@ -1,57 +1,94 @@
-# SwagAgenticCommerce
+<p align="center"><img src="src/Resources/config/plugin.png" width="96" alt=""></p>
 
-Shopware plugin repository for Agentic Commerce features.
+# Shopware Agentic Commerce
 
-This repository is intentionally scoped to commerce-facing agent integrations. It is not a generic
-AI playground, chat assistant, or experimentation bucket. Code added here must help external agents
-discover, understand, or transact with a Shopware storefront in a controlled merchant-owned way.
+**Make any Shopware shop discoverable, understandable and buyable by AI agents.**
 
-## Feature Areas
+[![CI](https://github.com/shopware/agentic-commerce/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shopware/agentic-commerce/actions/workflows/ci.yml)
+[![Packagist](https://img.shields.io/packagist/v/shopware/agentic-commerce)](https://packagist.org/packages/shopware/agentic-commerce)
+[![UCP](https://img.shields.io/badge/UCP-2026--08--25-6f42c1)](https://ucp.dev)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-The plugin groups three related but separate Agentic Commerce surfaces:
+Shoppers increasingly start in an AI assistant instead of a browser. Agentic Commerce is Shopware's
+open-source implementation of the [Universal Commerce Protocol (UCP)](https://ucp.dev), the open
+standard that lets AI agents search a shop, build a cart, check out and follow the order. Install
+the extension, switch UCP on for a sales channel, and every UCP-capable agent can shop there --
+without a custom integration per agent platform.
 
-| Feature                           | Purpose                                                                                                               | Primary audience                                                                          | Status                                                                                                                          |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Universal Commerce Protocol (UCP) | Transactional protocol surface for catalog, cart, checkout, order, identity, and payment-capability flows.            | Agent platforms, protocol clients, merchants configuring sales-channel exposure.          | Implemented in this plugin with SDK integration and lane-aware capability exposure.                                             |
-| Native agentic discovery          | Storefront discovery documents that explain how agents should interact with a shop before transactional calls happen. | Crawlers, LLM shopping agents, custom agent clients, merchants defining operating rules.  | Implemented through the core bridge on lanes with sales-channel file support and through plugin fallback routes on older lanes. |
-| Product feed                      | Outbound product feed surface for agentic/catalog consumers.                                                          | Feed consumers, marketplaces, AI catalog ingestion, merchants managing feed availability. | Implemented with Shopware product exports for OpenAI JSONL and Google Shopping XML feeds.                                       |
+Every agent call goes through Shopware's own Store API, so prices, rules, stock, customer handling,
+payment and order processing behave exactly as they do in the storefront. The merchant decides per
+sales channel which agent platforms may buy, which capabilities are exposed and how strictly
+requests are verified.
 
-These features should share sales-channel awareness, admin UX patterns, compatibility handling, and
-test infrastructure where possible. They should not duplicate Store API or UCP gateway logic just
-because they expose different agent-facing entry points.
+## Why Shopware Agentic Commerce
 
-## Where Changes Belong
+- **The full UCP shopping flow.** Catalog search and lookup, cart, discounts, checkout and order --
+  a UCP checkout completes into a real Shopware order, with payment handling and order webhooks. CI
+  proves it end to end on every supported Shopware line.
+- **Every UCP transport.** REST, A2A (`/.well-known/agent-card.json`), MCP (Shopware 6.7+) and the
+  embedded checkout that an agent frames in its own UI.
+- **Secure by default.** RFC 9421 signed requests, idempotency, replay protection, a signing key per
+  sales channel, and platform allowlists the merchant controls in the Administration.
+- **More than the protocol.** `agents.md`, `llms.txt` and `/.well-known/ai-catalog.json` tell agents
+  how the merchant wants the shop used, and OpenAI and Google Merchant Center product feeds put the
+  catalog in front of AI shopping surfaces.
+- **One extension for every current Shopware.** `6.5.8` and newer, `6.6.x`, `6.7.x` and trunk from
+  one codebase, with features detected at runtime instead of advertised and broken.
+- **Open and reusable.** MIT licensed. The protocol layer is a standalone PHP SDK,
+  [`ucp-php-sdk/symfony-bundle`](https://packagist.org/packages/ucp-php-sdk/symfony-bundle), that
+  other PHP platforms can build on.
 
-Keep protocol and Shopware responsibilities separated. This plugin directly requires the
-`ucp-php-sdk/symfony-bundle` Composer package, which in turn requires SDK core. The plugin should
-not copy SDK protocol behavior or push Shopware-specific decisions into the SDK.
+## How it fits the agentic commerce landscape
 
-| Layer                        | Owns                                                                                                                                                                                                                                                        | Should not own                                                                                                            |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `ucp-php-sdk`                | Protocol models, transport controllers, profile building, capability contracts, payment handler contracts, request/response envelopes, shared exception mapping, signing/idempotency/replay/profile-cache abstractions, A2A/MCP/embedded transport shaping. | Shopware repositories, Store API calls, storefront rendering details, sales-channel admin UX, Shopware version detection. |
-| `SwagAgenticCommerce` plugin | Shopware adapters/gateways, sales-channel scoped config, Administration UX, lane-aware feature exposure, storefront embedded rendering, native discovery contributions, product-feed integration, demo/QA scripts.                                          | New protocol semantics, duplicated transport controllers, generic SDK storage contracts, protocol error formats.          |
-| `shopware/shopware` core     | Shared platform primitives that benefit more than this plugin, for example a generic Store API MCP endpoint or native agentic discovery infrastructure.                                                                                                     | Plugin-only UCP admin behavior, PSP-specific tokenization handlers, local QA/demo shortcuts.                              |
+An agent needs to find a shop, understand it, and transact with it. The extension covers each step
+with the open standard for it:
 
-Default rule: if multiple merchants/frameworks could reuse it, start in the SDK. If it depends on
-Shopware runtime state, sales channels, Store API, Administration, or storefront rendering, finish
-it in the plugin. Touch core only when the primitive is generally useful outside this plugin line.
+| Step       | Standard                                                                                | In this extension                                                           |
+| ---------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Transact   | [Universal Commerce Protocol](https://ucp.dev) `2026-08-25`                             | Catalog, cart, discount, checkout and order capabilities                    |
+| Connect    | REST, [A2A](https://a2a-protocol.org), [MCP](https://modelcontextprotocol.io), embedded | All four UCP transports; MCP on Shopware 6.7+                               |
+| Understand | `agents.md`, `llms.txt`, `/.well-known/ai-catalog.json`                                 | Generated per sales channel, pointing agents at the UCP profile             |
+| Be found   | OpenAI product feed (JSONL), Google Merchant Center feed (XML)                          | Product export templates on Agentic Commerce sales channels                 |
+| Pay        | UCP payment handlers                                                                    | Invoice, prepayment, cash on delivery, and handlers from payment extensions |
 
-Customer-facing runtime flows must enter Shopware through Store API boundaries wherever such a
-boundary exists. This is a hard architecture rule for UCP adapters, gateways, and shopping flows
-such as catalog, cart, checkout, customer, identity, and order reads. Prefer injecting the relevant
-Store API route abstraction, for example `Abstract*Route`, so Shopware decorators, sales-channel
-visibility, validation, customer ownership checks, context-token handling, and route events stay in
-effect. Do not implement buyer-facing behavior with direct DAL repository reads/writes, manual
-customer creation, or hand-rolled context mutation. Repository access is acceptable for plugin-owned
-configuration, admin/runtime metadata, compatibility discovery, or a documented exception where no
-Store API route exists.
+Not covered yet: UCP identity linking and payment tokenization (shown as _Not yet available_ in the
+Administration), and checkout through OpenAI's Agentic Commerce Protocol (ACP) -- the OpenAI product
+feed is supported. [docs/ucp-version-support.md](docs/ucp-version-support.md) explains which UCP
+version a release serves.
 
-The SDK is a required runtime dependency for this plugin line. The release archive carries it as
-plain source under `lib/ucp-php-sdk/`, so `SwagAgenticCommerce::executeComposerCommands()` returns
-false there and Shopware never runs Composer for the plugin. A development checkout requires the SDK
-from Packagist and keeps Composer enabled. When the SDK is not usable, the plugin registers no
-services, routes or bundles at all; do not only suppress `getAdditionalBundles()` errors, because
-the plugin service graph contains SDK interfaces and transport contracts.
+## Quickstart
+
+### For merchants
+
+1. Install the extension from the Shopware Store, or upload the archive under **Extensions → My
+   extensions → Upload extension**. Composer projects: see [Installation](#installation).
+2. Switch UCP on for a Storefront or Headless sales channel in the Administration (sales channel →
+   _Agentic Commerce_ tab), or in one step on the console:
+
+   ```bash
+   bin/console ucp:setup --sales-channel=Storefront --agent-host=agent.example.com
+   ```
+
+3. Check the result:
+
+   ```bash
+   bin/console ucp:config:validate --sales-channel=Storefront
+   curl https://shop.example/.well-known/ucp
+   ```
+
+### For agent developers
+
+Every UCP-enabled Shopware sales channel publishes its profile at `/.well-known/ucp` on the root of
+its domain. The profile lists the capabilities, transports and payment handlers the channel offers;
+discovery files at `/llms.txt` and `/agents.md` describe how the merchant wants agents to behave.
+Calls follow the UCP spec: each request names your platform profile in the `UCP-Agent` header and,
+under the `strict` policy, carries an RFC 9421 signature.
+
+To try it against a local shop without a second server, follow
+[Set up UCP on a sales channel](#set-up-ucp-on-a-sales-channel) below;
+`bin/console ucp:dev:request catalog.search` then prints a ready-to-run `curl`. Product
+documentation lives at
+[developer.shopware.com](https://developer.shopware.com/docs/concepts/agentic-commerce/ucp.html).
 
 ## Installation
 
@@ -95,9 +132,9 @@ back to them.
 
 ## UCP
 
-UCP provides the transaction contract for agentic shopping. The plugin exposes lane-aware UCP
-configuration in the Administration and wires Shopware catalog/cart/checkout/order behavior through
-the `ucp-php-sdk`.
+UCP is the transaction contract for agentic shopping. The extension exposes UCP configuration per
+sales channel in the Administration and maps the UCP capabilities onto Shopware's catalog, cart,
+checkout and order handling through the `ucp-php-sdk`.
 
 ### Set up UCP on a sales channel
 
@@ -158,7 +195,7 @@ profile (strict signatures, the conformance agent, a staging platform), is in th
 `docs/local-testing.md`. Which UCP version the plugin serves and what an SDK bump means for a shop
 is in [docs/ucp-version-support.md](docs/ucp-version-support.md).
 
-Current responsibilities:
+What UCP on a sales channel does:
 
 - Configure UCP per sales channel — Storefront and Headless only. Every other type, product feed
   channels included, is refused: the card is hidden, the Admin API and `ucp:config:set` return an
@@ -297,9 +334,7 @@ Fallback discovery is only rendered when UCP is active for the current sales cha
 channels receive `404`.
 
 The generated documents are sales-channel scoped. They point agents at the UCP profile when UCP is
-active and describe safe shopping behavior for public storefront resources. Validate discovery after
-admin or route changes with a storefront browser check and direct `GET` requests for `/llms.txt`,
-`/agents.md`, and `/.well-known/ai-catalog.json` on each supported lane.
+active and describe safe shopping behavior for public storefront resources.
 
 ## Product Feed
 
@@ -315,11 +350,6 @@ Administration registers three templates:
 | `open-ai` | OpenAI product feed         | JSONL, one JSON object per valid product row | `agentic-product-export-templates/open-ai/body.json.twig.js` |
 | `google`  | Google Merchant Center feed | XML RSS item feed                            | `agentic-product-export-templates/google/*.xml.twig.js`      |
 | `meta`    | Meta catalog data feed      | XML RSS item feed                            | `agentic-product-export-templates/meta/*.xml.twig.js`        |
-
-The templates are Twig, but they live in `.js` modules that export the template as a string. They
-must reach Shopware byte-exact — the OpenAI feed is JSONL, so newlines are significant — and every
-admin bundler treats a plain JS module identically, whereas an imported `.twig` file gets its
-whitespace collapsed by Shopware's Twig loader.
 
 The feed URL is the Shopware product export URL shown in the Agentic Commerce sales-channel detail.
 It must be publicly reachable by the feed consumer and is not signed by UCP. Product links in all
@@ -415,6 +445,13 @@ files changed under the running command, for example through a deployment that c
 `bin/console plugin:activate SwagAgenticCommerce`, because Shopware deactivates an extension whose
 update fails.
 
+## Contributing
+
+Issues and pull requests are welcome at
+[github.com/shopware/agentic-commerce](https://github.com/shopware/agentic-commerce/issues). Read
+[CONTRIBUTING.md](CONTRIBUTING.md) first: it covers where a change belongs (SDK, extension or
+Shopware core), compatibility across Shopware lines, and the test layers.
+
 ## Further reading
 
 | Document                                                                     | What it covers                                                                         |
@@ -425,5 +462,6 @@ update fails.
 | [docs/manual-testing.md](docs/manual-testing.md)                             | Manual human test steps on a lane.                                                     |
 | [docs/shopware-version-differences.md](docs/shopware-version-differences.md) | Lane-specific administration, build, and runtime differences.                          |
 | [docs/ucp-version-support.md](docs/ucp-version-support.md)                   | Which UCP version the plugin serves, and what an SDK bump means.                       |
+| [docs/full-ucp-parity-plan.md](docs/full-ucp-parity-plan.md)                 | UCP transport and capability support per Shopware line.                                |
 | [CONTRIBUTING.md](CONTRIBUTING.md)                                           | Rules for changes: compatibility, tests, pull requests, changelog entries.             |
 | [AGENTS.md](AGENTS.md)                                                       | What coding agents need beyond CONTRIBUTING.md.                                        |
