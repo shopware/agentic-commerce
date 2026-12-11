@@ -217,8 +217,11 @@ expose UCP.
   (pass an empty value to clear)
 - `--profile-domain` — absolute URL that names the shop in UCP instead of a domain of the sales
   channel: base URI, profile URL, order links and OAuth issuer. A sales channel without a domain
-  needs it to serve UCP on `/store-api/_mcp`. The Administration offers the same setting as _Profile
-  domain_, but only as a choice among the channel's domains (pass an empty value to clear)
+  needs it to serve UCP on `/store-api/_mcp`, and serves its other UCP routes on that host once the
+  frontend forwards `/.well-known/ucp*` and the enabled UCP routes to Shopware with that `Host` (see
+  [docs/shopware-version-differences.md](docs/shopware-version-differences.md)). The Administration
+  offers the same setting as _Profile domain_, but only as a choice among the channel's domains
+  (pass an empty value to clear)
 
 Options are omit-to-leave-unchanged; passing none is an error rather than a silent no-op. Example —
 allow an embedded checkout to be framed by ChatGPT and require idempotency:

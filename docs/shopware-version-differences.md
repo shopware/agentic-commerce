@@ -53,10 +53,24 @@ listed on every Store API session. What the first `tools/list` of a fresh sessio
 - A sales channel without a domain, typically a Headless one, is served there only with a profile
   domain (`bin/console ucp:config:set --sales-channel=<id> --profile-domain=<shop URL>`). It then
   supplies the base URI, the profile URL, order links and the OAuth issuer (identity linking needs
-  it on https), and language and currency are the channel defaults. Shopware answers
-  `/.well-known/ucp` only on a domain of a sales channel, so the profile at that URL needs the
-  frontend to forward it. Without a profile domain the tools answer `endpoint_not_found` with a
-  message that asks for one.
+  it on https), and language and currency are the channel defaults. Without a profile domain the
+  tools answer `endpoint_not_found` with a message that asks for one.
+- The other UCP routes of such a channel answer on the host of its profile domain, which the
+  frontend has to forward to Shopware: `/.well-known/ucp` and `/.well-known/ucp/<version>`, the REST
+  endpoints `/ucp/v1/...` and `/ucp/<version>/v1/...`, `/ucp/mcp`, and the A2A, embedded and OAuth
+  routes (`/.well-known/agent-card.json`, `/.well-known/oauth-authorization-server`,
+  `/.well-known/oauth-protected-resource`, `/ucp/...`) of the transports and capabilities it
+  enables. The forwarded request must reach Shopware with `Host` set to the profile domain's host,
+  or with `X-Forwarded-Host` (and `X-Forwarded-Proto`) from a proxy Symfony trusts
+  (`framework.trusted_proxies`, `trusted_headers`): RFC 9421 signatures cover `@authority` and
+  `@target-uri`, and the webhooks the channel sends name `<profile domain>/.well-known/ucp`, which
+  an agent platform fetches to verify them. Such a profile domain has no path: the forwarded paths
+  are routed as they are.
+- The Storefront refuses every path but an API one on a host that is no sales channel domain.
+  `ProfileDomainRequestTransformer` lets the UCP routes above through on a profile domain and keeps
+  every other path refused. A sales channel domain always wins over a profile domain, and a profile
+  domain two sales channels configure is served for neither; `ucp:config:validate` reports both
+  conflicts as errors.
 
 ## Rules We Must Keep
 
