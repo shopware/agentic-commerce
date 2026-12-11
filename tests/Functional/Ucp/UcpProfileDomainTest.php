@@ -11,6 +11,7 @@ use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
+use Shopware\Storefront\Framework\Routing\Exception\SalesChannelMappingException;
 use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
@@ -113,7 +114,7 @@ final class UcpProfileDomainTest extends TestCase
 
         static::getContainer()->get(UcpConfigService::class)->saveConfig(['profileDomain' => 'https://moved.profile-domain.example'], $salesChannelId);
 
-        static::assertSame(Response::HTTP_BAD_REQUEST, $this->get(self::PROFILE_DOMAIN.'/.well-known/ucp')->getStatusCode());
+        $this->assertRefusedAsTheHostOfNoSalesChannel(self::PROFILE_DOMAIN.'/.well-known/ucp');
         static::assertSame(Response::HTTP_OK, $this->get('https://moved.profile-domain.example/.well-known/ucp')->getStatusCode());
     }
 
@@ -122,20 +123,14 @@ final class UcpProfileDomainTest extends TestCase
         $this->createSalesChannelWithoutDomain(self::PROFILE_DOMAIN);
         $this->createSalesChannelWithoutDomain(self::PROFILE_DOMAIN);
 
-        $profile = $this->get(self::PROFILE_DOMAIN.'/.well-known/ucp');
-
-        // The Storefront's answer to a host that is no sales channel's.
-        static::assertSame(Response::HTTP_BAD_REQUEST, $profile->getStatusCode(), (string) $profile->getContent());
-        static::assertStringNotContainsString(self::PROFILE_DOMAIN.'/ucp', (string) $profile->getContent());
+        $this->assertRefusedAsTheHostOfNoSalesChannel(self::PROFILE_DOMAIN.'/.well-known/ucp');
     }
 
     public function testOnlyTheUcpRoutesAreServedOnTheProfileDomain(): void
     {
         $this->createSalesChannelWithoutDomain(self::PROFILE_DOMAIN);
 
-        $page = $this->get(self::PROFILE_DOMAIN.'/account/login');
-
-        static::assertSame(Response::HTTP_BAD_REQUEST, $page->getStatusCode());
+        $this->assertRefusedAsTheHostOfNoSalesChannel(self::PROFILE_DOMAIN.'/account/login');
     }
 
     public function testADomainOfASalesChannelWinsOverTheProfileDomainOfAnother(): void
@@ -155,6 +150,21 @@ final class UcpProfileDomainTest extends TestCase
         $this->browser->request('GET', $url);
 
         return $this->browser->getResponse();
+    }
+
+    /**
+     * Shopware 6.5 lets the Storefront's exception out of its kernel, 6.6 renders its domain mapping
+     * page with 200 and later versions with 400, in debug mode as a help page.
+     */
+    private function assertRefusedAsTheHostOfNoSalesChannel(string $url): void
+    {
+        try {
+            $response = $this->get($url);
+        } catch (SalesChannelMappingException) {
+            return;
+        }
+
+        static::assertMatchesRegularExpression('/Sales Channel Not Found|Domain Mapping Misconfiguration Help/', (string) $response->getContent());
     }
 
     /**
