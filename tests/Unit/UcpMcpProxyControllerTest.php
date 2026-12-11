@@ -456,6 +456,11 @@ final class UcpMcpProxyControllerTest extends TestCase
             public function save(string $salesChannelId, UcpConfig $config): void
             {
             }
+
+            public function profileDomains(): array
+            {
+                return [];
+            }
         };
 
         $legacyStore = $this->createMock(LegacyConfigStoreInterface::class);

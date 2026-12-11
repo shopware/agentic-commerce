@@ -12,6 +12,7 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
+use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -27,6 +28,8 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
 
     private const DOMAIN_WITHOUT_UCP = 'http://headless.example';
 
+    private string $productId;
+
     protected function setUp(): void
     {
         $detector = static::getContainer()->get(ShopwareVersionDetector::class);
@@ -36,7 +39,7 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
 
         $this->configureUcpRuntime();
         static::getContainer()->get(UcpConfigService::class)->saveConfig(['enabledTransports' => ['rest', 'mcp']], $this->ucpSalesChannelId);
-        $this->seedStorefrontProduct('Kernel Test Album');
+        $this->productId = $this->seedStorefrontProduct('Kernel Test Album');
     }
 
     public function testTheSalesChannelOfTheAccessKeyAnswersOnTheDomainOfAnotherSalesChannel(): void
@@ -54,6 +57,21 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
 
         static::assertStringContainsString('endpoint_not_found', $answer);
         static::assertStringNotContainsString('Kernel Test Album', $answer);
+    }
+
+    public function testASalesChannelWithoutADomainIsRefusedWithAMessageThatAsksForAProfileDomain(): void
+    {
+        $answer = $this->searchCatalog($this->ucpDomain, $this->createSalesChannelWithoutDomain(null));
+
+        static::assertStringContainsString('endpoint_not_found', $answer);
+        static::assertStringContainsString('--profile-domain=', $answer);
+    }
+
+    public function testASalesChannelWithoutADomainIsServedUnderItsProfileDomain(): void
+    {
+        $answer = $this->searchCatalog($this->ucpDomain, $this->createSalesChannelWithoutDomain('https://frontend.example'));
+
+        static::assertStringContainsString('Kernel Test Album', $answer);
     }
 
     private function searchCatalog(string $origin, string $accessKey): string
@@ -123,6 +141,44 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
         static::assertInstanceOf(SalesChannelEntity::class, $salesChannel);
 
         return $salesChannel;
+    }
+
+    private function createSalesChannelWithoutDomain(?string $profileDomain): string
+    {
+        $ucpSalesChannel = $this->ucpSalesChannel();
+        $salesChannelId = Uuid::randomHex();
+        $accessKey = AccessKeyHelper::generateAccessKey('sales-channel');
+
+        static::getContainer()->get('sales_channel.repository')->create([[
+            'id' => $salesChannelId,
+            'typeId' => Defaults::SALES_CHANNEL_TYPE_API,
+            'name' => 'Headless without a domain',
+            'accessKey' => $accessKey,
+            'active' => true,
+            'languageId' => $ucpSalesChannel->getLanguageId(),
+            'languages' => [['id' => $ucpSalesChannel->getLanguageId()]],
+            'currencyId' => $ucpSalesChannel->getCurrencyId(),
+            'currencies' => [['id' => $ucpSalesChannel->getCurrencyId()]],
+            'paymentMethodId' => $ucpSalesChannel->getPaymentMethodId(),
+            'shippingMethodId' => $ucpSalesChannel->getShippingMethodId(),
+            'countryId' => $ucpSalesChannel->getCountryId(),
+            'navigationCategoryId' => $ucpSalesChannel->getNavigationCategoryId(),
+            'customerGroupId' => $ucpSalesChannel->getCustomerGroupId(),
+        ]], Context::createDefaultContext());
+        static::getContainer()->get('product_visibility.repository')->create([[
+            'productId' => $this->productId,
+            'salesChannelId' => $salesChannelId,
+            'visibility' => 30,
+        ]], Context::createDefaultContext());
+        static::getContainer()->get(UcpConfigService::class)->saveConfig([
+            'active' => true,
+            'enabledCapabilities' => UcpCapabilityCatalog::defaultConfigKeys(),
+            'enabledTransports' => ['rest', 'mcp'],
+            'signaturePolicy' => 'log',
+            'profileDomain' => $profileDomain,
+        ], $salesChannelId);
+
+        return $accessKey;
     }
 
     private function createSalesChannelWithoutUcp(): string

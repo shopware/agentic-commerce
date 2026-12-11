@@ -40,6 +40,7 @@ use Shopware\Core\Content\Product\SalesChannel\Search\ProductSearchRoute;
 use Shopware\Core\Content\ProductExport\ProductExportDefinition;
 use Shopware\Core\DevOps\Environment\EnvironmentHelper;
 use Shopware\Core\Framework\DataAbstractionLayer\DefinitionInstanceRegistry;
+use Shopware\Core\Framework\Routing\RequestTransformerInterface;
 use Shopware\Core\System\Country\SalesChannel\AbstractCountryRoute;
 use Shopware\Core\System\Country\SalesChannel\CountryRoute;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextService;
@@ -133,6 +134,7 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderDeliveryHistory;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderPaymentGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareShippingOptions;
+use Swag\AgenticCommerce\Ucp\Http\ProfileDomainRequestTransformer;
 use Swag\AgenticCommerce\Ucp\Http\ShopwareRequestUriExtractor;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTaskHandler;
@@ -295,7 +297,8 @@ return static function (ContainerConfigurator $container): void {
 
     $services->set(SalesChannelDomainResolver::class)
         ->arg('$domainRepository', service('sales_channel_domain.repository'))
-        ->arg('$cache', service('cache.object'));
+        ->arg('$cache', service('cache.object'))
+        ->arg('$configRepository', service(UcpConfigRepositoryInterface::class));
 
     $services->alias(RuntimeConfigResolverInterface::class, ShopwareRuntimeConfigResolver::class);
 
@@ -343,6 +346,11 @@ return static function (ContainerConfigurator $container): void {
     $services->set(ShopwareRequestUriExtractor::class)
         ->decorate(RequestUriExtractorInterface::class)
         ->arg('$inner', service('.inner'));
+
+    // Outermost, so it sees the Storefront refuse a host that is no sales channel domain.
+    $services->set(ProfileDomainRequestTransformer::class)
+        ->decorate(RequestTransformerInterface::class, null, -1000)
+        ->arg('$decorated', service('.inner'));
 
     $services->set(SalesChannelDomainResolverCacheInvalidator::class)
         ->arg('$cache', service('cache.object'))
@@ -584,7 +592,8 @@ return static function (ContainerConfigurator $container): void {
     // Config layer.
 
     $services->set(DoctrineDbalUcpConfigRepository::class)
-        ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride);
+        ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
+        ->arg('$cache', service('cache.object'));
 
     $services->set(UcpConfigService::class)
         ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)

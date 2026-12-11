@@ -404,6 +404,14 @@ final class InMemoryUcpConfigRepository implements UcpConfigRepositoryInterface
     {
         $this->configs[$salesChannelId] = $config;
     }
+
+    public function profileDomains(): array
+    {
+        return array_filter(array_map(
+            static fn (UcpConfig $config): ?string => $config->profileDomain,
+            $this->configs,
+        ));
+    }
 }
 
 /** @internal */

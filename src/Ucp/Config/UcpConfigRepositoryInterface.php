@@ -20,4 +20,11 @@ interface UcpConfigRepositoryInterface
     public function findMany(array $salesChannelIds): array;
 
     public function save(string $salesChannelId, UcpConfig $config): void;
+
+    /**
+     * The profile domain of every sales channel that stores one, as stored.
+     *
+     * @return array<string, string> profile domain by sales channel id
+     */
+    public function profileDomains(): array;
 }
