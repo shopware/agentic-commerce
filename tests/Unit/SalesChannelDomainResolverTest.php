@@ -19,6 +19,7 @@ use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelD
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Shopware\Storefront\Framework\Routing\RequestTransformer;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolverCacheInvalidator;
 use Symfony\Component\HttpFoundation\Request;
@@ -284,12 +285,106 @@ final class SalesChannelDomainResolverTest extends TestCase
         static::assertNull($resolver->resolveDomainOf('sales-channel-headless'));
     }
 
+    public function testWithoutAMatchingDomainItResolvesTheSalesChannelWhoseProfileDomainTheRequestIsOn(): void
+    {
+        $resolver = new SalesChannelDomainResolver(
+            $this->domainRepository([]),
+            configRepository: $this->profileDomains(['sales-channel-headless' => 'https://frontend.example']),
+        );
+
+        $resolution = $resolver->resolveByAbsoluteUri('https://frontend.example/.well-known/ucp/2026-04-08');
+
+        static::assertNotNull($resolution);
+        static::assertSame('sales-channel-headless', $resolution->salesChannelId);
+        static::assertSame('https://frontend.example', $resolution->baseUrl);
+        static::assertNull($resolution->domainId);
+        static::assertNull($resolution->languageId);
+        static::assertNull($resolution->currencyId);
+    }
+
+    public function testAProfileDomainIsMatchedLikeADomainOnSchemeHostCaseAndDefaultPort(): void
+    {
+        $resolver = new SalesChannelDomainResolver(
+            $this->domainRepository([]),
+            configRepository: $this->profileDomains(['sales-channel-headless' => 'https://Frontend.example/']),
+        );
+
+        static::assertSame('sales-channel-headless', $resolver->resolveByAbsoluteUri('https://frontend.EXAMPLE:443/.well-known/ucp')?->salesChannelId);
+        static::assertNull($resolver->resolveByAbsoluteUri('http://frontend.example/.well-known/ucp'));
+        static::assertNull($resolver->resolveByAbsoluteUri('https://frontend.example:8443/.well-known/ucp'));
+        static::assertNull($resolver->resolveByAbsoluteUri('https://other.example/.well-known/ucp'));
+    }
+
+    public function testADomainOfASalesChannelWinsOverTheProfileDomainOfAnother(): void
+    {
+        $resolver = new SalesChannelDomainResolver(
+            $this->domainRepository([$this->domain('domain-shop', 'sales-channel-shop', 'https://shop.example')]),
+            configRepository: $this->profileDomains(['sales-channel-headless' => 'https://shop.example']),
+        );
+
+        static::assertSame('sales-channel-shop', $resolver->resolveByAbsoluteUri('https://shop.example/.well-known/ucp')?->salesChannelId);
+    }
+
+    public function testAProfileDomainTwoSalesChannelsConfigureResolvesToNeither(): void
+    {
+        $resolver = new SalesChannelDomainResolver(
+            $this->domainRepository([]),
+            configRepository: $this->profileDomains([
+                'sales-channel-a' => 'https://frontend.example',
+                'sales-channel-b' => 'https://FRONTEND.example/',
+            ]),
+        );
+
+        static::assertNull($resolver->resolveByAbsoluteUri('https://frontend.example/.well-known/ucp'));
+    }
+
+    public function testTheLongestProfileDomainTheRequestIsOnWins(): void
+    {
+        $resolver = new SalesChannelDomainResolver(
+            $this->domainRepository([]),
+            configRepository: $this->profileDomains([
+                'sales-channel-root' => 'https://frontend.example',
+                'sales-channel-de' => 'https://frontend.example/de',
+            ]),
+        );
+
+        static::assertSame('sales-channel-de', $resolver->resolveByAbsoluteUri('https://frontend.example/de/ucp/v1/catalog/search')?->salesChannelId);
+        static::assertSame('sales-channel-root', $resolver->resolveByAbsoluteUri('https://frontend.example/.well-known/ucp')?->salesChannelId);
+    }
+
+    public function testTheProfileDomainsAreCachedUnderTheResolverTag(): void
+    {
+        $configRepository = $this->createMock(UcpConfigRepositoryInterface::class);
+        $configRepository->expects(static::once())
+            ->method('profileDomains')
+            ->willReturn(['sales-channel-headless' => 'https://frontend.example']);
+
+        $cached = [];
+        $cache = $this->createMock(TagAwareCacheInterface::class);
+        $cache->method('get')
+            ->willReturnCallback(function (string $key, callable $callback) use (&$cached): array {
+                if (!\array_key_exists($key, $cached)) {
+                    $item = $this->createMock(ItemInterface::class);
+                    $item->expects(static::once())->method('tag')->with(SalesChannelDomainResolver::CACHE_TAG)->willReturnSelf();
+                    $cached[$key] = $callback($item);
+                }
+
+                return $cached[$key];
+            });
+
+        $resolver = new SalesChannelDomainResolver($this->domainRepository([]), $cache, $configRepository);
+
+        static::assertSame('sales-channel-headless', $resolver->resolveByAbsoluteUri('https://frontend.example/.well-known/ucp')?->salesChannelId);
+        static::assertSame('sales-channel-headless', $resolver->resolveByAbsoluteUri('https://frontend.example/ucp/v1')?->salesChannelId);
+    }
+
     public function testCacheInvalidatorSubscribesToDomainWriteEvents(): void
     {
         $events = SalesChannelDomainResolverCacheInvalidator::getSubscribedEvents();
 
         static::assertSame('invalidate', $events['sales_channel_domain.written']);
         static::assertSame('invalidate', $events['sales_channel_domain.deleted']);
+        static::assertSame('invalidate', $events['sales_channel.deleted']);
     }
 
     public function testCacheInvalidatorInvalidatesResolverTag(): void
@@ -319,6 +414,17 @@ final class SalesChannelDomainResolverTest extends TestCase
 
                 return $this->searchResult($domains, $criteria, $context);
             });
+
+        return $repository;
+    }
+
+    /**
+     * @param array<string, string> $profileDomains
+     */
+    private function profileDomains(array $profileDomains): UcpConfigRepositoryInterface
+    {
+        $repository = $this->createMock(UcpConfigRepositoryInterface::class);
+        $repository->method('profileDomains')->willReturn($profileDomains);
 
         return $repository;
     }

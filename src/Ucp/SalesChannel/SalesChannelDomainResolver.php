@@ -14,6 +14,7 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Sorting\FieldSorting;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Storefront\Framework\Routing\RequestTransformer;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Contracts\Cache\ItemInterface;
 use Symfony\Contracts\Cache\TagAwareCacheInterface;
@@ -29,23 +30,54 @@ final class SalesChannelDomainResolver
 
     private const CACHE_KEY_PREFIX = 'swag-agentic-commerce.sales-channel-domain-resolver.';
 
+    private const PROFILE_DOMAINS_CACHE_KEY = self::CACHE_KEY_PREFIX.'profile-domains';
+
     /**
      * @param EntityRepository<SalesChannelDomainCollection> $domainRepository
+     * @param ?UcpConfigRepositoryInterface                  $configRepository null resolves sales channel domains only
      */
     public function __construct(
         private readonly EntityRepository $domainRepository,
         private readonly ?TagAwareCacheInterface $cache = null,
+        private readonly ?UcpConfigRepositoryInterface $configRepository = null,
     ) {
     }
 
+    /**
+     * A sales channel domain first. Only when none matches, the UCP profile domain a sales channel
+     * configures, so a channel without a domain is served on the host its frontend forwards.
+     *
+     * @see docs/shopware-version-differences.md
+     */
     public function resolveByAbsoluteUri(string $absoluteUri, ?Context $context = null): ?SalesChannelResolution
     {
-        $requestUrls = $this->normalizedRequestUrls($absoluteUri);
+        $requestUrls = self::normalizedUrlVariants($absoluteUri);
         if ([] === $requestUrls) {
             return null;
         }
 
-        return $this->resolveFromNormalizedRequestUrls($requestUrls, $this->hostVariantsFromUri($absoluteUri), $context);
+        return $this->resolveFromNormalizedRequestUrls($requestUrls, $this->hostVariantsFromUri($absoluteUri), $context)
+            ?? $this->resolveByProfileDomain($requestUrls);
+    }
+
+    /**
+     * Lower-case scheme and host with its IDN variants, no default port, a trailing slash.
+     *
+     * @return list<string>
+     */
+    public static function normalizedUrlVariants(string $url): array
+    {
+        $scheme = parse_url($url, \PHP_URL_SCHEME);
+        $host = parse_url($url, \PHP_URL_HOST);
+
+        if (!\is_string($scheme) || '' === $scheme || !\is_string($host) || '' === $host) {
+            return [];
+        }
+
+        $port = parse_url($url, \PHP_URL_PORT);
+        $path = (string) (parse_url($url, \PHP_URL_PATH) ?: '/');
+
+        return self::normalizedUrls($scheme, $host, \is_int($port) ? $port : null, $path);
     }
 
     public function resolveByBaseUri(string $baseUri, ?Context $context = null): ?SalesChannelResolution
@@ -80,7 +112,7 @@ final class SalesChannelDomainResolver
             return null;
         }
 
-        $path = $this->normalizePath($path);
+        $path = self::normalizePath($path);
         $bestMatch = null;
         $bestLength = -1;
 
@@ -90,7 +122,7 @@ final class SalesChannelDomainResolver
                 continue;
             }
 
-            $domainPath = $this->normalizePath((string) (parse_url($candidate['url'], \PHP_URL_PATH) ?: '/'));
+            $domainPath = self::normalizePath((string) (parse_url($candidate['url'], \PHP_URL_PATH) ?: '/'));
             $normalizedDomainPath = rtrim($domainPath, '/').'/';
             $normalizedRequestPath = rtrim($path, '/').'/';
             if ('/' !== $normalizedDomainPath && !str_starts_with($normalizedRequestPath, $normalizedDomainPath)) {
@@ -160,7 +192,7 @@ final class SalesChannelDomainResolver
         $candidates = $this->loadDomainCandidates($hostVariants, $context ?? Context::createDefaultContext());
 
         foreach ($candidates as $candidate) {
-            foreach ($this->normalizedDomainUrls($candidate['url']) as $domainUrl) {
+            foreach (self::normalizedUrlVariants($candidate['url']) as $domainUrl) {
                 if (\in_array($domainUrl, $requestUrls, true)) {
                     return $this->resolutionFromCandidate($candidate);
                 }
@@ -171,7 +203,7 @@ final class SalesChannelDomainResolver
         $bestLength = -1;
 
         foreach ($candidates as $candidate) {
-            foreach ($this->normalizedDomainUrls($candidate['url']) as $domainUrl) {
+            foreach (self::normalizedUrlVariants($candidate['url']) as $domainUrl) {
                 foreach ($requestUrls as $requestUrl) {
                     if (!str_starts_with($requestUrl, $domainUrl) || \strlen($domainUrl) <= $bestLength) {
                         continue;
@@ -184,6 +216,63 @@ final class SalesChannelDomainResolver
         }
 
         return $bestMatch;
+    }
+
+    /**
+     * The longest profile domain the request URL starts with, failing closed when more than one
+     * sales channel configures it.
+     *
+     * @param list<string> $requestUrls
+     */
+    private function resolveByProfileDomain(array $requestUrls): ?SalesChannelResolution
+    {
+        $matches = [];
+        $bestLength = -1;
+
+        foreach ($this->profileDomains() as $salesChannelId => $profileDomain) {
+            foreach (self::normalizedUrlVariants($profileDomain) as $profileDomainUrl) {
+                foreach ($requestUrls as $requestUrl) {
+                    $length = \strlen($profileDomainUrl);
+                    if (!str_starts_with($requestUrl, $profileDomainUrl) || $length < $bestLength) {
+                        continue;
+                    }
+
+                    if ($length > $bestLength) {
+                        $matches = [];
+                        $bestLength = $length;
+                    }
+
+                    $matches[$salesChannelId] = $profileDomain;
+                }
+            }
+        }
+
+        $salesChannelId = array_key_first($matches);
+        if (1 !== \count($matches) || null === $salesChannelId) {
+            return null;
+        }
+
+        return new SalesChannelResolution((string) $salesChannelId, rtrim($matches[$salesChannelId], '/'));
+    }
+
+    /**
+     * @return array<string, string> profile domain by sales channel id
+     */
+    private function profileDomains(): array
+    {
+        if (null === $this->configRepository) {
+            return [];
+        }
+
+        if (null === $this->cache) {
+            return $this->configRepository->profileDomains();
+        }
+
+        return $this->cache->get(self::PROFILE_DOMAINS_CACHE_KEY, function (ItemInterface $item): array {
+            $item->tag(self::CACHE_TAG);
+
+            return $this->configRepository?->profileDomains() ?? [];
+        });
     }
 
     /**
@@ -279,50 +368,14 @@ final class SalesChannelDomainResolver
     /**
      * @return list<string>
      */
-    private function normalizedRequestUrls(string $absoluteUri): array
-    {
-        $scheme = parse_url($absoluteUri, \PHP_URL_SCHEME);
-        $host = parse_url($absoluteUri, \PHP_URL_HOST);
-
-        if (!\is_string($scheme) || '' === $scheme || !\is_string($host) || '' === $host) {
-            return [];
-        }
-
-        $port = parse_url($absoluteUri, \PHP_URL_PORT);
-        $path = (string) (parse_url($absoluteUri, \PHP_URL_PATH) ?: '/');
-
-        return $this->normalizedUrls($scheme, $host, \is_int($port) ? $port : null, $path);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function normalizedDomainUrls(string $domainUrl): array
-    {
-        $scheme = parse_url($domainUrl, \PHP_URL_SCHEME);
-        $host = parse_url($domainUrl, \PHP_URL_HOST);
-
-        if (!\is_string($scheme) || '' === $scheme || !\is_string($host) || '' === $host) {
-            return [];
-        }
-
-        $port = parse_url($domainUrl, \PHP_URL_PORT);
-        $path = (string) (parse_url($domainUrl, \PHP_URL_PATH) ?: '/');
-
-        return $this->normalizedUrls($scheme, $host, \is_int($port) ? $port : null, $path);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function normalizedUrls(string $scheme, string $host, ?int $port, string $path): array
+    private static function normalizedUrls(string $scheme, string $host, ?int $port, string $path): array
     {
         $scheme = strtolower($scheme);
-        $path = $this->normalizePath($path);
-        $portPart = $this->normalizePort($scheme, $port);
+        $path = self::normalizePath($path);
+        $portPart = self::normalizePort($scheme, $port);
         $urls = [];
 
-        foreach ($this->hostVariants($host) as $hostVariant) {
+        foreach (self::hostVariants($host) as $hostVariant) {
             $urls[] = rtrim($scheme.'://'.$hostVariant.$portPart.$path, '/').'/';
         }
 
@@ -339,13 +392,13 @@ final class SalesChannelDomainResolver
             return [];
         }
 
-        return $this->hostVariants($host);
+        return self::hostVariants($host);
     }
 
     /**
      * @return list<string>
      */
-    private function hostVariants(string $host): array
+    private static function hostVariants(string $host): array
     {
         $host = strtolower(trim($host));
         $variants = [$host];
@@ -365,7 +418,7 @@ final class SalesChannelDomainResolver
         return array_values(array_unique($variants));
     }
 
-    private function normalizePath(string $path): string
+    private static function normalizePath(string $path): string
     {
         if ('' === $path || '/' === $path) {
             return '/';
@@ -374,7 +427,7 @@ final class SalesChannelDomainResolver
         return '/'.ltrim($path, '/');
     }
 
-    private function normalizePort(string $scheme, ?int $port): string
+    private static function normalizePort(string $scheme, ?int $port): string
     {
         if (null === $port || ('http' === $scheme && 80 === $port) || ('https' === $scheme && 443 === $port)) {
             return '';
