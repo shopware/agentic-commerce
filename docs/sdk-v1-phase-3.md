@@ -17,8 +17,11 @@ M6 has three conditions. As of 2026-12-09:
 | Acceptance green on every supported Shopware | Met on SDK `1.0.0-beta12`: 6.5.8, 6.6.x, 6.7.14.x and trunk in the CI of https://github.com/shopware/agentic-commerce/pull/468.                                                               |
 | Conformance agent grades the plugin A        | Met for both served versions, 2026-08-25 and 2026-04-08, with the per-version MCP route of T7 (agent commit `58daea2`, signature policy `strict`). It has to be run again on the `1.0.0` pin. |
 
-`v2.0.0-beta.1` is the pre-release of this state, built from `feature/sdk-v1` on SDK `1.0.0-beta12`
-(see [Pre-releases for testing](releasing.md#pre-releases-for-testing)).
+[`v2.0.0-beta.2`](https://github.com/shopware/agentic-commerce/releases/tag/v2.0.0-beta.2) is the
+pre-release of this state, built from `feature/sdk-v1` on SDK `1.0.0-beta12` (see
+[Pre-releases for testing](releasing.md#pre-releases-for-testing)). `v2.0.0-beta.1` was never
+published: its install test expected the tag's spelling of the version instead of the one Shopware
+records.
 
 ## 1. SDK: finish v1
 
