@@ -165,6 +165,11 @@ final class UcpSetupCommand extends Command
             $config,
             $keys,
             array_map(static fn (SalesChannelDomainView $domain): array => $domain->jsonSerialize(), $channel->domains),
+            otherChannels: UcpConfigValidator::otherChannels(
+                $salesChannelId,
+                $this->salesChannelViewProvider->all(Context::createDefaultContext()),
+                $this->configService->profileDomains(),
+            ),
         );
         $this->renderFindings($io, $findings);
 

@@ -161,6 +161,14 @@ final class UcpConfigService
         return $config;
     }
 
+    /**
+     * @return array<string, string> profile domain by sales channel id, for every channel that sets one
+     */
+    public function profileDomains(): array
+    {
+        return $this->repository->profileDomains();
+    }
+
     private function isEligible(string $salesChannelId): bool
     {
         return null === $this->salesChannelTypeResolver

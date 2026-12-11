@@ -7,13 +7,17 @@ namespace Swag\AgenticCommerce\Ucp\Config\Validation;
 use Shopware\Core\Framework\Log\Package;
 use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainView;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelView;
 
 /**
  * Health checks for a sales channel's UCP configuration.
  *
  * This is deliberately a pure function of its inputs — the config, the channel's
- * signing keys and its storefront domains — so it is trivially testable and has
- * no I/O. The command layer gathers those inputs and renders the findings.
+ * signing keys, its storefront domains and the URLs other channels claim — so it is
+ * trivially testable and has no I/O. The command layer gathers those inputs and
+ * renders the findings.
  *
  * It complements (does not duplicate) the schema validation in
  * {@see UcpConfig::fromArray()}: that rejects malformed values at save time,
@@ -21,6 +25,8 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
  * see — weak-but-valid settings, missing keys, "exposed but nothing works", and
  * unresolvable discovery domains. Findings for an inactive channel are advisory
  * (INFO) because nothing is exposed yet.
+ *
+ * @phpstan-type OtherChannel array{id: string, name: string, profileDomain: string|null, domainUrls: list<string>}
  *
  * @internal
  */
@@ -30,8 +36,36 @@ class UcpConfigValidator
     public const KEY_EXPIRY_WARNING_DAYS = 14;
 
     /**
-     * @param list<array<string, mixed>> $signingKeys keys as returned by UcpSigningKeyService::all()
-     * @param array<mixed>               $domains     the channel's storefront domains ([['url' => ...], ...])
+     * The URLs every sales channel but the validated one claims, for {@see validate()}.
+     *
+     * @param list<SalesChannelView> $channels
+     * @param array<string, string>  $profileDomains profile domain by sales channel id
+     *
+     * @return list<OtherChannel>
+     */
+    public static function otherChannels(string $salesChannelId, array $channels, array $profileDomains): array
+    {
+        $others = [];
+        foreach ($channels as $channel) {
+            if ($channel->id === $salesChannelId) {
+                continue;
+            }
+
+            $others[] = [
+                'id' => $channel->id,
+                'name' => $channel->name ?? '',
+                'profileDomain' => $profileDomains[$channel->id] ?? null,
+                'domainUrls' => array_map(static fn (SalesChannelDomainView $domain): string => $domain->url, $channel->domains),
+            ];
+        }
+
+        return $others;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $signingKeys   keys as returned by UcpSigningKeyService::all()
+     * @param array<mixed>               $domains       the channel's storefront domains ([['url' => ...], ...])
+     * @param list<OtherChannel>         $otherChannels see {@see otherChannels()}
      *
      * @return list<Finding>
      */
@@ -42,6 +76,7 @@ class UcpConfigValidator
         array $signingKeys,
         array $domains,
         ?\DateTimeImmutable $now = null,
+        array $otherChannels = [],
     ): array {
         $now ??= new \DateTimeImmutable();
 
@@ -66,6 +101,7 @@ class UcpConfigValidator
         $this->checkSigningKeys($signingKeys, $salesChannelId, $now, $add);
         $this->checkExposureReadiness($config, $add);
         $this->checkProfileDomain($config, $domains, $add);
+        $this->checkProfileDomainClaims($config, $otherChannels, $add);
         $this->checkPathPrefixedDomains($domains, $add);
         $this->checkIdempotency($config, $salesChannelId, $add);
         $this->checkEmbedded($config, $salesChannelId, $add);
@@ -166,19 +202,35 @@ class UcpConfigValidator
      */
     private function checkProfileDomain(UcpConfig $config, array $domains, callable $add): void
     {
-        if ([] === $domains) {
+        $profileDomain = $config->profileDomain;
+        $hasProfileDomain = null !== $profileDomain && '' !== $profileDomain;
+
+        if ([] === $domains && $hasProfileDomain) {
             $add(
-                Severity::Error,
+                Severity::Warning,
                 'no_storefront_domain',
-                'The sales channel has no storefront domain, so /.well-known/ucp cannot build a canonical profile URL.',
-                'Add a domain to the sales channel in the Administration.',
+                \sprintf(
+                    'The sales channel has no storefront domain, so UCP is served on its profile domain %s only. Shopware answers there only when the frontend on that host forwards /.well-known/ucp, /.well-known/ucp/<version>, /ucp/ and the other enabled UCP routes to Shopware with the Host header, or an X-Forwarded-Host from a trusted proxy, set to that host: request signatures cover it.',
+                    $profileDomain,
+                ),
+                'Forward the UCP routes from the frontend, or add a domain to the sales channel in the Administration.',
             );
 
             return;
         }
 
-        $profileDomain = $config->profileDomain;
-        if (null === $profileDomain || '' === $profileDomain) {
+        if ([] === $domains) {
+            $add(
+                Severity::Error,
+                'no_storefront_domain',
+                'The sales channel has no storefront domain, so /.well-known/ucp cannot build a canonical profile URL.',
+                'Add a domain to the sales channel in the Administration, or set a profile domain the frontend forwards: bin/console ucp:config:set --profile-domain=<URL>.',
+            );
+
+            return;
+        }
+
+        if (!$hasProfileDomain) {
             return;
         }
 
@@ -197,9 +249,70 @@ class UcpConfigValidator
         $add(
             Severity::Warning,
             'profile_domain_unmatched',
-            \sprintf('profileDomain "%s" is not one of this channel\'s storefront domains; discovery may advertise an unreachable profile URL.', $profileDomain),
+            \sprintf('profileDomain "%s" is not one of this channel\'s storefront domains; its profile URL answers only when the frontend on that host forwards /.well-known/ucp and the other enabled UCP routes to Shopware with the Host header set to that host.', $profileDomain),
             'Set profileDomain to one of the channel\'s domains in the Administration, or clear it to use the default.',
         );
+    }
+
+    /**
+     * Mirrors {@see SalesChannelDomainResolver::resolveByAbsoluteUri()}: a sales channel domain wins
+     * over a profile domain, and a profile domain two channels configure resolves to neither.
+     *
+     * @param list<OtherChannel> $otherChannels
+     */
+    private function checkProfileDomainClaims(UcpConfig $config, array $otherChannels, callable $add): void
+    {
+        $profileDomain = $config->profileDomain;
+        if (null === $profileDomain || '' === $profileDomain) {
+            return;
+        }
+
+        $profileDomainUrls = SalesChannelDomainResolver::normalizedUrlVariants($profileDomain);
+
+        foreach ($otherChannels as $other) {
+            $otherProfileDomain = $other['profileDomain'];
+            if (null !== $otherProfileDomain && [] !== array_intersect($profileDomainUrls, SalesChannelDomainResolver::normalizedUrlVariants($otherProfileDomain))) {
+                $add(
+                    Severity::Error,
+                    'profile_domain_duplicate',
+                    \sprintf('Sales channel "%s" (%s) configures the same profile domain %s, so UCP requests on it are served for neither channel.', $other['name'], $other['id'], $profileDomain),
+                    'Give each sales channel its own profile domain.',
+                );
+            }
+
+            $domainUrl = self::domainUnder($profileDomainUrls, $other['domainUrls']);
+            if (null !== $domainUrl) {
+                $add(
+                    Severity::Error,
+                    'profile_domain_is_another_channels_domain',
+                    \sprintf('The profile domain %s is on %s, a domain of sales channel "%s" (%s). A sales channel domain wins, so UCP requests there are served for that channel, not this one.', $profileDomain, $domainUrl, $other['name'], $other['id']),
+                    'Set a profile domain that no other sales channel has as a domain.',
+                );
+            }
+        }
+    }
+
+    /**
+     * The first domain the profile domain lies on, whatever the scheme of either.
+     *
+     * @param list<string> $profileDomainUrls
+     * @param list<string> $domainUrls
+     */
+    private static function domainUnder(array $profileDomainUrls, array $domainUrls): ?string
+    {
+        $withoutScheme = static fn (string $url): string => (string) preg_replace('#^[a-z][a-z0-9+.-]*://#', '', $url);
+
+        foreach ($domainUrls as $domainUrl) {
+            foreach (SalesChannelDomainResolver::normalizedUrlVariants($domainUrl) as $domainUrlVariant) {
+                foreach ($profileDomainUrls as $profileDomainUrl) {
+                    if (str_starts_with($withoutScheme($profileDomainUrl), $withoutScheme($domainUrlVariant))) {
+                        return $domainUrl;
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
