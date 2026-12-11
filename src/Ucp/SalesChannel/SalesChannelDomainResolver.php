@@ -247,12 +247,13 @@ final class SalesChannelDomainResolver
             }
         }
 
-        $salesChannelId = array_key_first($matches);
-        if (1 !== \count($matches) || null === $salesChannelId) {
+        if (1 !== \count($matches)) {
             return null;
         }
 
-        return new SalesChannelResolution((string) $salesChannelId, rtrim($matches[$salesChannelId], '/'));
+        $salesChannelId = (string) array_key_first($matches);
+
+        return new SalesChannelResolution($salesChannelId, rtrim($matches[$salesChannelId], '/'));
     }
 
     /**
@@ -260,18 +261,19 @@ final class SalesChannelDomainResolver
      */
     private function profileDomains(): array
     {
-        if (null === $this->configRepository) {
+        $configRepository = $this->configRepository;
+        if (null === $configRepository) {
             return [];
         }
 
         if (null === $this->cache) {
-            return $this->configRepository->profileDomains();
+            return $configRepository->profileDomains();
         }
 
-        return $this->cache->get(self::PROFILE_DOMAINS_CACHE_KEY, function (ItemInterface $item): array {
+        return $this->cache->get(self::PROFILE_DOMAINS_CACHE_KEY, static function (ItemInterface $item) use ($configRepository): array {
             $item->tag(self::CACHE_TAG);
 
-            return $this->configRepository?->profileDomains() ?? [];
+            return $configRepository->profileDomains();
         });
     }
 

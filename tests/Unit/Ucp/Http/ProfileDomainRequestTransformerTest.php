@@ -101,7 +101,9 @@ final class ProfileDomainRequestTransformerTest extends TestCase
     private function refusingInner(): RequestTransformerInterface
     {
         $inner = $this->createMock(RequestTransformerInterface::class);
-        $inner->method('transform')->willReturnCallback(static fn (Request $request): never => throw new SalesChannelMappingException($request->getUri()));
+        $inner->method('transform')->willReturnCallback(static function (Request $request): Request {
+            throw new SalesChannelMappingException($request->getUri());
+        });
 
         return $inner;
     }
