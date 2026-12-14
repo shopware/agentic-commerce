@@ -45,8 +45,10 @@ final class UcpSetupChannelLoader
         $criteria->addFields(['name', 'active', 'maintenance', 'domains.url']);
 
         $entities = $this->salesChannelRepository->search($criteria, $context)->getEntities();
-        /** @var list<string> $ids */
-        $ids = array_values($entities->getIds());
+        $ids = [];
+        foreach ($entities as $entity) {
+            $ids[] = $entity->getUniqueIdentifier();
+        }
         $classifications = $this->salesChannelTypeResolver->resolveMany($ids);
 
         $channels = [];
