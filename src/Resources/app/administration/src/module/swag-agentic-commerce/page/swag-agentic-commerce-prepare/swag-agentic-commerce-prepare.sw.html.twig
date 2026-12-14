@@ -1,0 +1,206 @@
+{% block swag_agentic_commerce_prepare %}
+<sw-page class="swag-agentic-commerce-prepare">
+    <template #smart-bar-header>
+        <h2>{{ $t('swag-agentic-commerce.prepare.pageTitle') }}</h2>
+    </template>
+
+    <template #content>
+        <div class="swag-agentic-commerce__container swag-agentic-commerce__container--page">
+
+            <sw-card v-if="phase === PHASE.LOADING" class="swag-agentic-commerce__flat-card" is-loading>
+                <div class="swag-agentic-commerce__state" />
+            </sw-card>
+
+            <sw-card v-else-if="phase === PHASE.LOAD_ERROR" class="swag-agentic-commerce__flat-card">
+                <div class="swag-agentic-commerce__state">
+                    <sw-alert variant="error" class="swag-agentic-commerce__load-error">
+                        {{ $t('swag-agentic-commerce.overview.loadError') }}
+                    </sw-alert>
+                    <sw-button size="small" @click="loadCandidates">
+                        {{ $t('swag-agentic-commerce.overview.retry') }}
+                    </sw-button>
+                </div>
+            </sw-card>
+
+            <sw-card v-else-if="phase === PHASE.NOTHING_TO_DO" class="swag-agentic-commerce__flat-card">
+                <div class="swag-agentic-commerce__state">
+                    <div class="swag-agentic-commerce__state-icon">
+                        <sw-icon name="regular-checkmark" size="20px" />
+                    </div>
+                    <h3 class="swag-agentic-commerce__state-title">{{ $t('swag-agentic-commerce.overview.statusReady') }}</h3>
+                    <sw-button class="swag-agentic-commerce__state-action" variant="primary" size="small" @click="backToOverview">
+                        {{ $t('swag-agentic-commerce.prepare.backToOverview') }}
+                    </sw-button>
+                </div>
+            </sw-card>
+
+            <sw-card v-else-if="phase === PHASE.REVIEW" class="swag-agentic-commerce__flat-card">
+                <div class="swag-agentic-commerce__review">
+                    <div class="swag-agentic-commerce__review-section">
+                        <div class="swag-agentic-commerce__review-header">
+                            <h3 class="swag-agentic-commerce__card-title">
+                                {{ $tc('swag-agentic-commerce.prepare.title', candidates.length, { count: candidates.length }) }}
+                            </h3>
+                            <p class="swag-agentic-commerce__card-subtitle">{{ $t('swag-agentic-commerce.prepare.subtitle') }}</p>
+                        </div>
+
+                        <div class="swag-agentic-commerce__selection">
+                            <div class="swag-agentic-commerce__selection-summary">
+                                <div class="swag-agentic-commerce__tile swag-agentic-commerce__tile--neutral">
+                                    <sw-icon name="regular-storefront" size="24px" />
+                                </div>
+                                <div class="swag-agentic-commerce__selection-text">
+                                    <span v-if="!hasSingleCandidate" class="swag-agentic-commerce__selection-count">
+                                        {{ $t('swag-agentic-commerce.prepare.selectedCount', { selected: selectedIds.length, total: candidates.length }) }}
+                                    </span>
+                                    <span class="swag-agentic-commerce__selection-names">{{ selectedNames || $t('swag-agentic-commerce.prepare.noneSelected') }}</span>
+                                </div>
+                                <a
+                                    v-if="!hasSingleCandidate"
+                                    class="swag-agentic-commerce__selection-toggle"
+                                    data-testid="swag-agentic-commerce__selection-toggle"
+                                    @click.prevent="toggleSelectionExpanded"
+                                >
+                                    {{ isSelectionExpanded ? $t('swag-agentic-commerce.prepare.hideSelection') : $t('swag-agentic-commerce.prepare.changeSelection') }}
+                                </a>
+                            </div>
+
+                            <div v-if="isSelectionExpanded" class="swag-agentic-commerce__selection-grid">
+                                <div class="swag-agentic-commerce__selection-search">
+                                    <sw-text-field
+                                        :value="searchTerm"
+                                        :placeholder="$t('swag-agentic-commerce.prepare.searchPlaceholder')"
+                                        @update:value="onSearch"
+                                        @input="onSearch"
+                                        @change="onSearch"
+                                    />
+                                </div>
+                                <div class="swag-agentic-commerce__selection-row swag-agentic-commerce__selection-row--header">
+                                    <div class="swag-agentic-commerce__selection-check">
+                                        <sw-checkbox-field :value="allFilteredSelected" @update:value="setAllFilteredSelected" @change="setAllFilteredSelected" />
+                                    </div>
+                                    <div class="swag-agentic-commerce__selection-cell">{{ $t('swag-agentic-commerce.prepare.columnSalesChannel') }}</div>
+                                </div>
+                                <div
+                                    v-for="candidate in filteredCandidates"
+                                    :key="candidate.salesChannelId"
+                                    class="swag-agentic-commerce__selection-row"
+                                    :class="{ 'swag-agentic-commerce__selection-row--selected': selection[candidate.salesChannelId] === true }"
+                                >
+                                    <div class="swag-agentic-commerce__selection-check">
+                                        <sw-checkbox-field
+                                            :value="selection[candidate.salesChannelId] === true"
+                                            @update:value="(checked) => setSelected(candidate.salesChannelId, checked)"
+                                            @change="(checked) => setSelected(candidate.salesChannelId, checked)"
+                                        />
+                                    </div>
+                                    <div class="swag-agentic-commerce__selection-cell">
+                                        <span>{{ candidate.name }}</span>
+                                        <swag-agentic-commerce-findings :findings="candidate.hints" />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="swag-agentic-commerce__improvements">
+                        <h4 class="swag-agentic-commerce__improvements-title">{{ $t('swag-agentic-commerce.prepare.improvementsTitle') }}</h4>
+                        <div class="swag-agentic-commerce__improvement">
+                            <div class="swag-agentic-commerce__improvement-heading">
+                                <span class="swag-agentic-commerce__improvement-icon">
+                                    <sw-icon name="regular-copy" size="16px" />
+                                </span>
+                                {{ $t('swag-agentic-commerce.prepare.improvementCatalogTitle') }}
+                            </div>
+                            <p class="swag-agentic-commerce__improvement-text">{{ $t('swag-agentic-commerce.prepare.improvementCatalogText') }}</p>
+                        </div>
+                        <div class="swag-agentic-commerce__improvement">
+                            <div class="swag-agentic-commerce__improvement-heading">
+                                <span class="swag-agentic-commerce__improvement-icon">
+                                    <sw-icon name="regular-files" size="16px" />
+                                </span>
+                                {{ $t('swag-agentic-commerce.prepare.improvementFilesTitle') }}
+                            </div>
+                            <p class="swag-agentic-commerce__improvement-text">{{ $t('swag-agentic-commerce.prepare.improvementFilesText') }}</p>
+                        </div>
+                    </div>
+
+                    <p class="swag-agentic-commerce__footnote">{{ $t('swag-agentic-commerce.prepare.footnote') }}</p>
+                </div>
+
+                <div class="swag-agentic-commerce__card-footer">
+                    <sw-button
+                        variant="primary"
+                        :disabled="selectedIds.length === 0"
+                        data-testid="swag-agentic-commerce__improve"
+                        @click="improve"
+                    >
+                        {{ $t('swag-agentic-commerce.prepare.improveButton') }}
+                    </sw-button>
+                </div>
+            </sw-card>
+
+            <sw-card v-else-if="phase === PHASE.APPLYING" class="swag-agentic-commerce__flat-card">
+                <div class="swag-agentic-commerce__state">
+                    <span class="swag-agentic-commerce__spinner" role="progressbar" />
+                    <h3 class="swag-agentic-commerce__state-title">
+                        {{ $tc('swag-agentic-commerce.prepare.applyingTitle', progress.total, { count: progress.total }) }}
+                    </h3>
+                    <p class="swag-agentic-commerce__state-text">{{ $t('swag-agentic-commerce.prepare.applyingText') }}</p>
+                    <p class="swag-agentic-commerce__state-text">{{ $t('swag-agentic-commerce.prepare.applyingProgress', { done: progress.done, total: progress.total }) }}</p>
+                </div>
+            </sw-card>
+
+            <sw-card v-else-if="phase === PHASE.RESULTS && showSuccessOnly" class="swag-agentic-commerce__flat-card">
+                <div class="swag-agentic-commerce__state" data-testid="swag-agentic-commerce__success">
+                    <div class="swag-agentic-commerce__state-icon">
+                        <sw-icon name="regular-checkmark" size="20px" />
+                    </div>
+                    <h3 class="swag-agentic-commerce__state-title">
+                        {{ $tc('swag-agentic-commerce.prepare.successTitle', results.length, { count: results.length }) }}
+                    </h3>
+                    <p class="swag-agentic-commerce__state-text">{{ $t('swag-agentic-commerce.prepare.successText') }}</p>
+                    <sw-button class="swag-agentic-commerce__state-action" variant="primary" size="small" @click="backToOverview">
+                        {{ $t('swag-agentic-commerce.prepare.backToOverview') }}
+                    </sw-button>
+                </div>
+            </sw-card>
+
+            <sw-card v-else-if="phase === PHASE.RESULTS" class="swag-agentic-commerce__flat-card">
+                <div class="swag-agentic-commerce__review">
+                    <h3 class="swag-agentic-commerce__card-title">{{ $t('swag-agentic-commerce.prepare.resultsTitle') }}</h3>
+
+                    <sw-alert v-if="applyError" variant="error" class="swag-agentic-commerce__apply-error">
+                        {{ $tc('swag-agentic-commerce.prepare.applyError', unsentIds.length, { count: unsentIds.length }) }}
+                    </sw-alert>
+
+                    <ul class="swag-agentic-commerce__result-list" data-testid="swag-agentic-commerce__results">
+                        <li
+                            v-for="result in [...groupedResults.failed, ...groupedResults.withWarnings, ...groupedResults.successful]"
+                            :key="result.salesChannelId"
+                            class="swag-agentic-commerce__result-item"
+                            :class="`swag-agentic-commerce__result-item--${result.status}`"
+                        >
+                            <a class="swag-agentic-commerce__result-name" @click.prevent="openSalesChannel(result.salesChannelId)">{{ channelName(result.salesChannelId) }}</a>
+                            <span class="swag-agentic-commerce__result-status">{{ $t(`swag-agentic-commerce.prepare.resultStatus.${result.status}`) }}</span>
+                            <swag-agentic-commerce-findings :findings="result.findings" :sales-channel-id="result.salesChannelId" />
+                        </li>
+                    </ul>
+                </div>
+
+                <div class="swag-agentic-commerce__card-footer">
+                    <sw-button v-if="applyError" @click="reloadStatus">
+                        {{ $t('swag-agentic-commerce.prepare.reloadStatus') }}
+                    </sw-button>
+                    <sw-button v-if="failedIds.length > 0" variant="secondary" @click="retryFailed">
+                        {{ $t('swag-agentic-commerce.prepare.retryFailed') }}
+                    </sw-button>
+                    <sw-button variant="primary" @click="backToOverview">
+                        {{ $t('swag-agentic-commerce.prepare.backToOverview') }}
+                    </sw-button>
+                </div>
+            </sw-card>
+        </div>
+    </template>
+</sw-page>
+{% endblock %}

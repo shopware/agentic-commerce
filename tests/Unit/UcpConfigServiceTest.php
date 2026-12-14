@@ -460,6 +460,11 @@ final class RecordingAgenticFilesCoreBridge implements AgenticFilesCoreBridgeInt
     public function syncActiveUcpSalesChannels(): void
     {
     }
+
+    public function describeForSalesChannels(array $salesChannelIds): array
+    {
+        return [];
+    }
 }
 
 /**

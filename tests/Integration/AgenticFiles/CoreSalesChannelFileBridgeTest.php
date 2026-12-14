@@ -160,6 +160,30 @@ final class CoreSalesChannelFileBridgeTest extends TestCase
         static::assertNull($files[2]['template_overrides']);
     }
 
+    public function testItDescribesTheStateOfEachAgenticFile(): void
+    {
+        $bridge = new CoreSalesChannelFileBridge($this->connection, new CoreSalesChannelFileFeature());
+        $bridge->initializeForSalesChannel($this->salesChannelId);
+        $this->connection->update('sales_channel_file', ['enabled' => 0], [
+            'sales_channel_id' => Uuid::fromHexToBytes($this->salesChannelId),
+            'file_family' => 'agentic',
+            'file_name' => 'llms.txt',
+        ]);
+        $this->connection->delete('sales_channel_file', [
+            'sales_channel_id' => Uuid::fromHexToBytes($this->salesChannelId),
+            'file_family' => 'agentic',
+            'file_name' => 'agents.md',
+        ]);
+        $untouchedId = Uuid::randomHex();
+
+        $states = $bridge->describeForSalesChannels([$this->salesChannelId, $untouchedId, 'not-an-id']);
+
+        static::assertSame([
+            $this->salesChannelId => ['llms.txt' => 'disabled', 'agents.md' => 'missing', '.well-known/ai-catalog.json' => 'enabled'],
+            $untouchedId => ['llms.txt' => 'missing', 'agents.md' => 'missing', '.well-known/ai-catalog.json' => 'missing'],
+        ], $states);
+    }
+
     private function setFileSettings(bool $enabled): void
     {
         $this->connection->update('sales_channel_file', [
