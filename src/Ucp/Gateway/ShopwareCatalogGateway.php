@@ -19,6 +19,7 @@ use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
+use Swag\AgenticCommerce\Ucp\SalesChannel\LocalePreference;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Symfony\Component\HttpFoundation\Request;
 use Ucp\Sdk\Domain\Catalog\InputCorrelation;
@@ -55,9 +56,9 @@ final class ShopwareCatalogGateway
     /**
      * @return list<Product>
      */
-    public function search(string $query, ?int $limit, RequestContext $requestContext): array
+    public function search(string $query, ?int $limit, RequestContext $requestContext, ?LocalePreference $preference = null): array
     {
-        $context = $this->contextResolver->resolve($this->contextTokenGenerator->generate(), $requestContext);
+        $context = $this->contextResolver->resolveTransient($this->contextTokenGenerator->generate(), $requestContext, $preference);
         $limit = $this->requestLimit($limit ?? self::DEFAULT_SEARCH_LIMIT, $context->getSalesChannelId());
         $criteria = new Criteria();
         $criteria->setLimit($limit);
@@ -95,9 +96,9 @@ final class ShopwareCatalogGateway
      *
      * @return list<Product>
      */
-    public function lookup(array $ids, RequestContext $requestContext): array
+    public function lookup(array $ids, RequestContext $requestContext, ?LocalePreference $preference = null): array
     {
-        $context = $this->contextResolver->resolve($this->contextTokenGenerator->generate(), $requestContext);
+        $context = $this->contextResolver->resolveTransient($this->contextTokenGenerator->generate(), $requestContext, $preference);
         // An id asked for twice is one question, and answers with one input.
         $ids = \array_slice(array_values(array_unique($ids)), 0, $this->configService->getConfig($context->getSalesChannelId())->catalogResultLimit);
         if ([] === $ids) {
@@ -156,9 +157,9 @@ final class ShopwareCatalogGateway
     /**
      * @throws ResourceNotFoundException when the sales channel has no such product
      */
-    public function getProduct(string $id, RequestContext $requestContext): Product
+    public function getProduct(string $id, RequestContext $requestContext, ?LocalePreference $preference = null): Product
     {
-        $context = $this->contextResolver->resolve($this->contextTokenGenerator->generate(), $requestContext);
+        $context = $this->contextResolver->resolveTransient($this->contextTokenGenerator->generate(), $requestContext, $preference);
 
         // ProductDetailRoute resolves a parent itself, through findBestVariant(), which orders by
         // availability and price with no tiebreaker -- so a product whose variants share a price
