@@ -51,7 +51,7 @@ trait BuildsSetupChannelLoader
         $repository = $this->createMock(EntityRepository::class);
         $repository->method('search')->willReturnCallback(function (Criteria $criteria) use ($entities): EntitySearchResult {
             $ids = $criteria->getIds();
-            $matching = [] === $ids ? $entities : array_intersect_key($entities, array_flip(array_map('strval', $ids)));
+            $matching = [] === $ids ? $entities : array_intersect_key($entities, array_flip(array_filter($ids, \is_string(...))));
             $result = $this->createMock(EntitySearchResult::class);
             $result->method('getEntities')->willReturn(new EntityCollection(array_values($matching)));
 
@@ -59,7 +59,7 @@ trait BuildsSetupChannelLoader
         });
         $repository->method('searchIds')->willReturnCallback(function (Criteria $criteria) use ($entities): IdSearchResult {
             $result = $this->createMock(IdSearchResult::class);
-            $result->method('getIds')->willReturn(array_values(array_intersect(array_map('strval', $criteria->getIds()), array_keys($entities))));
+            $result->method('getIds')->willReturn(array_values(array_intersect(array_filter($criteria->getIds(), \is_string(...)), array_keys($entities))));
 
             return $result;
         });
