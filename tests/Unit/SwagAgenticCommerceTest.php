@@ -106,7 +106,7 @@ final class SwagAgenticCommerceTest extends TestCase
         foreach (['ucp-php-sdk/core', 'ucp-php-sdk/symfony-bundle'] as $package) {
             self::assertArrayHasKey($package, $require, \sprintf('%s has to stay required.', $package));
             self::assertMatchesRegularExpression(
-                '/^\d+\.\d+\.\d+(-(alpha|beta|RC)\d+)?$/',
+                '/^\d+\.\d+\.\d+(-(alpha|beta|RC|rc)\d+)?$/',
                 (string) $require[$package],
                 'An exact version is the only constraint that cannot hand a shop an SDK we never tested.',
             );
