@@ -1,5 +1,6 @@
 # next version
 
+- _Save_ on a product feed channel waits until the feed settings have loaded. Until now, a quick click on _Save_ right after opening the channel could store it without the required return policy URL.
 - Offer a _Meta catalog (XML)_ template for the product feed of Agentic Commerce sales channels, to add as a scheduled data feed in Meta Commerce Manager. The feed uses Meta's own values, such as `in stock` and `out of stock`, and keeps sold-out products as `out of stock`, because Meta removes every product a feed no longer contains. It lists variants instead of their parent products, grouped by `item_group_id`, and the new _Meta settings_ card sets which property groups provide gender, age group and condition. The feed sends no `google_product_category`, `fb_product_category`, `shipping`, `native_commerce` or `checkout_url`. Applying the _Google Shopping (XML)_ or _OpenAI (JSONL)_ template now switches variant rows off, so a feed moved away from Meta lists parent products again.
 
 # 1.5.0
