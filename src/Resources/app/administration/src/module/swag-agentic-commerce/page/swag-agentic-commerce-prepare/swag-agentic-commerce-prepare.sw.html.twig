@@ -73,7 +73,11 @@
                                         @update:value="onSearch"
                                         @input="onSearch"
                                         @change="onSearch"
-                                    />
+                                    >
+                                        <template #suffix>
+                                            <sw-icon name="regular-search" size="16px" />
+                                        </template>
+                                    </sw-text-field>
                                 </div>
                                 <div class="swag-agentic-commerce__selection-row swag-agentic-commerce__selection-row--header">
                                     <div class="swag-agentic-commerce__selection-check">

@@ -72,7 +72,11 @@
                                         :model-value="searchTerm"
                                         :placeholder="$t('swag-agentic-commerce.prepare.searchPlaceholder')"
                                         @update:model-value="onSearch"
-                                    />
+                                    >
+                                        <template #suffix>
+                                            <mt-icon name="regular-search" size="16px" />
+                                        </template>
+                                    </mt-text-field>
                                 </div>
                                 <div class="swag-agentic-commerce__selection-row swag-agentic-commerce__selection-row--header">
                                     <div class="swag-agentic-commerce__selection-check">
