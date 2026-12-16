@@ -43,6 +43,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutLegalLinkBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManagerInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
+use Swag\AgenticCommerce\Ucp\Checkout\CompletionPath;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\AbstractCompletionPaymentApplier;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentException;
@@ -214,7 +215,7 @@ final class CheckoutCompleterTest extends TestCase
         $completionStore->method('completedOrderId')->willReturn(null);
         $completionStore->expects(static::once())
             ->method('complete')
-            ->with(self::CHECKOUT_ID, self::ORDER_ID)
+            ->with(self::CHECKOUT_ID, self::ORDER_ID, CompletionPath::Agent)
             ->willReturnCallback(static function () use (&$saveCount, &$saveCountAtCompletionRow): void {
                 $saveCountAtCompletionRow = $saveCount;
             });
