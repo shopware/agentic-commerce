@@ -33,7 +33,7 @@ use Shopware\Core\Framework\Log\Package;
 #[Package('discovery')]
 final class ValidatingProductExportFileHandler implements ProductExportFileHandlerInterface
 {
-    private const LOGGED_ERRORS = 5;
+    private const MAX_LOGGED_ERRORS = 5;
 
     /**
      * @param EntityRepository<\Shopware\Core\Content\ProductExport\ProductExportCollection> $productExportRepository
@@ -86,6 +86,7 @@ final class ValidatingProductExportFileHandler implements ProductExportFileHandl
         try {
             $this->fileSystem->delete($partialFilePath);
         } catch (UnableToDeleteFile) {
+            // The next run's first batch overwrites the partial file, and it is never served, so a leftover is harmless.
         }
 
         $this->logger->error('Scheduled product export {fileName} failed validation and was not published.', [
@@ -102,7 +103,7 @@ final class ValidatingProductExportFileHandler implements ProductExportFileHandl
                         array_filter($error->getErrorMessages(), static fn (mixed $message): bool => $message instanceof ErrorMessage),
                     )),
                 ],
-                \array_slice($errors, 0, self::LOGGED_ERRORS),
+                \array_slice($errors, 0, self::MAX_LOGGED_ERRORS),
             ),
         ]);
 

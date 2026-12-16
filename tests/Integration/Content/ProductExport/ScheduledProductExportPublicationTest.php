@@ -140,15 +140,19 @@ final class ScheduledProductExportPublicationTest extends TestCase
     }
 
     /**
-     * 6.5 core's ProductExportEventListener deletes the published file on the isRunning write that starts
-     * every scheduled run; 6.6 exempts that write, so only from 6.6 on is there a previous file to keep.
+     * Core's ProductExportEventListener deletes the published file on the isRunning write that starts every
+     * scheduled run, until 6.7.6.0 (shopware/shopware#12977) and 6.6.10.11 (backport shopware/shopware#14003).
      */
     private function coreDeletesThePublishedFileWhenARunStarts(): bool
     {
         $version = $this->getContainer()->getParameter('kernel.shopware_version');
         static::assertIsString($version);
 
-        return version_compare($version, '6.6.0.0', '<');
+        if (version_compare($version, '6.7.0.0', '>=')) {
+            return version_compare($version, '6.7.6.0', '<');
+        }
+
+        return version_compare($version, '6.6.10.11', '<');
     }
 
     private function publishedFeed(): string
