@@ -60,6 +60,7 @@ class AgenticCommerceCoexistenceCompilerPassTest extends TestCase
         'Swag\\AgenticCommerce\\Content\\ProductExport\\Provider\\MetaProductExportProvider',
         'Swag\\AgenticCommerce\\Content\\ProductExport\\Subscriber\\AgenticCommerceProductExportProviderContextSubscriber',
         'Swag\\AgenticCommerce\\Content\\ProductExport\\Provider\\AgenticCommerceProductExportProviderRegistry',
+        'Swag\\AgenticCommerce\\Content\\ProductExport\\Service\\ValidatingProductExportFileHandler',
     ];
 
     public function testPassIsNoOpWhenCoreFeatureIsAbsent(): void
