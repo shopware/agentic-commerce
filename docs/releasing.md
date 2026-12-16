@@ -15,9 +15,14 @@ Prepare a release in a pull request by updating:
   changelogs, when the first release on Packagist is not a 1.5 release.
 
 After merging and waiting for the `main` CI run, dispatch a packaging-only run first. Enable
-`publish` only after that succeeds. Publishing uploads the ZIP to the Shopware Store, creates the
-version tag and GitHub release, and then has Packagist read the new tag. It does not update the
-Store listing metadata, such as its description or a beta label.
+`publish` only after that succeeds. Publishing creates the release commit, uploads the ZIP to the
+Shopware Store, creates the version tag and GitHub release, and then has Packagist read the new tag.
+It does not update the Store listing metadata, such as its description or a beta label.
+
+The release commit is the released `main` commit plus one commit that adds the compiled
+Administration, see [Packagist](#packagist). Only the version tag points to it, so release tags are
+not in the history of `main`. `git describe` on `main` therefore does not find them; compare with
+the tag's parent instead.
 
 Repository administrators must configure these GitHub Actions secrets before publishing:
 
@@ -33,11 +38,18 @@ package is not on Packagist yet.
 
 `shopware/agentic-commerce` on Packagist is the Git source of a release tag, so every release is
 available through `composer require` with the same version as in the Store. `.gitattributes` keeps
-it to the files of the Store archive, but it carries no bundled SDK and no compiled Administration:
-Composer resolves the SDK from the pin in `composer.json`, and the project builds the
-Administration. In `vendor/` the extension tells Shopware to run no Composer, so installing,
-updating and uninstalling leave the project's `composer.json` alone. The `composer-install` job in
-`ci.yml` proves that path on every pull request on the newest 6.5, 6.6 and 6.7 release.
+it to the files of the Store archive, but it carries no bundled SDK: Composer resolves the SDK from
+the pin in `composer.json`. In `vendor/` the extension tells Shopware to run no Composer, so
+installing, updating and uninstalling leave the project's `composer.json` alone.
+
+`main` does not track the compiled Administration, because it would go stale with every change to
+its source. `bin/ci-create-release-commit.sh` takes it from the install-tested archive instead and
+commits it on top of the released `main` commit, so the Store and Packagist ship the same files. It
+fails before the Store upload when the archive has no Administration that 6.5, 6.6 and 6.7 can load.
+
+The `composer-install` job in `package-zip.yml` proves that path on every pull request and before
+every release, on the newest 6.5, 6.6 and 6.7 release: it installs the package made from that commit
+and updates to it, both without an Administration build.
 
 The `packagist-publish` job in `store-release.yml` runs after the tag exists. It asks Packagist to
 read the repository and fails when Composer's metadata does not list the version within ten minutes.

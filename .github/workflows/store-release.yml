@@ -166,6 +166,8 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+
       - name: Download the install-tested archive
         uses: actions/download-artifact@v7
         with:
@@ -183,6 +185,15 @@ jobs:
             exit 1
           fi
 
+      # Packagist serves the tagged commit, and main has no compiled Administration. Fails before the
+      # Store upload when the archive brings none.
+      - name: Create the release commit
+        id: release-commit
+        run: |
+          set -euo pipefail
+          sha="$(bin/ci-create-release-commit.sh SwagAgenticCommerce.zip)"
+          echo "sha=${sha}" >>"${GITHUB_OUTPUT}"
+
       - name: Install shopware-cli
         uses: shopware/shopware-cli-action@v3
 
@@ -192,15 +203,17 @@ jobs:
           SHOPWARE_CLI_ACCOUNT_CLIENT_SECRET: ${{ secrets.SHOPWARE_CLI_ACCOUNT_CLIENT_SECRET }}
         run: shopware-cli account producer extension upload SwagAgenticCommerce.zip
 
-      - name: Tag the validated source and publish the GitHub release
+      - name: Tag the release commit and publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
+          RELEASE_COMMIT: ${{ steps.release-commit.outputs.sha }}
         run: |
           set -euo pipefail
+          git push origin "${RELEASE_COMMIT}:refs/tags/${VERSION}"
           shopware-cli extension get-changelog SwagAgenticCommerce.zip > /tmp/plugin-release-notes.md
           gh release create "${VERSION}" SwagAgenticCommerce.zip \
-            --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" \
+            --repo "${GITHUB_REPOSITORY}" --verify-tag \
             --title "${VERSION}" --notes-file /tmp/plugin-release-notes.md
 
   # A job of its own, so a failed Packagist update can be re-run without uploading to the Store or
@@ -342,9 +355,15 @@ jobs:
           VERSION: ${{ needs.prerelease-metadata.outputs.version }}
         run: |
           set -euo pipefail
-          # The nearest release in the tagged commit's own history. Version-sorting all tags would
-          # rank a v-prefixed tag above every bare release tag.
-          previous="$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' "${GITHUB_SHA}" 2>/dev/null || true)"
+          # The newest release whose source is in the tagged commit's history. A release tag points to a
+          # commit beside main, so its parent is compared.
+          previous=""
+          while read -r release_tag; do
+            if git merge-base --is-ancestor "${release_tag}^" "${GITHUB_SHA}"; then
+              previous="${release_tag}"
+              break
+            fi
+          done < <(git tag --list '[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname | grep -v '[-]' || true)
           {
             echo '> [!WARNING]'
             echo '> Pre-release for testing. It is not in the Shopware Store and is not meant for production shops.'
