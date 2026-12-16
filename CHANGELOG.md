@@ -1,4 +1,4 @@
-# next version
+# 1.6.0
 
 - New product feeds of Agentic Commerce sales channels are rebuilt daily by the scheduled task. Before, the feed URL built the file once and then served it unchanged, so prices and stock in the feed went stale. A scheduled build that fails the feed's validation is no longer published, and its errors are written to the log. The previous file stays in place; on Shopware before 6.6.10.11 and 6.7 before 6.7.6.0, core removes the file when a scheduled run starts, so the feed has no file until the next successful build. Existing feeds keep their setting; turn on _Generate via scheduler_ on the channel's product export to switch them over.
 - _Save_ on a product feed channel waits until the feed settings have loaded. Until now, a quick click on _Save_ right after opening the channel could store it without the required return policy URL.
