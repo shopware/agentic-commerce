@@ -66,10 +66,10 @@ final class StoreApiMcpSalesChannelTest extends TestCase
         static::assertNull($this->storeApiMcpSalesChannel->id());
     }
 
-    public function testItAcceptsASalesChannelWithUcpSwitchedOn(): void
+    public function testItAcceptsASalesChannelWithUcpAndMcpSwitchedOn(): void
     {
         $this->requestStack->push($this->storeApiMcpRequest('headless-channel'));
-        $this->configRepository->expects(static::once())->method('find')->with('headless-channel')->willReturn(new UcpConfig(active: true));
+        $this->configRepository->expects(static::once())->method('find')->with('headless-channel')->willReturn(new UcpConfig(active: true, enabledTransports: ['rest', 'mcp']));
 
         $this->storeApiMcpSalesChannel->assertUcpIsActive();
     }
@@ -86,9 +86,19 @@ final class StoreApiMcpSalesChannelTest extends TestCase
     public function testItRefusesASalesChannelWithUcpSwitchedOff(): void
     {
         $this->requestStack->push($this->storeApiMcpRequest('headless-channel'));
-        $this->configRepository->method('find')->willReturn(new UcpConfig(active: false));
+        $this->configRepository->method('find')->willReturn(new UcpConfig(active: false, enabledTransports: ['rest', 'mcp']));
 
         $this->expectExceptionObject(new ResourceNotFoundException('UCP is not active for the sales channel of this access key.'));
+
+        $this->storeApiMcpSalesChannel->assertUcpIsActive();
+    }
+
+    public function testItRefusesASalesChannelWithTheMcpTransportSwitchedOff(): void
+    {
+        $this->requestStack->push($this->storeApiMcpRequest('headless-channel'));
+        $this->configRepository->method('find')->willReturn(new UcpConfig(active: true, enabledTransports: ['rest']));
+
+        $this->expectExceptionObject(new ResourceNotFoundException('The UCP MCP transport is not active for the sales channel of this access key.'));
 
         $this->storeApiMcpSalesChannel->assertUcpIsActive();
     }

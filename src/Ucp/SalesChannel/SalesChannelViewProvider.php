@@ -7,6 +7,7 @@ namespace Swag\AgenticCommerce\Ucp\SalesChannel;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Sorting\FieldSorting;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Core\System\SalesChannel\SalesChannelCollection;
@@ -71,7 +72,7 @@ final class SalesChannelViewProvider
     public function firstDomainUrl(string $salesChannelId, ?Context $context = null): ?string
     {
         $criteria = new Criteria([$salesChannelId]);
-        $criteria->addAssociation('domains');
+        $criteria->getAssociation('domains')->addSorting(new FieldSorting('createdAt'), new FieldSorting('id'));
         $criteria->setLimit(1);
 
         $salesChannel = $this->salesChannelRepository->search($criteria, $context ?? Context::createDefaultContext())->getEntities()->first();

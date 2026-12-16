@@ -8,6 +8,7 @@ use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\PlatformRequest;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Ucp\Sdk\Enum\Transport;
 use Ucp\Sdk\Exception\ResourceNotFoundException;
 
 /**
@@ -43,8 +44,18 @@ final class StoreApiMcpSalesChannel
     public function assertUcpIsActive(): void
     {
         $salesChannelId = $this->id();
-        if (null !== $salesChannelId && !$this->configService->getConfig($salesChannelId)->active) {
+        if (null === $salesChannelId) {
+            return;
+        }
+
+        $config = $this->configService->getConfig($salesChannelId);
+        if (!$config->active) {
             throw new ResourceNotFoundException('UCP is not active for the sales channel of this access key.');
+        }
+
+        // Core serves this endpoint, so only the setting of the sales channel is left to check.
+        if (!\in_array(Transport::Mcp, $config->runtimeTransports(storeApiMcpAvailable: true), true)) {
+            throw new ResourceNotFoundException('The UCP MCP transport is not active for the sales channel of this access key.');
         }
     }
 }

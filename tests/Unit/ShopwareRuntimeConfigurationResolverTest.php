@@ -29,6 +29,7 @@ use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Enum\SignaturePolicy;
+use Ucp\Sdk\Exception\ResourceNotFoundException;
 use Ucp\Sdk\Model\Http\HttpRequest;
 
 /** @internal */
@@ -101,14 +102,13 @@ final class ShopwareRuntimeConfigurationResolverTest extends TestCase
     }
 
     #[Test]
-    public function testItLendsNoHostToAStoreApiSalesChannelWithoutADomain(): void
+    public function testItRefusesAStoreApiSalesChannelWithoutADomain(): void
     {
-        $runtimeConfiguration = $this->resolver($this->storeApiMcpRequest('sales-channel-headless'), storeApiSalesChannel: $this->salesChannel('sales-channel-headless'))
-            ->resolve(new HttpRequest('POST', 'https://shop.example/store-api/_mcp?toolsets=ucp', [], [], ''));
+        $resolver = $this->resolver($this->storeApiMcpRequest('sales-channel-headless'), storeApiSalesChannel: $this->salesChannel('sales-channel-headless'));
 
-        static::assertSame('sales-channel-headless', $runtimeConfiguration->tenantIdentifier);
-        static::assertSame('', $runtimeConfiguration->baseUri);
-        static::assertSame([], $runtimeConfiguration->allowedProfileHosts);
+        $this->expectExceptionObject(new ResourceNotFoundException('UCP needs a domain, and the sales channel of this access key has none.'));
+
+        $resolver->resolve(new HttpRequest('POST', 'https://shop.example/store-api/_mcp?toolsets=ucp', [], [], ''));
     }
 
     private function resolver(Request $mainRequest, ?Request $subRequest = null, ?SalesChannelEntity $storeApiSalesChannel = null): ShopwareRuntimeConfigurationResolver

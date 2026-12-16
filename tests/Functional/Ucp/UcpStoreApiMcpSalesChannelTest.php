@@ -9,8 +9,10 @@ use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Api\Util\AccessKeyHelper;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
+use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Symfony\Component\HttpFoundation\Response;
 
 /** @internal */
@@ -27,8 +29,9 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
     {
         $this->requireConnectTimeToolsets();
         $this->configureUcpRuntime();
+        $this->enableTransports(['rest', 'mcp'], $this->ucpSalesChannelId);
         $this->seedStorefrontProduct('Kernel Test Album');
-        $this->createSalesChannelWithoutUcp();
+        $this->createHeadlessSalesChannel();
 
         $answer = $this->searchCatalog(self::DOMAIN_WITHOUT_UCP, $this->ucpSalesChannel()->getAccessKey());
 
@@ -41,10 +44,44 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
         $this->configureUcpRuntime();
         $this->seedStorefrontProduct('Kernel Test Album');
 
-        $answer = $this->searchCatalog($this->ucpDomain, $this->createSalesChannelWithoutUcp());
+        $answer = $this->searchCatalog($this->ucpDomain, $this->createHeadlessSalesChannel());
 
         static::assertStringContainsString('UCP is not active for the sales channel of this access key.', $answer);
         static::assertStringNotContainsString('Kernel Test Album', $answer);
+    }
+
+    public function testAnAccessKeyOfASalesChannelWithTheMcpTransportOffIsRefused(): void
+    {
+        $this->requireConnectTimeToolsets();
+        $this->configureUcpRuntime();
+        $this->enableTransports(['rest'], $this->ucpSalesChannelId);
+        $this->seedStorefrontProduct('Kernel Test Album');
+
+        $answer = $this->searchCatalog($this->ucpDomain, $this->ucpSalesChannel()->getAccessKey());
+
+        static::assertStringContainsString('The UCP MCP transport is not active for the sales channel of this access key.', $answer);
+        static::assertStringNotContainsString('Kernel Test Album', $answer);
+    }
+
+    public function testAnAccessKeyOfASalesChannelWithoutADomainIsRefused(): void
+    {
+        $this->requireConnectTimeToolsets();
+        $this->configureUcpRuntime();
+        $headlessSalesChannelId = Uuid::randomHex();
+        $accessKey = $this->createHeadlessSalesChannel($headlessSalesChannelId, domainUrl: null);
+        $this->enableTransports(['rest', 'mcp'], $headlessSalesChannelId);
+
+        $answer = $this->searchCatalog($this->ucpDomain, $accessKey);
+
+        static::assertStringContainsString('UCP needs a domain, and the sales channel of this access key has none.', $answer);
+    }
+
+    /**
+     * @param list<string> $transports
+     */
+    private function enableTransports(array $transports, string $salesChannelId): void
+    {
+        static::getContainer()->get(UcpConfigService::class)->saveConfig(['active' => true, 'enabledTransports' => $transports], $salesChannelId);
     }
 
     private function requireConnectTimeToolsets(): void
@@ -118,14 +155,15 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
         return $salesChannel;
     }
 
-    private function createSalesChannelWithoutUcp(): string
+    private function createHeadlessSalesChannel(?string $id = null, ?string $domainUrl = self::DOMAIN_WITHOUT_UCP): string
     {
         $ucpSalesChannel = $this->ucpSalesChannel();
         $accessKey = AccessKeyHelper::generateAccessKey('sales-channel');
 
         static::getContainer()->get('sales_channel.repository')->create([[
+            'id' => $id ?? Uuid::randomHex(),
             'typeId' => Defaults::SALES_CHANNEL_TYPE_API,
-            'name' => 'Headless without UCP',
+            'name' => 'Headless',
             'accessKey' => $accessKey,
             'active' => true,
             'languageId' => $ucpSalesChannel->getLanguageId(),
@@ -137,8 +175,8 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
             'countryId' => $ucpSalesChannel->getCountryId(),
             'navigationCategoryId' => $ucpSalesChannel->getNavigationCategoryId(),
             'customerGroupId' => $ucpSalesChannel->getCustomerGroupId(),
-            'domains' => [[
-                'url' => self::DOMAIN_WITHOUT_UCP,
+            'domains' => null === $domainUrl ? [] : [[
+                'url' => $domainUrl,
                 'languageId' => $ucpSalesChannel->getLanguageId(),
                 'currencyId' => $ucpSalesChannel->getCurrencyId(),
                 'snippetSetId' => $ucpSalesChannel->getDomains()?->first()?->getSnippetSetId(),

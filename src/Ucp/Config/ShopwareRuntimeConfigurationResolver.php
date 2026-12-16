@@ -10,6 +10,7 @@ use Swag\AgenticCommerce\Ucp\Http\PathPrefixRestorer;
 use Swag\AgenticCommerce\Ucp\Mcp\StoreApiMcpSalesChannel;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
+use Ucp\Sdk\Exception\ResourceNotFoundException;
 use Ucp\Sdk\Model\Config\RuntimeConfiguration;
 use Ucp\Sdk\Model\Http\HttpRequest;
 use Ucp\Sdk\Service\RuntimeConfigurationResolverInterface;
@@ -43,7 +44,8 @@ final class ShopwareRuntimeConfigurationResolver implements RuntimeConfiguration
             // The host names another sales channel or none. The base URI selects the channel of
             // the cart and the fallback of the platform allowlist, so it must not come from the host.
             $salesChannelId = $storeApiSalesChannelId;
-            $baseUri = $this->salesChannelViewProvider->firstDomainUrl($salesChannelId) ?? '';
+            $baseUri = $this->salesChannelViewProvider->firstDomainUrl($salesChannelId)
+                ?? throw new ResourceNotFoundException('UCP needs a domain, and the sales channel of this access key has none.');
         }
 
         return $this->configService->getConfig($salesChannelId)
