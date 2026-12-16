@@ -210,8 +210,8 @@ jobs:
           RELEASE_COMMIT: ${{ steps.release-commit.outputs.sha }}
         run: |
           set -euo pipefail
-          git push origin "${RELEASE_COMMIT}:refs/tags/${VERSION}"
           shopware-cli extension get-changelog SwagAgenticCommerce.zip > /tmp/plugin-release-notes.md
+          git push origin "${RELEASE_COMMIT}:refs/tags/${VERSION}"
           gh release create "${VERSION}" SwagAgenticCommerce.zip \
             --repo "${GITHUB_REPOSITORY}" --verify-tag \
             --title "${VERSION}" --notes-file /tmp/plugin-release-notes.md

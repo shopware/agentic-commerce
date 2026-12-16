@@ -24,6 +24,10 @@ Administration, see [Packagist](#packagist). Only the version tag points to it, 
 not in the history of `main`. `git describe` on `main` therefore does not find them; compare with
 the tag's parent instead.
 
+When the _Publish release_ job fails, re-run only the failed jobs. It creates the same release
+commit again, so a tag it already pushed does not stop it. A re-run of all jobs stops once the tag
+exists.
+
 Repository administrators must configure these GitHub Actions secrets before publishing:
 
 - `SHOPWARE_CLI_ACCOUNT_CLIENT_ID` and `SHOPWARE_CLI_ACCOUNT_CLIENT_SECRET` for the Store upload;
