@@ -271,6 +271,9 @@ in_shop "composer require --no-interaction ${PACKAGE}:${base_version} \
 if ! base_entry="$(listed_admin_entry)" || [[ -n "${base_entry}" ]]; then
   setup_failure "${base_version} should list no Administration script, got '${base_entry}'."
 fi
+# plugin:uninstall leaves the files of the earlier install there on 6.7, where they could pass for the update's.
+in_shop "rm -rf public/bundles/swagagenticcommerce" \
+  || setup_failure "public/bundles/swagagenticcommerce could not be removed."
 
 # --no-scripts, because the project's assets:install script would copy the files before plugin:update.
 in_shop "composer require --no-scripts --no-interaction ${PACKAGE}:${version} \

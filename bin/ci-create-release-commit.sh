@@ -22,7 +22,11 @@ readonly BUNDLE_PATH="src/Resources/public/administration"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "${work_dir}"' EXIT
 
-unzip -q "$1" "${PLUGIN}/${BUNDLE_PATH}/*" -d "${work_dir}"
+if ! unzip -q "$1" "${PLUGIN}/${BUNDLE_PATH}/*" -d "${work_dir}"; then
+  echo "FAIL: ${PLUGIN}/${BUNDLE_PATH} could not be extracted from $1." >&2
+  echo "      The release commit needs the compiled Administration from that folder." >&2
+  exit 1
+fi
 
 cd "${PLUGIN_ROOT}"
 git_dir="$(git rev-parse --absolute-git-dir)"
