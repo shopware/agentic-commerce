@@ -141,6 +141,10 @@ export const swSalesChannelDetailOverride = {
                 && (this.$route.name !== 'sw.sales.channel.detail.agenticCommerce' || this.shouldRenderAgenticCommerceTab);
         },
 
+        isLoadingAgenticCommerceExportConfig() {
+            return this.agenticCommerceExportConfig.some((entry) => entry.isLoading);
+        },
+
         allowSaving() {
             if (this.isUcpConfigRoute) {
                 return this.acl.can('sales_channel.editor')
@@ -466,6 +470,12 @@ export const swSalesChannelDetailOverride = {
                 return;
             }
 
+            // Validation skips settings that are still loading. Cmd+S bypasses the disabled button.
+            if (this.isLoadingAgenticCommerceExportConfig) {
+                this.resetSaveChainPointer();
+                return;
+            }
+
             if (this.pendingAgenticFilesReload
                 && this.pendingAgenticFilesReload === this.salesChannel?.id
                 && this.acl.can('sales_channel.editor')) {
@@ -561,12 +571,7 @@ export const swSalesChannelDetailOverride = {
                 this.createNotificationError({
                     message: this.$t(`sw-sales-channel.detail.agenticCommerce.${messageKey}`),
                 });
-                // On the create page this method is reached through `$super`, and core advances its pointer past
-                // it before the call. Leaving the chain early keeps that pointer, so the next Save would start
-                // behind this check. Reset it the way core does when a chain completes.
-                if (this._virtualCallStack) {
-                    this._virtualCallStack.onSave = undefined;
-                }
+                this.resetSaveChainPointer();
                 return;
             }
 
@@ -625,6 +630,15 @@ export const swSalesChannelDetailOverride = {
             return this.ucpAdminApiService.getProfilePreview(salesChannelId).then((response) => {
                 this.ucpState.preview = response.data.data || null;
             }).catch(() => {});
+        },
+
+        // On the create page onSave is reached through `$super`, and core advances its pointer past it before the
+        // call. Leaving the chain early keeps that pointer, so the next Save would start behind the plugin's checks.
+        // Reset it the way core does when a chain completes.
+        resetSaveChainPointer() {
+            if (this._virtualCallStack) {
+                this._virtualCallStack.onSave = undefined;
+            }
         },
 
         validateAgenticCommerceExportConfig() {
