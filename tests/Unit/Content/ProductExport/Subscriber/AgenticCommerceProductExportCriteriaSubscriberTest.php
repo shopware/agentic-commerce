@@ -44,6 +44,7 @@ class AgenticCommerceProductExportCriteriaSubscriberTest extends TestCase
     {
         yield 'open-ai provider loads characteristics associations' => ['open-ai'];
         yield 'google provider loads characteristics associations' => ['google'];
+        yield 'meta provider loads characteristics associations' => ['meta'];
     }
 
     #[DataProvider('agenticProviderProvider')]

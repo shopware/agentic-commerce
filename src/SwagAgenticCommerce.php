@@ -48,6 +48,8 @@ final class SwagAgenticCommerce extends Plugin
 
     public const GOOGLE_PRODUCT_EXPORT_CONFIG_DOMAIN = 'SwagAgenticCommerce.googleProductExport';
 
+    public const META_PRODUCT_EXPORT_CONFIG_DOMAIN = 'SwagAgenticCommerce.metaProductExport';
+
     /** Mirror of ProductExportEntity::FILE_FORMAT_JSONL in 6.7.10+. */
     public const FILE_FORMAT_JSONL = 'jsonl';
 
