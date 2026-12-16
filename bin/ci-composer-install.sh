@@ -255,13 +255,14 @@ else
 fi
 expect_http_200 "after the uninstall, " / /admin
 
-# HEAD has no compiled Administration, like 1.5.0 on Packagist. Starting from it, only the update can
-# bring the files into public/bundles.
+# The base package has no compiled Administration, like 1.5.0 on Packagist, so only the update can bring
+# the files into public/bundles. HEAD has them when it is a release tag or a branch made from one.
 base_version="${version}-rc.1"
 echo "== updating ${PACKAGE} from ${base_version} without a compiled Administration to ${version}"
 base_dir="${work_dir}/base/agentic-commerce"
 mkdir -p "${base_dir}"
 git -C "${PLUGIN_ROOT}" archive HEAD | tar -x -C "${base_dir}"
+rm -rf "${base_dir}/src/Resources/public"
 jq --arg version "${base_version}" '.version = $version' "${PLUGIN_ROOT}/composer.json" > "${base_dir}/composer.json"
 (cd "${work_dir}/base" && zip -qr "${shop_dir}/${ARTIFACTS_DIR}/agentic-commerce-${base_version}.zip" agentic-commerce)
 in_shop "composer require --no-interaction ${PACKAGE}:${base_version} \
@@ -271,7 +272,8 @@ if ! base_entry="$(listed_admin_entry)" || [[ -n "${base_entry}" ]]; then
   setup_failure "${base_version} should list no Administration script, got '${base_entry}'."
 fi
 
-in_shop "composer require --no-interaction ${PACKAGE}:${version} \
+# --no-scripts, because the project's assets:install script would copy the files before plugin:update.
+in_shop "composer require --no-scripts --no-interaction ${PACKAGE}:${version} \
   && php bin/console plugin:update --refresh ${PLUGIN}" || fail "the update to ${version} failed."
 updated_version="$(db_query "SELECT version FROM plugin WHERE name = '${PLUGIN}'")"
 if [[ "${updated_version}" == "${version}" ]]; then
