@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
 #
 # Installs the plugin into a shop the way a developer does with `composer require
-# shopware/agentic-commerce` from Packagist: the source packed like GitHub packs a tag, required into
-# vendor/, installed and activated on the command line, checked before and after the project builds
-# the Administration, and finally uninstalled.
+# shopware/agentic-commerce` from Packagist: the release commit that bin/ci-create-release-commit.sh
+# makes from the given archive, packed like GitHub packs a tag and required into vendor/. The plugin
+# is installed and activated on the command line, checked before and after the project builds the
+# Administration, uninstalled, and finally updated from a package without a compiled Administration.
 #
 # Fails when
+#   - the release commit carries no usable compiled Administration,
 #   - requiring the plugin moved or removed a package the shop already had,
 #   - the plugin did not land in vendor/shopware/agentic-commerce with the SDK next to it,
 #   - the archive holds anything but src/ without tests and the manifest, readme, license and changelogs,
 #   - Composer resolved the plugin from anywhere but the archive packed here,
 #   - plugin:install changed composer.json or composer.lock, so Shopware ran Composer itself,
 #   - the plugin is not active at the required version and managed by Composer,
-#   - before the Administration build, the storefront, the Administration or /.well-known/ucp does
-#     not answer HTTP 200, or the plugin's Administration entry is served, so the package carries a
-#     compiled Administration,
-#   - the storefront, the Administration, /.well-known/ucp or the plugin's Administration entry
-#     does not answer HTTP 200,
+#   - the storefront, the Administration or /.well-known/ucp does not answer HTTP 200,
+#   - /api/_info/config does not list the plugin's Administration, or the listed entry is not served,
+#     without a build, after a project build or after an update,
 #   - plugin:uninstall failed, changed composer.json, composer.lock or vendor/, left the plugin
 #     installed, or the storefront or the Administration no longer answers HTTP 200.
 #
 # Exit codes: 0 passed, 1 a check failed, 2 wrong usage, 3 the shop could not be prepared.
 #
-# Usage: bin/ci-composer-install.sh <shop-dir> [--exec-user <uid>] [--work-dir <dir>]
+# Usage: bin/ci-composer-install.sh <shop-dir> --zip <extension-zip> [--exec-user <uid>] [--work-dir <dir>]
 #   <shop-dir> is a shop that bin/ci-create-shop.sh made.
 set -euo pipefail
 
@@ -36,11 +36,13 @@ readonly SHOP_URL="http://127.0.0.1:8000"
 readonly ARTIFACTS_DIR="var/composer-artifacts"
 
 shop_dir=""
+zip_file=""
 exec_user="www-data"
 work_dir=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --zip) zip_file="$2"; shift 2 ;;
     --exec-user) exec_user="$2"; shift 2 ;;
     --work-dir) work_dir="$2"; shift 2 ;;
     -*) echo "Unknown argument: $1" >&2; exit 2 ;;
@@ -55,12 +57,13 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "${shop_dir}" ]]; then
-  echo "Usage: bin/ci-composer-install.sh <shop-dir> [--exec-user <uid>] [--work-dir <dir>]" >&2
+if [[ -z "${shop_dir}" || -z "${zip_file}" ]]; then
+  echo "Usage: bin/ci-composer-install.sh <shop-dir> --zip <extension-zip> [--exec-user <uid>] [--work-dir <dir>]" >&2
   exit 2
 fi
 
 shop_dir="$(cd "${shop_dir}" && pwd)"
+zip_file="$(realpath "${zip_file}")"
 work_dir="${work_dir:-$(mktemp -d)}"
 mkdir -p "${work_dir}"
 work_dir="$(cd "${work_dir}" && pwd)"
@@ -88,6 +91,37 @@ expect_http_200() {
   done
 }
 
+# The Administration loads the script that /api/_info/config lists for the plugin. Core builds that
+# list from the plugin's own files and serves the script from public/bundles, so both must be there.
+listed_admin_entry() {
+  local token
+  token="$(curl -fsS --max-time 60 -X POST "${SHOP_URL}/api/oauth/token" -H 'Content-Type: application/json' \
+    -d '{"client_id":"administration","grant_type":"password","scopes":"write","username":"admin","password":"shopware"}' \
+    | jq -er '.access_token')" || return 1
+  curl -fsS --max-time 60 -H "Authorization: Bearer ${token}" "${SHOP_URL}/api/_info/config" \
+    | jq -r --arg name "${PLUGIN}" '.bundles[$name].js[0] // empty'
+}
+
+# Usage: expect_admin_entry <message prefix>
+expect_admin_entry() {
+  local prefix="$1" entry path bytes
+  if ! entry="$(listed_admin_entry)"; then
+    fail "${prefix}/api/_info/config could not be read."
+    return
+  fi
+  if [[ -z "${entry}" ]]; then
+    fail "${prefix}/api/_info/config lists no Administration script for ${PLUGIN}."
+    return
+  fi
+  path="/$(sed -E 's#^(https?://[^/]+)?/?##' <<< "${entry}")"
+  bytes="$(curl -fsS -o /dev/null -w '%{size_download}' --max-time 60 "${SHOP_URL}${path}" || echo 0)"
+  if [[ "${bytes}" =~ ^[1-9][0-9]*$ ]]; then
+    say "${prefix}the Administration entry ${path} is listed and served (${bytes} bytes)"
+  else
+    fail "${prefix}the Administration entry ${path} is listed but not served."
+  fi
+}
+
 capture_composer_state() {
   cp composer.json "${work_dir}/$1-composer.json"
   cp composer.lock "${work_dir}/$1-composer.lock"
@@ -99,13 +133,15 @@ version="$(jq -er '.version' "${PLUGIN_ROOT}/composer.json")"
 echo "== packing ${PACKAGE} ${version} the way GitHub packs a tag for Packagist"
 mkdir -p "${ARTIFACTS_DIR}"
 archive="${ARTIFACTS_DIR}/agentic-commerce-${version}.zip"
+release_commit="$("${PLUGIN_ROOT}/bin/ci-create-release-commit.sh" "${zip_file}")" \
+  || { echo "FAIL: no release commit with a compiled Administration could be made." >&2; exit 1; }
 # git archive applies the export-ignore rules of .gitattributes, as GitHub's tag archives do.
-git -C "${PLUGIN_ROOT}" archive --format=zip --prefix=agentic-commerce/ -o "${shop_dir}/${archive}" HEAD \
+git -C "${PLUGIN_ROOT}" archive --format=zip --prefix=agentic-commerce/ -o "${shop_dir}/${archive}" "${release_commit}" \
   || setup_failure "git archive failed."
 in_shop "composer config repositories.agentic-commerce-source '{\"type\": \"artifact\", \"url\": \"${ARTIFACTS_DIR}\"}'" \
   || setup_failure "the artifact repository could not be configured."
 say "packed $(unzip -Z1 "${archive}" | wc -l) entries"
-# The Store archive's contents without the bundled SDK and the compiled Administration.
+# The Store archive's contents without the bundled SDK.
 unexpected_files="$(unzip -Z1 "${archive}" | sed 's#^agentic-commerce/##' \
   | grep -vE '^(composer\.json|LICENSE|README\.md|CHANGELOG(_de-DE)?\.md|\.shopware-extension\.yml|src/.*)?$' \
   || true)$(unzip -Z1 "${archive}" | grep -E '^agentic-commerce/src/Ucp/Test/|\.spec\.js$' || true)"
@@ -183,24 +219,10 @@ else
 fi
 
 shopware_version="$(jq -r '.packages[] | select(.name == "shopware/core") | .version | ltrimstr("v")' composer.lock)"
-# 6.5 and 6.6 build with webpack to a fixed path; 6.7 builds with Vite and names the hashed entry
-# in entrypoints.json.
-admin_dir="/bundles/swagagenticcommerce/administration"
-entrypoints_url="${SHOP_URL}${admin_dir}/.vite/entrypoints.json"
-if [[ "${shopware_version}" == 6.5.* || "${shopware_version}" == 6.6.* ]]; then
-  unbuilt_admin_path="${admin_dir}/js/swag-agentic-commerce.js"
-else
-  unbuilt_admin_path="${admin_dir}/.vite/entrypoints.json"
-fi
 
-echo "== checking the shop before the Administration build"
-expect_http_200 "before the build, " / /admin /.well-known/ucp
-unbuilt_admin_status="$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "${SHOP_URL}${unbuilt_admin_path}" || true)"
-if [[ "${unbuilt_admin_status}" == "404" ]]; then
-  say "before the build, ${unbuilt_admin_path} is not served (HTTP 404)"
-else
-  fail "before the build, ${unbuilt_admin_path} answers HTTP ${unbuilt_admin_status}, expected 404, so the package carries a compiled Administration."
-fi
+echo "== checking the shop without an Administration build"
+expect_http_200 "without a build, " / /admin /.well-known/ucp
+expect_admin_entry "without a build, "
 
 echo "== building the Administration as the project does"
 build_command="bin/build-administration.sh"
@@ -213,25 +235,8 @@ in_shop "${build_command}" > "${work_dir}/build-administration.log" 2>&1 \
 in_shop "php bin/console cache:clear" > /dev/null || fail "cache:clear failed."
 
 echo "== checking the shop after the Administration build"
-expect_http_200 "" / /admin /.well-known/ucp
-
-if [[ "${shopware_version}" == 6.5.* || "${shopware_version}" == 6.6.* ]]; then
-  admin_entry="${admin_dir}/js/swag-agentic-commerce.js"
-else
-  admin_entry="$(curl -fsS --max-time 60 "${entrypoints_url}" 2>/dev/null \
-    | jq -r '.entryPoints["swag-agentic-commerce"].js[0] // empty' 2>/dev/null || true)"
-fi
-if [[ -z "${admin_entry}" ]]; then
-  fail "${entrypoints_url} names no JavaScript entry for swag-agentic-commerce."
-else
-  [[ "${admin_entry}" == /* ]] || admin_entry="${admin_dir}/${admin_entry}"
-  admin_entry_bytes="$(curl -fsS -o /dev/null -w '%{size_download}' --max-time 60 "${SHOP_URL}${admin_entry}" || echo 0)"
-  if [[ "${admin_entry_bytes}" -gt 0 ]]; then
-    say "the Administration entry ${admin_entry} is served (${admin_entry_bytes} bytes)"
-  else
-    fail "the Administration entry ${admin_entry} is not served."
-  fi
-fi
+expect_http_200 "after the build, " / /admin /.well-known/ucp
+expect_admin_entry "after the build, "
 
 echo "== uninstalling ${PLUGIN}"
 in_shop "php bin/console plugin:uninstall ${PLUGIN}" || fail "plugin:uninstall failed."
@@ -250,7 +255,39 @@ else
 fi
 expect_http_200 "after the uninstall, " / /admin
 
+# The base package has no compiled Administration, like 1.5.0 on Packagist, so only the update can bring
+# the files into public/bundles. HEAD has them when it is a release tag or a branch made from one.
+base_version="${version}-rc.1"
+echo "== updating ${PACKAGE} from ${base_version} without a compiled Administration to ${version}"
+base_dir="${work_dir}/base/agentic-commerce"
+mkdir -p "${base_dir}"
+git -C "${PLUGIN_ROOT}" archive HEAD | tar -x -C "${base_dir}"
+rm -rf "${base_dir}/src/Resources/public"
+jq --arg version "${base_version}" '.version = $version' "${PLUGIN_ROOT}/composer.json" > "${base_dir}/composer.json"
+(cd "${work_dir}/base" && zip -qr "${shop_dir}/${ARTIFACTS_DIR}/agentic-commerce-${base_version}.zip" agentic-commerce)
+in_shop "composer require --no-interaction ${PACKAGE}:${base_version} \
+  && php bin/console plugin:refresh && php bin/console plugin:install --activate ${PLUGIN}" \
+  || setup_failure "${base_version} could not be installed."
+if ! base_entry="$(listed_admin_entry)" || [[ -n "${base_entry}" ]]; then
+  setup_failure "${base_version} should list no Administration script, got '${base_entry}'."
+fi
+# plugin:uninstall leaves the files of the earlier install there on 6.7, where they could pass for the update's.
+in_shop "rm -rf public/bundles/swagagenticcommerce" \
+  || setup_failure "public/bundles/swagagenticcommerce could not be removed."
+
+# --no-scripts, because the project's assets:install script would copy the files before plugin:update.
+in_shop "composer require --no-scripts --no-interaction ${PACKAGE}:${version} \
+  && php bin/console plugin:update --refresh ${PLUGIN}" || fail "the update to ${version} failed."
+updated_version="$(db_query "SELECT version FROM plugin WHERE name = '${PLUGIN}'")"
+if [[ "${updated_version}" == "${version}" ]]; then
+  say "the plugin is updated to ${updated_version}"
+else
+  fail "the plugin record is at ${updated_version} after the update, expected ${version}."
+fi
+expect_http_200 "after the update, " / /admin /.well-known/ucp
+expect_admin_entry "after the update, "
+
 if [[ "${has_failed}" -eq 0 ]]; then
-  echo "== PASS: ${PACKAGE} ${version} installs through Composer, runs from vendor/ with and without a built Administration and uninstalls without Composer"
+  echo "== PASS: ${PACKAGE} ${version} installs through Composer, runs from vendor/ with and without an Administration build, uninstalls without Composer and updates without a build"
 fi
 exit "${has_failed}"

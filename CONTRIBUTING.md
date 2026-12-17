@@ -394,11 +394,12 @@ any of that.
 
 **The repository manifest stays as it is.** A development checkout has no `lib/`, requires the SDK
 from Packagist, and keeps `executeComposerCommands()` true, so the lanes and CI install through
-Composer as before. Never commit `lib/`. The same manifest is what `shopware/agentic-commerce` on
-Packagist serves: Composer installs the plugin into `vendor/`, and `executeComposerCommands()` is
-false there too, so core runs no Composer on install, update or uninstall: the project's
-`composer.json` manages the package. The `composer-install` job in `ci.yml` proves that path; see
-_Packagist_ in [docs/releasing.md](docs/releasing.md).
+Composer as before. Never commit `lib/` or the compiled Administration in `src/Resources/public/`;
+the release workflow adds the latter in the commit it tags. The same manifest is what
+`shopware/agentic-commerce` on Packagist serves: Composer installs the plugin into `vendor/`, and
+`executeComposerCommands()` is false there too, so core runs no Composer on install, update or
+uninstall: the project's `composer.json` manages the package. The `composer-install` job in
+`package-zip.yml` proves that path; see _Packagist_ in [docs/releasing.md](docs/releasing.md).
 
 **Never ship a plugin-local `vendor/autoload.php` again.** Shopware never loads it, so it only works
 if the plugin loads it, which registers a second Composer `ClassLoader` in the shop, reported by
