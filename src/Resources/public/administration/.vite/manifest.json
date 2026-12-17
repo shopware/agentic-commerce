@@ -1,0 +1,11 @@
+{
+  "main.js": {
+    "file": "js/swag-agentic-commerce-ZL2D7MPG.js",
+    "name": "swag-agentic-commerce",
+    "src": "main.js",
+    "isEntry": true,
+    "css": [
+      "css/swag-agentic-commerce-3CAYGAIS.css"
+    ]
+  }
+}
