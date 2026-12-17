@@ -13,7 +13,13 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Shopware\Core\Framework\Feature;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
+use Shopware\Core\PlatformRequest;
+use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
+use Swag\AgenticCommerce\Ucp\Mcp\StoreApiMcpSalesChannel;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpMcpToolContext;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Symfony\Component\HttpFoundation\Request;
@@ -49,12 +55,14 @@ final class UcpMcpToolContextTest extends TestCase
         $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
         $requestContextFactory->expects(self::never())->method('create');
 
+        $requestStack = $this->requestStack($request);
         $context = new UcpMcpToolContext(
             new SymfonyRequestContextFactory($requestContextFactory),
             $this->createMock(IdempotencyServiceInterface::class),
-            $this->requestStack($request),
+            $requestStack,
             $this->createMock(Connection::class),
             new NullLogger(),
+            $this->storeApiMcpSalesChannel($requestStack),
         );
 
         self::assertSame($expectedContext, $context->requestContext());
@@ -79,20 +87,46 @@ final class UcpMcpToolContextTest extends TestCase
             }))
             ->willReturn($expectedContext);
 
+        $requestStack = $this->requestStack(Request::create(
+            'https://shop.example/ucp/mcp?b=2&a=1',
+            Request::METHOD_PATCH,
+            server: ['HTTP_X_TEST' => 'one'],
+            content: 'body',
+        ));
         $context = new UcpMcpToolContext(
             new SymfonyRequestContextFactory($requestContextFactory),
             $this->createMock(IdempotencyServiceInterface::class),
-            $this->requestStack(Request::create(
-                'https://shop.example/ucp/mcp?b=2&a=1',
-                Request::METHOD_PATCH,
-                server: ['HTTP_X_TEST' => 'one'],
-                content: 'body',
-            )),
+            $requestStack,
             $this->createMock(Connection::class),
             new NullLogger(),
+            $this->storeApiMcpSalesChannel($requestStack),
         );
 
         self::assertSame($expectedContext, $context->requestContext());
+    }
+
+    #[Test]
+    public function testAStoreApiSalesChannelWithUcpSwitchedOffGetsNoRequestContext(): void
+    {
+        $storeApiMcpRequest = Request::create('https://shop.example/store-api/_mcp?toolsets=ucp', Request::METHOD_POST);
+        $storeApiMcpRequest->attributes->set(PlatformRequest::ATTRIBUTE_SALES_CHANNEL_ID, 'headless-channel');
+        $requestStack = $this->requestStack($storeApiMcpRequest);
+
+        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
+        $requestContextFactory->expects(self::never())->method('create');
+
+        $context = new UcpMcpToolContext(
+            new SymfonyRequestContextFactory($requestContextFactory),
+            $this->createMock(IdempotencyServiceInterface::class),
+            $requestStack,
+            $this->createMock(Connection::class),
+            new NullLogger(),
+            $this->storeApiMcpSalesChannel($requestStack, ucpActive: false),
+        );
+
+        $this->expectExceptionObject(new ResourceNotFoundException('UCP is not active for the sales channel of this access key.'));
+
+        $context->requestContext();
     }
 
     #[Test]
@@ -835,13 +869,27 @@ final class UcpMcpToolContextTest extends TestCase
         $request = Request::create('https://shop.example/ucp/mcp');
         $request->attributes->set(SymfonyRequestContextFactory::REQUEST_CONTEXT_ATTRIBUTE, $requestContext);
 
+        $requestStack = $this->requestStack($request);
+
         return new UcpMcpToolContext(
             new SymfonyRequestContextFactory($requestContextFactory ?? $this->requestContextFactory($requestContext)),
             $idempotencyService ?? $this->createMock(IdempotencyServiceInterface::class),
-            $this->requestStack($request),
+            $requestStack,
             $connection ?? $this->createMock(Connection::class),
             $logger ?? new NullLogger(),
+            $this->storeApiMcpSalesChannel($requestStack),
             $toolResults,
+        );
+    }
+
+    private function storeApiMcpSalesChannel(RequestStack $requestStack, bool $ucpActive = true): StoreApiMcpSalesChannel
+    {
+        $configRepository = $this->createStub(UcpConfigRepositoryInterface::class);
+        $configRepository->method('find')->willReturn(new UcpConfig(active: $ucpActive));
+
+        return new StoreApiMcpSalesChannel(
+            $requestStack,
+            new UcpConfigService($configRepository, $this->createStub(LegacyConfigStoreInterface::class)),
         );
     }
 

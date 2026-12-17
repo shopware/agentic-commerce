@@ -11,7 +11,11 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Shopware\Core\Framework\Mcp\Result\McpToolResult;
+use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
+use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
+use Swag\AgenticCommerce\Ucp\Mcp\StoreApiMcpSalesChannel;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartCancelTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCartGetTool;
 use Swag\AgenticCommerce\Ucp\Mcp\Tool\UcpCatalogLookupTool;
@@ -83,6 +87,10 @@ final class UcpMcpToolOperationTest extends TestCase
             $requestStack,
             $this->createMock(Connection::class),
             new NullLogger(),
+            new StoreApiMcpSalesChannel($requestStack, new UcpConfigService(
+                $this->createStub(UcpConfigRepositoryInterface::class),
+                $this->createStub(LegacyConfigStoreInterface::class),
+            )),
             true,
         );
     }
