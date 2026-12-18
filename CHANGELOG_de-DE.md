@@ -1,4 +1,4 @@
-# next version
+# 1.6.0
 
 - Neue UCP Bestellungen speichern, ob der Abschluss über die UCP Schnittstelle oder nach Übergabe erfolgte. Bei früheren Bestellungen bleibt der Abschlussweg unbekannt.
 - Das Packagist-Paket `shopware/agentic-commerce` enthält jetzt die kompilierte Administration. Ein Composer-Projekt muss die Administration nach Installation oder Update der Erweiterung nicht mehr bauen. In 1.5.0 fehlten ohne diesen Build die Einstellungen der Erweiterung, und ab Shopware `6.7.12.0` blieb der Verkaufskanaltyp Agentic Commerce deaktiviert. `shopware-cli project ci` verwendet jetzt die mitgelieferten Dateien, statt sie zu bauen. Aktualisiert wird die Erweiterung mit `composer update shopware/agentic-commerce` und `bin/console plugin:update --refresh SwagAgenticCommerce`.
