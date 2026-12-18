@@ -71,6 +71,13 @@ listed on every Store API session. What the first `tools/list` of a fresh sessio
   every other path refused. A sales channel domain always wins over a profile domain, and a profile
   domain two sales channels configure is served for neither; `ucp:config:validate` reports both
   conflicts as errors.
+- A sales channel in maintenance stays in maintenance on its profile domain. On a domain the
+  Storefront answers every route without `allow_maintenance`, the UCP ones included, with `307` to
+  `/maintenance`, a path a profile domain does not serve. On a profile domain the UCP routes answer
+  `503 service_unavailable` with `Cache-Control: no-store` instead, and an address on the channel's
+  maintenance allowlist is served as on a domain. The request carries the same maintenance
+  attributes as on a domain, `sw-maintenance-ip-allowlist` only where the Shopware version defines
+  it (from 6.7.13) and `sw-maintenance-ip-whitelist` always, so the HTTP cache treats it alike.
 
 ## Rules We Must Keep
 
