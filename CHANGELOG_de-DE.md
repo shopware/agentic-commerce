@@ -1,6 +1,9 @@
+# next version
+
+- Neue UCP-Bestellungen speichern, ob der Abschluss über die UCP-Schnittstelle oder nach Übergabe erfolgte. Bei früheren Bestellungen bleibt der Abschlussweg unbekannt.
+
 # 1.6.0
 
-- Neue UCP Bestellungen speichern, ob der Abschluss über die UCP Schnittstelle oder nach Übergabe erfolgte. Bei früheren Bestellungen bleibt der Abschlussweg unbekannt.
 - Das Packagist-Paket `shopware/agentic-commerce` enthält jetzt die kompilierte Administration. Ein Composer-Projekt muss die Administration nach Installation oder Update der Erweiterung nicht mehr bauen. In 1.5.0 fehlten ohne diesen Build die Einstellungen der Erweiterung, und ab Shopware `6.7.12.0` blieb der Verkaufskanaltyp Agentic Commerce deaktiviert. `shopware-cli project ci` verwendet jetzt die mitgelieferten Dateien, statt sie zu bauen. Aktualisiert wird die Erweiterung mit `composer update shopware/agentic-commerce` und `bin/console plugin:update --refresh SwagAgenticCommerce`.
 - Neue Produkt-Feeds von Agentic-Commerce-Verkaufskanälen werden täglich von der geplanten Aufgabe neu erstellt. Bisher erstellte die Feed-URL die Datei einmal und lieferte sie danach unverändert aus, sodass Preise und Bestand im Feed veralteten. Besteht ein geplanter Build die Validierung des Feeds nicht, wird er nicht mehr veröffentlicht, und seine Fehler landen im Log. Die bisherige Datei bleibt erhalten; bei Shopware vor 6.6.10.11 und 6.7 vor 6.7.6.0 entfernt der Core die Datei beim Start eines geplanten Laufs, sodass der Feed bis zum nächsten erfolgreichen Build keine Datei hat. Bestehende Feeds behalten ihre Einstellung; aktiviere beim Produktexport des Kanals „Per Scheduler generieren“, um sie umzustellen.
 - „Speichern“ in einem Produkt-Feed-Kanal wartet, bis die Feed-Einstellungen geladen sind. Bisher konnte ein schneller Klick auf „Speichern“ direkt nach dem Öffnen des Kanals ihn ohne die erforderliche URL der Rückgaberichtlinie speichern.
