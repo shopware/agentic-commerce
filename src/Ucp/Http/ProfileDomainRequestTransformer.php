@@ -11,6 +11,7 @@ use Shopware\Core\SalesChannelRequest;
 use Shopware\Storefront\Framework\Routing\Exception\SalesChannelMappingException;
 use Shopware\Storefront\Framework\Routing\RequestTransformer;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelMaintenanceReader;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -25,6 +26,12 @@ use Symfony\Component\HttpFoundation\Request;
 #[Package('framework')]
 final class ProfileDomainRequestTransformer implements RequestTransformerInterface
 {
+    public const ATTRIBUTE_PROFILE_DOMAIN = 'swag_ucp_profile_domain';
+
+    // SalesChannelRequest's constants; the allowlist one exists from 6.7.13 on.
+    private const MAINTENANCE_IP_ALLOWLIST = 'sw-maintenance-ip-allowlist';
+    private const MAINTENANCE_IP_WHITELIST = 'sw-maintenance-ip-whitelist';
+
     private const UCP_PATH_PREFIXES = [
         '/.well-known/ucp/',
         '/.well-known/agent-card.json/',
@@ -36,6 +43,7 @@ final class ProfileDomainRequestTransformer implements RequestTransformerInterfa
     public function __construct(
         private readonly RequestTransformerInterface $decorated,
         private readonly SalesChannelDomainResolver $domainResolver,
+        private readonly SalesChannelMaintenanceReader $maintenanceReader,
     ) {
     }
 
@@ -62,6 +70,8 @@ final class ProfileDomainRequestTransformer implements RequestTransformerInterfa
             $transformed->attributes->set(RequestTransformer::SALES_CHANNEL_RESOLVED_URI, $request->getPathInfo());
             $transformed->attributes->set(PlatformRequest::ATTRIBUTE_SALES_CHANNEL_ID, $channel->salesChannelId);
             $transformed->attributes->set(SalesChannelRequest::ATTRIBUTE_IS_SALES_CHANNEL_REQUEST, true);
+            $transformed->attributes->set(self::ATTRIBUTE_PROFILE_DOMAIN, true);
+            $this->setMaintenance($transformed, $channel->salesChannelId);
 
             return $transformed;
         }
@@ -70,6 +80,17 @@ final class ProfileDomainRequestTransformer implements RequestTransformerInterfa
     public function extractInheritableAttributes(Request $sourceRequest): array
     {
         return $this->decorated->extractInheritableAttributes($sourceRequest);
+    }
+
+    /** As core's transformer on a domain, so the HTTP cache and ProfileDomainMaintenanceListener see it. */
+    private function setMaintenance(Request $request, string $salesChannelId): void
+    {
+        $maintenance = $this->maintenanceReader->read($salesChannelId);
+        $request->attributes->set(SalesChannelRequest::ATTRIBUTE_SALES_CHANNEL_MAINTENANCE, $maintenance['active']);
+        if (\defined(SalesChannelRequest::class.'::ATTRIBUTE_SALES_CHANNEL_MAINTENANCE_IP_ALLOWLIST')) {
+            $request->attributes->set(self::MAINTENANCE_IP_ALLOWLIST, $maintenance['ipAllowlist']);
+        }
+        $request->attributes->set(self::MAINTENANCE_IP_WHITELIST, $maintenance['ipAllowlist']);
     }
 
     private static function isUcpPath(string $pathInfo): bool

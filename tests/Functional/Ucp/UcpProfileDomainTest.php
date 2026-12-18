@@ -144,6 +144,60 @@ final class UcpProfileDomainTest extends TestCase
         static::assertStringContainsString('"dev.ucp.shopping.checkout"', (string) $profile->getContent());
     }
 
+    public function testTheProfileDomainOfASalesChannelInMaintenanceAnswersServiceUnavailable(): void
+    {
+        $salesChannelId = $this->createSalesChannelWithoutDomain(self::PROFILE_DOMAIN);
+        $this->setMaintenance($salesChannelId, true);
+
+        $profile = $this->get(self::PROFILE_DOMAIN.'/.well-known/ucp');
+
+        $this->assertServiceUnavailable($profile);
+    }
+
+    public function testTheRestEndpointOfASalesChannelInMaintenanceAnswersServiceUnavailable(): void
+    {
+        $salesChannelId = $this->createSalesChannelWithoutDomain(self::PROFILE_DOMAIN);
+        $this->setMaintenance($salesChannelId, true);
+
+        $this->assertServiceUnavailable($this->searchCatalog());
+    }
+
+    public function testAClientOnTheMaintenanceAllowlistIsServedOnTheProfileDomain(): void
+    {
+        $salesChannelId = $this->createSalesChannelWithoutDomain(self::PROFILE_DOMAIN);
+        // The browser's client address.
+        $this->setMaintenance($salesChannelId, true, ['127.0.0.1']);
+
+        $profile = $this->get(self::PROFILE_DOMAIN.'/.well-known/ucp/2026-04-08');
+
+        static::assertSame(Response::HTTP_OK, $profile->getStatusCode(), (string) $profile->getContent());
+    }
+
+    public function testTurningMaintenanceOnAndOffTakesEffectOnTheProfileDomainAtOnce(): void
+    {
+        $salesChannelId = $this->createSalesChannelWithoutDomain(self::PROFILE_DOMAIN);
+        // A POST, which the HTTP cache never answers, so only the maintenance state decides.
+        static::assertSame(Response::HTTP_OK, $this->searchCatalog()->getStatusCode());
+
+        $this->setMaintenance($salesChannelId, true);
+        $this->assertServiceUnavailable($this->searchCatalog());
+
+        $this->setMaintenance($salesChannelId, false);
+        static::assertSame(Response::HTTP_OK, $this->searchCatalog()->getStatusCode());
+    }
+
+    private function searchCatalog(): Response
+    {
+        $this->browser->getCookieJar()->clear();
+        $this->browser->request('POST', self::PROFILE_DOMAIN.'/ucp/v1/catalog/search', [], [], [
+            'HTTP_UCP_AGENT' => \sprintf('profile="%s/.well-known/ucp"', $this->ucpDomain),
+            'HTTP_IDEMPOTENCY_KEY' => 'it-'.Uuid::randomHex(),
+            'CONTENT_TYPE' => 'application/json',
+        ], json_encode(['query' => 'Kernel'], \JSON_THROW_ON_ERROR));
+
+        return $this->browser->getResponse();
+    }
+
     private function get(string $url): Response
     {
         $this->browser->getCookieJar()->clear();
@@ -165,6 +219,28 @@ final class UcpProfileDomainTest extends TestCase
         }
 
         static::assertMatchesRegularExpression('/Sales Channel Not Found|Domain Mapping Misconfiguration Help/', (string) $response->getContent());
+    }
+
+    private function assertServiceUnavailable(Response $response): void
+    {
+        static::assertSame(Response::HTTP_SERVICE_UNAVAILABLE, $response->getStatusCode(), (string) $response->getContent());
+        static::assertSame('service_unavailable', $this->decode($response)['code'] ?? null);
+        static::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
+    /**
+     * @param list<string>|null $ipAllowlist
+     */
+    private function setMaintenance(string $salesChannelId, bool $maintenance, ?array $ipAllowlist = null): void
+    {
+        // The allowlist field exists from 6.7.13 on, where the deprecated one is only its fallback.
+        $allowlistField = property_exists(SalesChannelEntity::class, 'maintenanceIpAllowlist') ? 'maintenanceIpAllowlist' : 'maintenanceIpWhitelist';
+
+        static::getContainer()->get('sales_channel.repository')->update([[
+            'id' => $salesChannelId,
+            'maintenance' => $maintenance,
+            $allowlistField => $ipAllowlist,
+        ]], Context::createDefaultContext());
     }
 
     /**

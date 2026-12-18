@@ -134,6 +134,7 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderDeliveryHistory;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderPaymentGateway;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareShippingOptions;
+use Swag\AgenticCommerce\Ucp\Http\ProfileDomainMaintenanceListener;
 use Swag\AgenticCommerce\Ucp\Http\ProfileDomainRequestTransformer;
 use Swag\AgenticCommerce\Ucp\Http\ShopwareRequestUriExtractor;
 use Swag\AgenticCommerce\Ucp\Identity\CleanupExpiredOAuthTokensTask;
@@ -167,6 +168,7 @@ use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingTokenVerifier;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareOrderProvider;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolverCacheInvalidator;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelMaintenanceReader;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
 use Swag\AgenticCommerce\Ucp\Storage\SdkStorageConnectionFactory;
 use Swag\AgenticCommerce\Ucp\Test\Api\TestWebhookController;
@@ -351,6 +353,13 @@ return static function (ContainerConfigurator $container): void {
     $services->set(ProfileDomainRequestTransformer::class)
         ->decorate(RequestTransformerInterface::class, null, -1000)
         ->arg('$decorated', service('.inner'));
+
+    $services->set(SalesChannelMaintenanceReader::class)
+        ->arg('$salesChannelRepository', service('sales_channel.repository'))
+        ->arg('$cache', service('cache.object'));
+
+    $services->set(ProfileDomainMaintenanceListener::class)
+        ->tag('kernel.event_listener', ['event' => 'kernel.request', 'method' => 'onKernelRequest', 'priority' => ProfileDomainMaintenanceListener::PRIORITY]);
 
     $services->set(SalesChannelDomainResolverCacheInvalidator::class)
         ->arg('$cache', service('cache.object'))

@@ -385,6 +385,7 @@ final class SalesChannelDomainResolverTest extends TestCase
         static::assertSame('invalidate', $events['sales_channel_domain.written']);
         static::assertSame('invalidate', $events['sales_channel_domain.deleted']);
         static::assertSame('invalidate', $events['sales_channel.deleted']);
+        static::assertSame('invalidate', $events['sales_channel.written']);
     }
 
     public function testCacheInvalidatorInvalidatesResolverTag(): void
