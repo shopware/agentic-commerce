@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Shopware\Core\PlatformRequest;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Core\Test\Stub\DataAbstractionLayer\StaticEntityRepository;
@@ -19,6 +20,7 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Config\SecurityConfig;
@@ -37,6 +39,8 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
     private UcpConfig $channelConfig;
 
     private string $shopwareVersion = '6.7.0.0';
+
+    private ?string $accessKeySalesChannelId = null;
 
     protected function setUp(): void
     {
@@ -246,6 +250,41 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
         self::assertContains('dev.ucp.common.identity_linking', $config->protocol->enabledCapabilities);
     }
 
+    public function testOnStoreApiMcpAChannelWithoutADomainIsRefusedWithAMessageThatAsksForAProfileDomain(): void
+    {
+        $this->accessKeySalesChannelId = 'sales-channel-headless';
+
+        $this->expectExceptionObject(new UcpProtocolException(ProtocolErrorCode::EndpointNotFound));
+        $this->expectExceptionMessage('--profile-domain=');
+
+        $this->resolve('https://api.example/store-api/_mcp');
+    }
+
+    public function testOnStoreApiMcpAChannelWithoutADomainIsServedUnderItsProfileDomain(): void
+    {
+        $this->accessKeySalesChannelId = 'sales-channel-headless';
+        $this->channelConfig = UcpConfig::fromArray(['active' => true, 'profileDomain' => 'https://frontend.example']);
+
+        $config = $this->resolve('https://api.example/store-api/_mcp');
+
+        self::assertSame('sales-channel-headless', $config->tenantId);
+        self::assertSame('https://frontend.example', $config->protocol->baseUri);
+    }
+
+    public function testOnStoreApiMcpAnInactiveChannelWithoutADomainIsRefusedWithoutAMessage(): void
+    {
+        $this->accessKeySalesChannelId = 'sales-channel-headless';
+        $this->channelConfig = UcpConfig::fromArray(['active' => false]);
+
+        try {
+            $this->resolve('https://api.example/store-api/_mcp');
+            self::fail('Expected a refusal.');
+        } catch (UcpProtocolException $exception) {
+            self::assertSame(ProtocolErrorCode::EndpointNotFound, $exception->errorCode);
+            self::assertStringNotContainsString('profile-domain', $exception->getMessage());
+        }
+    }
+
     private function resolve(string $absoluteUri): RuntimeConfig
     {
         return $this->resolver()->resolve(new HttpRequest('POST', $absoluteUri, [], [], ''));
@@ -256,11 +295,19 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
         $configRepository = $this->createMock(UcpConfigRepositoryInterface::class);
         $configRepository->method('find')->willReturn($this->channelConfig);
 
+        $requestStack = new RequestStack();
+        if (null !== $this->accessKeySalesChannelId) {
+            $request = Request::create('https://api.example/store-api/_mcp', 'POST');
+            $request->attributes->set(PlatformRequest::ATTRIBUTE_SALES_CHANNEL_ID, $this->accessKeySalesChannelId);
+            $requestStack->push($request);
+        }
+
+        // The host lookup, then the domains of the access key's channel, which has none.
         /** @var StaticEntityRepository<SalesChannelDomainCollection> $domainRepository */
         $domainRepository = new StaticEntityRepository([new SalesChannelDomainCollection([
             $this->domain('domain-root', 'sales-channel-root', 'https://shop.example'),
             $this->domain('domain-de', 'sales-channel-de', 'https://shop.example/de'),
-        ])]);
+        ]), new SalesChannelDomainCollection()]);
 
         $configured = RuntimeConfig::builder('https://bundle.example')
             ->withSecurity(new SecurityConfig(responseSigningEnabled: true, signatureMaxLifetimeSeconds: 120))
@@ -268,7 +315,7 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
 
         return new ShopwareRuntimeConfigResolver(
             $configured,
-            new RequestSalesChannelResolver(new SalesChannelDomainResolver($domainRepository), new RequestStack()),
+            new RequestSalesChannelResolver(new SalesChannelDomainResolver($domainRepository), $requestStack),
             new UcpConfigService($configRepository, $this->createMock(LegacyConfigStoreInterface::class)),
             new ShopwareVersionDetector($this->shopwareVersion),
             $logger,

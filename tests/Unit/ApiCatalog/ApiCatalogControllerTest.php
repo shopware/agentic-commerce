@@ -122,6 +122,11 @@ final class ApiCatalogControllerTest extends TestCase
             public function save(string $salesChannelId, UcpConfig $config): void
             {
             }
+
+            public function profileDomains(): array
+            {
+                return [];
+            }
         };
 
         return new UcpConfigService($repository, $this->createMock(LegacyConfigStoreInterface::class));
