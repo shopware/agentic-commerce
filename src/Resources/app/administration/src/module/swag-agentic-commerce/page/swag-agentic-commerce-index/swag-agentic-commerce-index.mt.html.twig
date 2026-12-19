@@ -1,0 +1,102 @@
+{% block swag_agentic_commerce_index %}
+<sw-page class="swag-agentic-commerce-index">
+    <template #smart-bar-header>
+        <h2>{{ $t('swag-agentic-commerce.general.mainMenuItemGeneral') }}</h2>
+    </template>
+
+    <template #content>
+        <div class="swag-agentic-commerce__hero">
+            <div class="swag-agentic-commerce__hero-inner">
+                <div class="swag-agentic-commerce__hero-content">
+                    <h3 class="swag-agentic-commerce__hero-title">{{ $t('swag-agentic-commerce.overview.heroTitle') }}</h3>
+                    <p class="swag-agentic-commerce__hero-text">{{ $t('swag-agentic-commerce.overview.heroText') }}</p>
+                    <a
+                        class="swag-agentic-commerce__hero-link"
+                        :href="$t('swag-agentic-commerce.overview.docsUrl')"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        {{ $t('swag-agentic-commerce.overview.docsLinkLabel') }}
+                        <mt-icon name="regular-external-link-s" size="14px" />
+                    </a>
+                </div>
+                <img
+                    class="swag-agentic-commerce__hero-illustration"
+                    :src="heroIllustrationSrc"
+                    alt=""
+                    aria-hidden="true"
+                >
+            </div>
+        </div>
+
+        <div class="swag-agentic-commerce__container">
+            <h3 class="swag-agentic-commerce__section-title">{{ $t('swag-agentic-commerce.overview.sectionTitle') }}</h3>
+
+            <mt-card class="swag-agentic-commerce__flat-card" :is-loading="isLoading">
+                <div class="swag-agentic-commerce__step">
+                    <div
+                        class="swag-agentic-commerce__tile"
+                        :class="`swag-agentic-commerce__tile--${statusModifier}`"
+                    >
+                        <mt-icon name="regular-window-eye" size="24px" />
+                    </div>
+                    <div class="swag-agentic-commerce__step-body">
+                        <div class="swag-agentic-commerce__step-heading">
+                            <h4 class="swag-agentic-commerce__step-title">{{ $t('swag-agentic-commerce.overview.stepTitle') }}</h4>
+                            <p class="swag-agentic-commerce__step-text">
+                                {{ $t('swag-agentic-commerce.overview.stepText') }}
+                                <template v-if="status === 'setup_needed'">{{ $t('swag-agentic-commerce.overview.stepReviewHint') }}</template>
+                            </p>
+                        </div>
+
+                        <template v-if="loadError">
+                            <mt-banner variant="critical" class="swag-agentic-commerce__load-error">
+                                {{ $t('swag-agentic-commerce.overview.loadError') }}
+                            </mt-banner>
+                            <div>
+                                <mt-button variant="secondary" size="small" @click="loadOverview">
+                                    {{ $t('swag-agentic-commerce.overview.retry') }}
+                                </mt-button>
+                            </div>
+                        </template>
+
+                        <template v-else-if="overview">
+                            <p
+                                class="swag-agentic-commerce__status"
+                                :class="`swag-agentic-commerce__status--${statusModifier}`"
+                                data-testid="swag-agentic-commerce__status"
+                            >
+                                {{ statusText }}
+                            </p>
+                            <div v-if="status === 'setup_needed'">
+                                <mt-button
+                                    variant="secondary"
+                                    size="small"
+                                    data-testid="swag-agentic-commerce__review"
+                                    @click="openPrepare"
+                                >
+                                    {{ $t('swag-agentic-commerce.overview.reviewButton') }}
+                                </mt-button>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </mt-card>
+
+            <mt-card
+                v-if="needsAttention.length > 0"
+                class="swag-agentic-commerce__attention-card"
+                :title="$t('swag-agentic-commerce.overview.attentionTitle')"
+                :subtitle="$t('swag-agentic-commerce.overview.attentionText')"
+            >
+                <ul class="swag-agentic-commerce__result-list">
+                    <li v-for="channel in needsAttention" :key="channel.salesChannelId" class="swag-agentic-commerce__result-item">
+                        <a class="swag-agentic-commerce__result-name" @click.prevent="openSalesChannel(channel.salesChannelId)">{{ channel.name }}</a>
+                        <swag-agentic-commerce-findings :findings="channel.findings" :sales-channel-id="channel.salesChannelId" />
+                    </li>
+                </ul>
+            </mt-card>
+        </div>
+    </template>
+</sw-page>
+{% endblock %}

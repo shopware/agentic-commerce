@@ -113,6 +113,7 @@ class UcpConfigValidator
         }
 
         $threshold = $now->add(new \DateInterval('P'.self::KEY_EXPIRY_WARNING_DAYS.'D'));
+        $latestRetiresAt = null;
         foreach ($activeKeys as $key) {
             $retireAt = $key['retireAt'] ?? null;
             if (!\is_string($retireAt) || '' === $retireAt) {
@@ -128,13 +129,31 @@ class UcpConfigValidator
             if ($retiresAt > $threshold) {
                 return; // At least one active key survives the warning window.
             }
+
+            $latestRetiresAt = max($latestRetiresAt ?? $retiresAt, $retiresAt);
+        }
+
+        $remediation = \sprintf(
+            'bin/console ucp:signing-keys:generate --sales-channel=%s --kid=<new-key-id>, then ucp:signing-keys:retire --kid=<old-key-id> once platforms use the new key',
+            $salesChannelId,
+        );
+
+        if ($latestRetiresAt <= $now) {
+            $add(
+                Severity::Warning,
+                'signing_keys_rotation_due',
+                'The rotation date of every active signing key has passed. The keys still sign requests; rotate them under a new key id.',
+                $remediation,
+            );
+
+            return;
         }
 
         $add(
             Severity::Warning,
             'signing_keys_expiring',
-            \sprintf('All active signing keys retire within %d days; generate a replacement before they lapse.', self::KEY_EXPIRY_WARNING_DAYS),
-            \sprintf('bin/console ucp:signing-keys:generate --sales-channel=%s', $salesChannelId),
+            \sprintf('All active signing keys reach their rotation date within %d days; add a key under a new key id before then.', self::KEY_EXPIRY_WARNING_DAYS),
+            $remediation,
         );
     }
 

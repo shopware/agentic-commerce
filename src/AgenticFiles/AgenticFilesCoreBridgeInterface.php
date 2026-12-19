@@ -13,4 +13,11 @@ interface AgenticFilesCoreBridgeInterface
     public function initializeForSalesChannel(string $salesChannelId): void;
 
     public function syncActiveUcpSalesChannels(): void;
+
+    /**
+     * @param list<string> $salesChannelIds
+     *
+     * @return array<string, array<string, 'enabled'|'disabled'|'missing'>> file states per sales channel; empty without native AI files
+     */
+    public function describeForSalesChannels(array $salesChannelIds): array;
 }

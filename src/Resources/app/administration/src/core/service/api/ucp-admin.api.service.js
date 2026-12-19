@@ -32,6 +32,14 @@ class UcpAdminApiService extends ApiService {
         return this.httpClient.post(this.basePath(salesChannelId, '/profile-preview'), payload, this.options());
     }
 
+    getSetupOverview() {
+        return this.httpClient.get('/_admin/ucp/setup', this.options());
+    }
+
+    prepareSalesChannels(salesChannelIds) {
+        return this.httpClient.post('/_admin/ucp/setup/prepare', { salesChannelIds }, this.options());
+    }
+
     basePath(salesChannelId, suffix = '') {
         return `/_admin/ucp/sales-channels/${encodeURIComponent(salesChannelId)}${suffix}`;
     }

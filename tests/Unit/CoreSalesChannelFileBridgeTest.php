@@ -135,4 +135,37 @@ final class CoreSalesChannelFileBridgeTest extends TestCase
 
         static::assertSame(array_fill(0, 3, $partnerChannelId), $enabledSalesChannelIds);
     }
+
+    public function testItDescribesEachAgenticFileAsEnabledDisabledOrMissing(): void
+    {
+        $salesChannelId = Uuid::randomHex();
+        $otherChannelId = Uuid::randomHex();
+
+        $connection = $this->createMock(Connection::class);
+        $connection->method('fetchOne')->willReturn(1);
+        $connection->expects(static::once())->method('fetchAllAssociative')->willReturn([
+            ['sales_channel_id' => $salesChannelId, 'file_name' => 'llms.txt', 'enabled' => 1],
+            ['sales_channel_id' => $salesChannelId, 'file_name' => 'agents.md', 'enabled' => 0],
+            ['sales_channel_id' => $salesChannelId, 'file_name' => 'robots.txt', 'enabled' => 1],
+        ]);
+
+        $bridge = new CoreSalesChannelFileBridge($connection, new CoreSalesChannelFileFeature([self::class]));
+
+        static::assertSame([
+            $salesChannelId => ['llms.txt' => 'enabled', 'agents.md' => 'disabled', '.well-known/ai-catalog.json' => 'missing'],
+            $otherChannelId => ['llms.txt' => 'missing', 'agents.md' => 'missing', '.well-known/ai-catalog.json' => 'missing'],
+        ], $bridge->describeForSalesChannels([$salesChannelId, 'not-a-uuid', $otherChannelId]));
+    }
+
+    public function testItDescribesNothingWithoutValidIdsOrTheCoreFileTable(): void
+    {
+        $connection = $this->createMock(Connection::class);
+        $connection->method('fetchOne')->willReturn(false);
+        $connection->expects(static::never())->method('fetchAllAssociative');
+
+        $bridge = new CoreSalesChannelFileBridge($connection, new CoreSalesChannelFileFeature([self::class]));
+
+        static::assertSame([], $bridge->describeForSalesChannels(['not-a-uuid']));
+        static::assertSame([], $bridge->describeForSalesChannels([Uuid::randomHex()]));
+    }
 }
