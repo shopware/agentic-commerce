@@ -118,14 +118,6 @@ final class SalesChannelLocaleSelectorTest extends TestCase
         static::assertTrue($selection->isEmpty());
     }
 
-    public function testTheUcpContextOfACheckoutIsReadFromItsWireObject(): void
-    {
-        $selection = $this->selector->requested(LocalePreference::fromCheckoutContext(['language' => 'de', 'currency' => 'EUR', 'address_country' => 'DE']), $this->context());
-
-        static::assertSame(self::GERMAN, $selection->languageId);
-        static::assertSame(self::EURO, $selection->currencyId);
-    }
-
     public function testAcceptLanguageOverRestSelectsTheFirstOfferedLanguageByQuality(): void
     {
         $request = $this->request(Transport::Rest, 'https://shop.example/ucp/v1/catalog/search', ['Accept-Language' => 'fr-FR;q=0.9, en-US;q=0.5, de-DE;q=0.7']);

@@ -275,8 +275,8 @@ Ground rules every entry follows:
 
 ## SDK follow-ups worth making
 
-Only where the plugin gets cleaner. Recorded, not yet raised:
+Only where the plugin gets cleaner.
 
-- `CheckoutCreateCommand` and `CheckoutUpdateCommand` carry `context` as the decoded wire array,
-  while the cart and catalog commands carry `Ucp\Sdk\Domain\Common\Context`. A typed `context` there
-  would drop `LocalePreference::fromCheckoutContext()`.
+- Done in SDK `1.0.0-rc1`: `CheckoutCreateCommand` and `CheckoutUpdateCommand` carry `context` as
+  `Ucp\Sdk\Domain\Common\Context`, like the cart and catalog commands, so checkout reads it with
+  `LocalePreference::fromContext()` too.

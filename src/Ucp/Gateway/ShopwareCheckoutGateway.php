@@ -121,7 +121,7 @@ final class ShopwareCheckoutGateway
             $submittedCodes = null;
         } else {
             $submittedCodes = $command->discountCodes;
-            [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($this->contextTokenGenerator->generate(), $command->lineItems, $submittedCodes ?? [], $requestContext, LocalePreference::fromCheckoutContext($command->context));
+            [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($this->contextTokenGenerator->generate(), $command->lineItems, $submittedCodes ?? [], $requestContext, LocalePreference::fromContext($command->context));
         }
 
         $selection = FulfillmentSelection::read($this->fulfillment($command->extensions), null, fn (): array => $this->optionIds($cart, $context));
@@ -205,7 +205,7 @@ final class ShopwareCheckoutGateway
         // Everything that can still refuse the request runs before the shipping method is switched.
         $addresses = $this->addressResolver->resolveAddresses($selection->addressSource(), $metadata, $command->payment);
         $submittedCodes = $command->discountCodes;
-        [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($token, $command->lineItems, $submittedCodes ?? [], $requestContext, LocalePreference::fromCheckoutContext($command->context));
+        [$context, $cart] = $this->cartGateway->synchronizeCheckoutCart($token, $command->lineItems, $submittedCodes ?? [], $requestContext, LocalePreference::fromContext($command->context));
         [$context, $cart, $paymentMessages] = $this->selectPayment($command->payment, $context, $cart, $requestContext);
         [$context, $cart] = $this->selectShippingMethod($selection, $context, $cart, $requestContext);
 

@@ -24,17 +24,6 @@ final class LocalePreference
         return new self(self::text($context?->language), self::text($context?->currency));
     }
 
-    /**
-     * The checkout commands carry `context` as the decoded wire object.
-     *
-     * @param array<string, mixed>|null $context
-     */
-    public static function fromCheckoutContext(?array $context): self
-    {
-        $context ??= [];
-
-        return new self(self::text($context['language'] ?? null), self::text($context['currency'] ?? null));
-    }
 
     public function isEmpty(): bool
     {
