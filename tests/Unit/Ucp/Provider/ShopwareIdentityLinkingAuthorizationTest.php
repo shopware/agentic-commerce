@@ -24,8 +24,10 @@ use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\StaticSalesChannelConte
 use Swag\AgenticCommerce\Ucp\Identity\DoctrineDbalUcpOAuthStore;
 use Swag\AgenticCommerce\Ucp\Identity\UcpOAuthScopeRegistry;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingAuthorization;
+use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Capability\OAuthAuthorizationDecision;
 use Ucp\Sdk\Domain\Capability\OAuthAuthorizationRequest;
@@ -96,7 +98,7 @@ final class ShopwareIdentityLinkingAuthorizationTest extends TestCase
 
         $this->authorization = new ShopwareIdentityLinkingAuthorization(
             new SalesChannelContextResolver(
-                new SalesChannelDomainResolver($this->domainRepository()),
+                new RequestSalesChannelResolver(new SalesChannelDomainResolver($this->domainRepository()), new RequestStack()),
                 new StaticSalesChannelContextService($salesChannelContext),
                 $this->createMock(SalesChannelContextPersister::class),
             ),

@@ -33,8 +33,10 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderDeliveryHistory;
 use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareOrderProvider;
+use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Domain\Profile\PlatformProfile;
 use Ucp\Sdk\Domain\Security\SignatureVerificationResult;
 use Ucp\Sdk\Error\ResourceNotFoundException;
@@ -176,7 +178,7 @@ final class ShopwareOrderProviderTest extends TestCase
         $salesChannelContext->method('getCurrency')->willReturn($currency);
 
         return new SalesChannelContextResolver(
-            new SalesChannelDomainResolver($domainRepository),
+            new RequestSalesChannelResolver(new SalesChannelDomainResolver($domainRepository), new RequestStack()),
             new StaticSalesChannelContextService($salesChannelContext),
             $this->createMock(SalesChannelContextPersister::class),
         );

@@ -14,7 +14,7 @@ use Ucp\Sdk\Kernel\RequestContext;
 final class SalesChannelContextResolver
 {
     public function __construct(
-        private readonly SalesChannelDomainResolver $domainResolver,
+        private readonly RequestSalesChannelResolver $salesChannelResolver,
         private readonly SalesChannelContextServiceInterface $contextService,
         private readonly SalesChannelContextPersister $contextPersister,
     ) {
@@ -47,7 +47,7 @@ final class SalesChannelContextResolver
         // URI, so the context is built for the channel the runtime config was. Not the base URI:
         // a configured profile domain replaces it and need not be a sales channel domain.
         $absoluteUri = $requestContext->request->absoluteUri;
-        $resolution = $this->domainResolver->resolveByAbsoluteUri($absoluteUri);
+        $resolution = $this->salesChannelResolver->resolve($absoluteUri);
 
         if (null !== $resolution) {
             return $resolution;

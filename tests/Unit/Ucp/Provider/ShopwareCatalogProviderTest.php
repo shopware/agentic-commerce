@@ -30,8 +30,10 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareProductMapper;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareCatalogProvider;
 use Swag\AgenticCommerce\Ucp\Provider\ShopwareRequestRejectedException;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
+use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Catalog\CatalogLookupQuery;
 use Ucp\Sdk\Domain\Http\HttpRequest;
@@ -106,7 +108,7 @@ final class ShopwareCatalogProviderTest extends TestCase
         $contextPersister->method('load')->willReturn([]);
 
         return new SalesChannelContextResolver(
-            new SalesChannelDomainResolver($domainRepository),
+            new RequestSalesChannelResolver(new SalesChannelDomainResolver($domainRepository), new RequestStack()),
             new StaticSalesChannelContextService($salesChannelContext),
             $contextPersister,
         );

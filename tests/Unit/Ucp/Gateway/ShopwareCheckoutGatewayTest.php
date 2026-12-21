@@ -94,9 +94,11 @@ use Swag\AgenticCommerce\Ucp\Order\OrderPlatform;
 use Swag\AgenticCommerce\Ucp\Order\OrderWebhookEmitter;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\SalesChannel\ContextTokenGenerator;
+use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\SharedLockInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -1060,7 +1062,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
         ));
 
         return new SalesChannelContextResolver(
-            new SalesChannelDomainResolver($domainRepository),
+            new RequestSalesChannelResolver(new SalesChannelDomainResolver($domainRepository), new RequestStack()),
             new StaticSalesChannelContextService($salesChannelContext),
             $this->createMock(SalesChannelContextPersister::class),
         );

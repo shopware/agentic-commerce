@@ -17,7 +17,9 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Profile\ProfilePreviewBuilder;
+use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Profile\BusinessProfile;
 use Ucp\Sdk\Domain\Profile\ProfileEntity;
@@ -205,7 +207,7 @@ final class ProfilePreviewBuilderTest extends TestCase
         return new ProfilePreviewBuilder(
             new ShopwareRuntimeConfigResolver(
                 RuntimeConfig::builder('https://bundle.example')->build(),
-                new SalesChannelDomainResolver($domainRepository),
+                new RequestSalesChannelResolver(new SalesChannelDomainResolver($domainRepository), new RequestStack()),
                 new UcpConfigService($this->createMock(UcpConfigRepositoryInterface::class), $this->createMock(LegacyConfigStoreInterface::class)),
                 new ShopwareVersionDetector('6.7.0.0'),
             ),

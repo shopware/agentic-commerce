@@ -17,7 +17,9 @@ use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Config\SecurityConfig;
 use Ucp\Sdk\Domain\Http\HttpRequest;
@@ -266,7 +268,7 @@ final class ShopwareRuntimeConfigResolverTest extends TestCase
 
         return new ShopwareRuntimeConfigResolver(
             $configured,
-            new SalesChannelDomainResolver($domainRepository),
+            new RequestSalesChannelResolver(new SalesChannelDomainResolver($domainRepository), new RequestStack()),
             new UcpConfigService($configRepository, $this->createMock(LegacyConfigStoreInterface::class)),
             new ShopwareVersionDetector($this->shopwareVersion),
             $logger,
