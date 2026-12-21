@@ -90,6 +90,7 @@ updates:
       - dependency-name: "shopware/core"
       # Exact pin, moved only with a plugin release (CONTRIBUTING.md, SDK version pin).
       - dependency-name: "ucp-php-sdk/*"
-      # PHPUnit 11+ requires PHP 8.2; php-quality still tests PHP 8.1.
+      # PHPUnit 11+ requires PHP 8.2; php-quality still tests PHP 8.1. A range, not update-types:
+      # without a composer.lock there is no current version to classify an update as major.
       - dependency-name: "phpunit/phpunit"
-        update-types: ["version-update:semver-major"]
+        versions: [">= 11"]
