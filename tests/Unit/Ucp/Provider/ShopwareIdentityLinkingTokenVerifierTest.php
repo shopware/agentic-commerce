@@ -13,9 +13,12 @@ use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
 use Shopware\Core\Framework\Uuid\Uuid;
+use Shopware\Core\System\Currency\SalesChannel\AbstractCurrencyRoute;
+use Shopware\Core\System\Language\SalesChannel\AbstractLanguageRoute;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Core\System\SalesChannel\Context\SalesChannelContextPersister;
+use Shopware\Core\System\SalesChannel\SalesChannel\AbstractContextSwitchRoute;
 use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Tests\Unit\Ucp\Gateway\Fixtures\StaticSalesChannelContextService;
 use Swag\AgenticCommerce\Ucp\Identity\DoctrineDbalUcpOAuthStore;
@@ -23,6 +26,7 @@ use Swag\AgenticCommerce\Ucp\Provider\ShopwareIdentityLinkingTokenVerifier;
 use Swag\AgenticCommerce\Ucp\SalesChannel\RequestSalesChannelResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelContextResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelLocaleSelector;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Ucp\Sdk\Config\RuntimeConfig;
 use Ucp\Sdk\Domain\Capability\BuyerIdentity;
@@ -88,6 +92,8 @@ final class ShopwareIdentityLinkingTokenVerifierTest extends TestCase
                 new RequestSalesChannelResolver(new SalesChannelDomainResolver($domains), new RequestStack()),
                 new StaticSalesChannelContextService($this->createMock(SalesChannelContext::class)),
                 $this->createMock(SalesChannelContextPersister::class),
+                new SalesChannelLocaleSelector($this->createMock(AbstractLanguageRoute::class), $this->createMock(AbstractCurrencyRoute::class)),
+                $this->createMock(AbstractContextSwitchRoute::class),
             ),
             new DoctrineDbalUcpOAuthStore($connection),
         );
