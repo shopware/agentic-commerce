@@ -28,7 +28,7 @@ describe('agentic-product-export-templates', () => {
     });
 
     it('registers one OpenAI, one Google and one Meta template for Agentic Commerce channels', () => {
-        const shared = { salesChannelTypeId: AGENTIC_COMMERCE_TYPE_ID, encoding: 'UTF-8', generateByCronjob: false, interval: 86400 };
+        const shared = { salesChannelTypeId: AGENTIC_COMMERCE_TYPE_ID, encoding: 'UTF-8', generateByCronjob: true, interval: 86400 };
 
         expect(Object.keys(registered).sort()).toEqual(['google', 'meta', 'open_ai']);
         expect(registered.open_ai).toMatchObject({ ...shared, providerName: 'open-ai', fileFormat: 'jsonl' });

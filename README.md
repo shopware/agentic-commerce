@@ -65,21 +65,21 @@ A Composer project can require the extension from Packagist instead, from 1.5.0 
 composer require shopware/agentic-commerce:^1.5
 bin/console plugin:refresh
 bin/console plugin:install --activate SwagAgenticCommerce
-bin/build-administration.sh
 ```
 
 Composer installs the extension into `vendor/` and resolves the UCP SDK like any other dependency.
-The package is the Git source, so it carries no compiled Administration: build it with
-`bin/build-administration.sh`, or with `shopware-cli project ci` in the deployment. Without that
-build the extension works, but its settings in the Administration are missing. Update the extension
-on the command line, not through the Administration, and build the Administration again, because
-`composer update` replaces the package without a compiled Administration:
+The package brings the same compiled Administration as the release archive, so the project needs no
+build step. Only 1.5.0 comes without it and needs `bin/build-administration.sh` after every install
+and update. Update the extension on the command line, not through the Administration:
 
 ```bash
 composer update shopware/agentic-commerce
-bin/console plugin:update SwagAgenticCommerce
-bin/build-administration.sh
+bin/console plugin:update --refresh SwagAgenticCommerce
 ```
+
+Both `plugin:install --activate` and `plugin:update` copy the compiled Administration to
+`public/bundles`. A deployment that skips the asset installation has to run
+`bin/console assets:install` itself. A branch such as `dev-main` has no compiled Administration.
 
 Installing, updating and uninstalling the extension run no Composer in such a project, so remove the
 package yourself after the uninstall:
@@ -346,8 +346,11 @@ properties through its own settings (`SwagAgenticCommerce.metaProductExport`). I
 
 Feed generation, scheduling, caching, and invalidation are owned by Shopware's product export
 subsystem. The plugin supplies provider-specific templates, provider context, JSONL normalization,
-and validation. Template defaults set `generateByCronjob: false` and `interval: 86400`; merchants
-can adjust export behavior through the normal Shopware product export configuration.
+and validation. Template defaults set `generateByCronjob: true` and `interval: 86400`, so the
+scheduled task rebuilds the file daily; with the cronjob off, the feed URL builds the file once and
+then serves it unchanged unless the interval is `0`. Exports created before this default keep their
+stored setting. Merchants can adjust export behavior through the normal Shopware product export
+configuration.
 
 ## Troubleshooting
 
