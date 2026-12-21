@@ -52,7 +52,7 @@ final class FallbackAgenticFileController
         return new Response(
             $this->renderer->render($fileName, $context),
             Response::HTTP_OK,
-            ['content-type' => $this->renderer->contentType($fileName)],
+            ['Content-Type' => $this->renderer->contentType($fileName)],
         );
     }
 }
