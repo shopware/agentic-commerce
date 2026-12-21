@@ -6,6 +6,7 @@ namespace Swag\AgenticCommerce\Ucp\SalesChannel;
 
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\PlatformRequest;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
@@ -27,27 +28,36 @@ final class RequestSalesChannelResolver
     ) {
     }
 
+    /**
+     * On `/store-api/_mcp`, a channel without a domain resolves without one and with an empty base
+     * URL, which only a configured `profileDomain` can serve.
+     */
     public function resolve(string $absoluteUri): ?SalesChannelResolution
     {
         $resolution = $this->domainResolver->resolveByAbsoluteUri($absoluteUri);
-        $accessKeySalesChannelId = $this->storeApiMcpSalesChannelId();
+        $storeApiMcpRequest = $this->storeApiMcpRequest();
+        $accessKeySalesChannelId = self::id($storeApiMcpRequest?->attributes->get(PlatformRequest::ATTRIBUTE_SALES_CHANNEL_ID));
 
-        if (null === $accessKeySalesChannelId || $resolution?->salesChannelId === $accessKeySalesChannelId) {
+        if (null === $storeApiMcpRequest || null === $accessKeySalesChannelId || $resolution?->salesChannelId === $accessKeySalesChannelId) {
             return $resolution;
         }
 
-        return $this->domainResolver->resolveFirstDomainOf($accessKeySalesChannelId);
+        return $this->domainResolver->resolveDomainOf(
+            $accessKeySalesChannelId,
+            self::id($storeApiMcpRequest->headers->get(PlatformRequest::HEADER_LANGUAGE_ID)),
+            self::id($storeApiMcpRequest->headers->get(PlatformRequest::HEADER_CURRENCY_ID)),
+        ) ?? new SalesChannelResolution($accessKeySalesChannelId, '');
     }
 
-    private function storeApiMcpSalesChannelId(): ?string
+    private function storeApiMcpRequest(): ?Request
     {
         $mainRequest = $this->requestStack->getMainRequest();
-        if (null === $mainRequest || self::STORE_API_MCP_PATH !== $mainRequest->getPathInfo()) {
-            return null;
-        }
 
-        $salesChannelId = $mainRequest->attributes->get(PlatformRequest::ATTRIBUTE_SALES_CHANNEL_ID);
+        return null !== $mainRequest && self::STORE_API_MCP_PATH === $mainRequest->getPathInfo() ? $mainRequest : null;
+    }
 
-        return \is_string($salesChannelId) && '' !== $salesChannelId ? $salesChannelId : null;
+    private static function id(mixed $value): ?string
+    {
+        return \is_string($value) && '' !== $value ? strtolower($value) : null;
     }
 }

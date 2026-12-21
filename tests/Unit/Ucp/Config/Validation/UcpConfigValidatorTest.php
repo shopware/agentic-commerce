@@ -15,6 +15,8 @@ use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\Validation\Finding;
 use Swag\AgenticCommerce\Ucp\Config\Validation\Severity;
 use Swag\AgenticCommerce\Ucp\Config\Validation\UcpConfigValidator;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainView;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelView;
 
 /**
  * @internal
@@ -118,9 +120,85 @@ class UcpConfigValidatorTest extends TestCase
 
     public function testNoStorefrontDomainIsAnError(): void
     {
-        $findings = $this->validate($this->config(), [$this->activeKey()], []);
+        $findings = $this->validate($this->config(profileDomain: null), [$this->activeKey()], []);
 
         $this->assertFindingSeverity($findings, 'no_storefront_domain', Severity::Error);
+    }
+
+    public function testNoStorefrontDomainWithAProfileDomainIsAWarningThatTheFrontendMustForwardTheUcpRoutes(): void
+    {
+        $findings = $this->validate($this->config(profileDomain: 'https://frontend.example'), [$this->activeKey()], []);
+
+        $this->assertFindingSeverity($findings, 'no_storefront_domain', Severity::Warning);
+        $message = $this->finding($findings, 'no_storefront_domain')->message;
+        static::assertStringContainsString('https://frontend.example', $message);
+        static::assertStringContainsString('forwards /.well-known/ucp', $message);
+        static::assertStringContainsString('Host header', $message);
+    }
+
+    public function testAProfileDomainAnotherChannelAlsoConfiguresIsAnError(): void
+    {
+        $findings = $this->validate(
+            $this->config(profileDomain: 'https://frontend.example'),
+            [$this->activeKey()],
+            [],
+            otherChannels: [$this->otherChannel(profileDomain: 'https://FRONTEND.example:443/')],
+        );
+
+        $this->assertFindingSeverity($findings, 'profile_domain_duplicate', Severity::Error);
+        static::assertStringContainsString('Headless B', $this->finding($findings, 'profile_domain_duplicate')->message);
+    }
+
+    public function testAProfileDomainOnADomainOfAnotherChannelIsAnErrorWhateverItsScheme(): void
+    {
+        $findings = $this->validate(
+            $this->config(profileDomain: 'https://frontend.example'),
+            [$this->activeKey()],
+            [],
+            otherChannels: [$this->otherChannel(domainUrls: ['http://frontend.example'])],
+        );
+
+        $this->assertFindingSeverity($findings, 'profile_domain_is_another_channels_domain', Severity::Error);
+    }
+
+    public function testAProfileDomainUnderTheRootDomainOfAnotherChannelIsAnError(): void
+    {
+        $findings = $this->validate(
+            $this->config(profileDomain: 'https://frontend.example/de'),
+            [$this->activeKey()],
+            [],
+            otherChannels: [$this->otherChannel(domainUrls: ['https://frontend.example'])],
+        );
+
+        $this->assertFindingSeverity($findings, 'profile_domain_is_another_channels_domain', Severity::Error);
+    }
+
+    public function testAProfileDomainNoOtherChannelClaimsHasNoClaimFinding(): void
+    {
+        $findings = $this->validate(
+            $this->config(profileDomain: 'https://frontend.example'),
+            [$this->activeKey()],
+            [],
+            otherChannels: [$this->otherChannel(profileDomain: 'https://other-frontend.example', domainUrls: ['https://frontend.example/de', 'https://frontend.example.org'])],
+        );
+
+        static::assertNotContains('profile_domain_duplicate', $this->codes($findings));
+        static::assertNotContains('profile_domain_is_another_channels_domain', $this->codes($findings));
+    }
+
+    public function testOtherChannelsLeavesOutTheValidatedChannelAndCarriesTheirProfileDomainsAndDomains(): void
+    {
+        $others = UcpConfigValidator::otherChannels(self::CHANNEL_ID, [
+            new SalesChannelView(self::CHANNEL_ID, 'Storefront', 'type', true, [new SalesChannelDomainView('d1', 'https://shop.example.com', 'lang', null)]),
+            new SalesChannelView('0191bbbbbbbb7000bbbbbbbbbbbbbbbb', null, 'type', true, [new SalesChannelDomainView('d2', 'https://b.example', 'lang', null)]),
+        ], [self::CHANNEL_ID => 'https://frontend.example', '0191bbbbbbbb7000bbbbbbbbbbbbbbbb' => 'https://b-frontend.example']);
+
+        static::assertSame([[
+            'id' => '0191bbbbbbbb7000bbbbbbbbbbbbbbbb',
+            'name' => '',
+            'profileDomain' => 'https://b-frontend.example',
+            'domainUrls' => ['https://b.example'],
+        ]], $others);
     }
 
     public function testProfileDomainNotServedByChannelIsAWarning(): void
@@ -221,14 +299,39 @@ class UcpConfigValidatorTest extends TestCase
     }
 
     /**
-     * @param list<array<string, mixed>> $keys
-     * @param list<array{url: string}>   $domains
+     * @param list<array<string, mixed>>                                                                  $keys
+     * @param list<array{url: string}>                                                                    $domains
+     * @param list<array{id: string, name: string, profileDomain: string|null, domainUrls: list<string>}> $otherChannels
      *
      * @return list<Finding>
      */
-    private function validate(UcpConfig $config, array $keys, array $domains, ?\DateTimeImmutable $now = null): array
+    private function validate(UcpConfig $config, array $keys, array $domains, ?\DateTimeImmutable $now = null, array $otherChannels = []): array
     {
-        return (new UcpConfigValidator())->validate(self::CHANNEL_ID, 'Storefront', $config, $keys, $domains, $now);
+        return (new UcpConfigValidator())->validate(self::CHANNEL_ID, 'Storefront', $config, $keys, $domains, $now, $otherChannels);
+    }
+
+    /**
+     * @param list<string> $domainUrls
+     *
+     * @return array{id: string, name: string, profileDomain: string|null, domainUrls: list<string>}
+     */
+    private function otherChannel(?string $profileDomain = null, array $domainUrls = []): array
+    {
+        return ['id' => '0191bbbbbbbb7000bbbbbbbbbbbbbbbb', 'name' => 'Headless B', 'profileDomain' => $profileDomain, 'domainUrls' => $domainUrls];
+    }
+
+    /**
+     * @param list<Finding> $findings
+     */
+    private function finding(array $findings, string $code): Finding
+    {
+        foreach ($findings as $finding) {
+            if ($finding->code === $code) {
+                return $finding;
+            }
+        }
+
+        static::fail(\sprintf('Expected a finding with code "%s"; got: %s', $code, implode(', ', $this->codes($findings))));
     }
 
     /**

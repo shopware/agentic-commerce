@@ -23,6 +23,10 @@ final class SalesChannelDomainResolverCacheInvalidator implements EventSubscribe
         return [
             'sales_channel_domain.written' => 'invalidate',
             'sales_channel_domain.deleted' => 'invalidate',
+            // Deleting a sales channel deletes its UCP config, and with it its profile domain.
+            'sales_channel.deleted' => 'invalidate',
+            // For SalesChannelMaintenanceReader.
+            'sales_channel.written' => 'invalidate',
         ];
     }
 

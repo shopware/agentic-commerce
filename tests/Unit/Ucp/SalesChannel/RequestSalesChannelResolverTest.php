@@ -38,6 +38,7 @@ final class RequestSalesChannelResolverTest extends TestCase
         $domains = [
             $this->domain('domain-storefront', self::STOREFRONT, 'https://shop.example'),
             $this->domain('domain-headless', self::HEADLESS, 'https://headless.example'),
+            $this->domain('domain-headless-de', self::HEADLESS, 'https://headless.example/de'),
         ];
 
         $repository = $this->createMock(EntityRepository::class);
@@ -95,11 +96,27 @@ final class RequestSalesChannelResolverTest extends TestCase
         static::assertSame('https://shop.example', $this->resolver->resolve('https://api.example/store-api/_mcp')?->baseUrl);
     }
 
-    public function testOnStoreApiMcpASalesChannelWithoutADomainIsNotResolved(): void
+    public function testOnStoreApiMcpTheStoreApiLanguageAndCurrencySelectTheDomainOfTheAccessKeysSalesChannel(): void
+    {
+        $request = $this->request('/store-api/_mcp', self::HEADLESS);
+        $request->headers->set(PlatformRequest::HEADER_LANGUAGE_ID, 'language-domain-headless-de');
+        $request->headers->set(PlatformRequest::HEADER_CURRENCY_ID, 'currency-domain-headless-de');
+        $this->requestStack->push($request);
+
+        static::assertSame('https://headless.example/de', $this->resolver->resolve('https://api.example/store-api/_mcp')?->baseUrl);
+    }
+
+    public function testOnStoreApiMcpASalesChannelWithoutADomainResolvesWithoutOne(): void
     {
         $this->requestStack->push($this->request('/store-api/_mcp', self::NO_DOMAIN));
 
-        static::assertNull($this->resolver->resolve('https://shop.example/store-api/_mcp'));
+        $resolution = $this->resolver->resolve('https://shop.example/store-api/_mcp');
+
+        static::assertSame(self::NO_DOMAIN, $resolution?->salesChannelId);
+        static::assertSame('', $resolution->baseUrl);
+        static::assertNull($resolution->domainId);
+        static::assertNull($resolution->languageId);
+        static::assertNull($resolution->currencyId);
     }
 
     private function request(string $path, string $salesChannelId): Request

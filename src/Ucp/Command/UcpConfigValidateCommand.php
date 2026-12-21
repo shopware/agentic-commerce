@@ -61,6 +61,8 @@ final class UcpConfigValidateCommand extends Command
         }
 
         $channels = $this->salesChannelViewProvider->all(Context::createDefaultContext());
+        $allChannels = $channels;
+        $profileDomains = $this->configService->profileDomains();
 
         $selected = $input->getOption('sales-channel');
         if (\is_string($selected) && '' !== $selected) {
@@ -120,6 +122,7 @@ final class UcpConfigValidateCommand extends Command
                 $config,
                 $this->signingKeyService->all($id),
                 array_map(static fn (SalesChannelDomainView $domain): array => $domain->jsonSerialize(), $channel->domains),
+                otherChannels: UcpConfigValidator::otherChannels($id, $allChannels, $profileDomains),
             );
 
             $checked[] = ['id' => $id, 'name' => $name, 'findings' => $channelFindings];

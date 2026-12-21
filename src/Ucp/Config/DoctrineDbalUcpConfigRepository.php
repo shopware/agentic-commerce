@@ -10,6 +10,8 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Log\Package;
 use Shopware\Core\Framework\Uuid\Uuid;
+use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
+use Symfony\Contracts\Cache\TagAwareCacheInterface;
 
 /** @internal */
 #[Package('framework')]
@@ -20,6 +22,7 @@ final class DoctrineDbalUcpConfigRepository implements UcpConfigRepositoryInterf
     public function __construct(
         private readonly Connection $connection,
         private readonly bool $allowHttpLocalWebhookOverride = false,
+        private readonly ?TagAwareCacheInterface $cache = null,
     ) {
     }
 
@@ -76,6 +79,8 @@ final class DoctrineDbalUcpConfigRepository implements UcpConfigRepositoryInterf
 
         $updated = $this->connection->update(self::TABLE, $payload, $criteria);
         if ($updated > 0) {
+            $this->invalidateProfileDomains();
+
             return;
         }
 
@@ -85,6 +90,7 @@ final class DoctrineDbalUcpConfigRepository implements UcpConfigRepositoryInterf
                 ...$payload,
                 'created_at' => $timestamp,
             ]);
+            $this->invalidateProfileDomains();
             // doctrine/dbal only annotates insert() as throwing on some of the versions this
             // plugin supports, and dropping the platform pin widened that range, so on one lane
             // this reads as dead. It is not: two requests configuring the same sales channel
@@ -92,7 +98,33 @@ final class DoctrineDbalUcpConfigRepository implements UcpConfigRepositoryInterf
             // @phpstan-ignore catch.neverThrown
         } catch (UniqueConstraintViolationException) {
             $this->connection->update(self::TABLE, $payload, $criteria);
+            $this->invalidateProfileDomains();
         }
+    }
+
+    public function profileDomains(): array
+    {
+        // The LIKE only narrows the rows; the decoded value decides.
+        $rows = $this->connection->fetchAllAssociative(\sprintf(
+            'SELECT LOWER(HEX(sales_channel_id)) AS sales_channel_id, config_json FROM `%s` WHERE config_json LIKE \'%%"profileDomain":"%%\'',
+            self::TABLE,
+        ));
+
+        $profileDomains = [];
+        foreach ($rows as $row) {
+            $config = json_decode((string) ($row['config_json'] ?? ''), true);
+            $profileDomain = \is_array($config) ? ($config['profileDomain'] ?? null) : null;
+            if (\is_string($profileDomain) && '' !== $profileDomain) {
+                $profileDomains[(string) $row['sales_channel_id']] = $profileDomain;
+            }
+        }
+
+        return $profileDomains;
+    }
+
+    private function invalidateProfileDomains(): void
+    {
+        $this->cache?->invalidateTags([SalesChannelDomainResolver::CACHE_TAG]);
     }
 
     /**
