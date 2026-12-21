@@ -24,7 +24,6 @@ final class LocalePreference
         return new self(self::text($context?->language), self::text($context?->currency));
     }
 
-
     public function isEmpty(): bool
     {
         return null === $this->language && null === $this->currency;
