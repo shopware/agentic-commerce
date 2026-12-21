@@ -27,7 +27,7 @@
     "eslint-plugin-playwright": "^2.12.2",
     "globals": "^17.15.0",
     "jiti": "^2.6.1",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0"
   },
   "dependencies": {
