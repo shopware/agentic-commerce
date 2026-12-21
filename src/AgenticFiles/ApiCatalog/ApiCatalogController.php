@@ -49,10 +49,10 @@ final class ApiCatalogController
         $body = json_encode($this->linksetBuilder->build($baseUrl), \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR);
 
         return new Response($body, Response::HTTP_OK, [
-            'content-type' => self::CONTENT_TYPE,
+            'Content-Type' => self::CONTENT_TYPE,
             // RFC 9727 §2 requires the HEAD (and, harmlessly, GET) response to carry a Link header
             // with the `api-catalog` relation. HEAD resolves through this GET handler.
-            'link' => '<'.$catalogUrl.'>; rel="api-catalog"',
+            'Link' => '<'.$catalogUrl.'>; rel="api-catalog"',
         ]);
     }
 }

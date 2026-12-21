@@ -102,7 +102,7 @@ final class CheckoutCompleterTest extends TestCase
     private const SHOPWARE_VERSION_WITH_PAYMENT_CHANGE_CHECK = '6.7.13.0';
 
     #[Test]
-    public function testAlreadyCompletedBeforeLockAcquireLeavesTheReplayToTheCaller(): void
+    public function testAlreadyCompletedCheckoutLeavesTheReplayToTheCaller(): void
     {
         $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
         $completionStore->method('completedOrderId')->willReturn(self::ORDER_ID);
@@ -114,23 +114,29 @@ final class CheckoutCompleterTest extends TestCase
             ->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::Incomplete);
 
         static::assertNull($result);
-        static::assertTrue($lockFactory->createLock(self::LOCK_KEY)->acquire(false), 'The lock must not be taken for a completed checkout');
+        static::assertTrue($lockFactory->createLock(self::LOCK_KEY)->acquire(false), 'The lock must be released');
     }
 
+    /**
+     * The in-flight completion records its order before it pays it, so a parallel request must not
+     * replay the checkout from the session while that payment runs.
+     */
     #[Test]
-    public function testCompletedWhileWaitingForTheLockLeavesTheReplayToTheCaller(): void
+    public function testCompletionRecordedWhileAnotherRequestHoldsTheLockIsRefusedAsInFlight(): void
     {
         $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
-        $completionStore->method('completedOrderId')->willReturnOnConsecutiveCalls(null, self::ORDER_ID);
+        $completionStore->method('completedOrderId')->willReturn(self::ORDER_ID);
         $completionStore->expects(static::never())->method('complete');
 
         $lockFactory = new LockFactory(new InMemoryStore());
+        $inFlightLock = $lockFactory->createLock(self::LOCK_KEY);
+        static::assertTrue($inFlightLock->acquire(false));
 
-        $result = $this->completerThatPlacesNoOrder($completionStore, $lockFactory)
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('Checkout completion is already processing');
+
+        $this->completerThatPlacesNoOrder($completionStore, $lockFactory)
             ->complete(self::CHECKOUT_ID, [], new Cart(self::CHECKOUT_ID), $this->salesChannelContext(), new RequestContext('shop.example'), CheckoutStatus::Incomplete);
-
-        static::assertNull($result);
-        static::assertTrue($lockFactory->createLock(self::LOCK_KEY)->acquire(false), 'The lock must be released');
     }
 
     private function completerThatPlacesNoOrder(CheckoutCompletionStoreInterface $completionStore, LockFactory $lockFactory): CheckoutCompleter
