@@ -68,6 +68,10 @@ updates:
       security:
         applies-to: "security-updates"
         patterns: ["*"]
+    ignore:
+      # typescript-eslint peers on typescript <6.1.0; lift this once it supports 7.
+      - dependency-name: "typescript"
+        versions: [">= 6.1"]
 
   # No composer.lock: only constraints move, so in practice only majors of dev tools.
   # Not covered on purpose: vendor-bin/roave-backward-compatibility-check (advisory bc-check only)
