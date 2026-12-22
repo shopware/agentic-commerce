@@ -5,6 +5,7 @@ import { goToAdminRoute } from './adminRoute';
 
 const OPEN_AI_CONFIG_DOMAIN = 'SwagAgenticCommerce.openAiProductExport';
 const GOOGLE_CONFIG_DOMAIN = 'SwagAgenticCommerce.googleProductExport';
+const META_CONFIG_DOMAIN = 'SwagAgenticCommerce.metaProductExport';
 
 /**
  * The detail page of a product-feed (Agentic Commerce) channel. From Shopware 6.7.10 core renders
@@ -32,7 +33,7 @@ export class AgenticCommerceFeedDetail {
      * on the page a merchant sees.
      */
     async open(salesChannelId: string, view: 'base' | 'product-comparison' = 'base'): Promise<void> {
-        const providerSettings = [OPEN_AI_CONFIG_DOMAIN, GOOGLE_CONFIG_DOMAIN].map(domain => this.page.waitForResponse(
+        const providerSettings = [OPEN_AI_CONFIG_DOMAIN, GOOGLE_CONFIG_DOMAIN, META_CONFIG_DOMAIN].map(domain => this.page.waitForResponse(
             response => isSystemConfigRead(response, domain, salesChannelId),
         ));
 
@@ -48,7 +49,7 @@ export class AgenticCommerceFeedDetail {
     }
 
     /** 6.5 renders the template select as a native `<select>`, later lanes as a Meteor select. */
-    async chooseTemplate(templateName: 'open_ai' | 'google'): Promise<void> {
+    async chooseTemplate(templateName: 'open_ai' | 'google' | 'meta'): Promise<void> {
         await expect(this.templateSelect).toBeVisible();
         const nativeSelect = this.templateSelect.locator('select');
         if (await nativeSelect.count() > 0) {
@@ -92,7 +93,7 @@ export class AgenticCommerceFeedDetail {
     }
 
     /** 6.5 and 6.6 show the template as the native `<select>` value, later lanes as the Meteor select's label. */
-    async expectTemplateShown(templateName: 'open_ai' | 'google', label: RegExp): Promise<void> {
+    async expectTemplateShown(templateName: 'open_ai' | 'google' | 'meta', label: RegExp): Promise<void> {
         const nativeSelect = this.templateSelect.locator('select');
         if (await nativeSelect.count() > 0) {
             await expect(nativeSelect).toHaveValue(templateName);

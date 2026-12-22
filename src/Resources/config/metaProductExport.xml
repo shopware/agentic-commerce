@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/SystemConfig/Schema/config.xsd">
+    <card>
+        <title>Meta Product Export</title>
+        <title lang="de-DE">Meta Produkt-Export</title>
+
+        <component name="sw-entity-multi-id-select">
+            <name>variantCondition</name>
+            <entity>property_group</entity>
+            <label>Variant condition mapping</label>
+            <label lang="de-DE">Zuweisung für Variantenzustand</label>
+            <placeholder>Select variant properties...</placeholder>
+            <placeholder lang="de-DE">Varianten-Eigenschaften auswählen ...</placeholder>
+            <helpText>Optional per-product condition mapping. The first matching property is always used. Meta accepts only "new", "refurbished", "used", "used_like_new", "used_good", "used_fair", "cpo" or "open_box_new"; other values are left out of the item. When no mapping is set, "new" is emitted for every item.</helpText>
+            <helpText lang="de-DE">Optionale produktspezifische Zustandszuweisung. Es wird immer die erste passende Eigenschaft verwendet. Meta akzeptiert nur "new", "refurbished", "used", "used_like_new", "used_good", "used_fair", "cpo" oder "open_box_new"; andere Werte werden im Item weggelassen. Ohne Zuweisung wird für jedes Item "new" ausgegeben.</helpText>
+        </component>
+
+        <component name="sw-entity-multi-id-select">
+            <name>variantColor</name>
+            <entity>property_group</entity>
+            <label>Variant color mapping</label>
+            <label lang="de-DE">Zuweisung für Variantenfarbe</label>
+            <placeholder>Select variant properties...</placeholder>
+            <placeholder lang="de-DE">Varianten-Eigenschaften auswählen ...</placeholder>
+            <helpText>The first matching property is always used. Meta expects every variant of a product to fill the same variant fields.</helpText>
+            <helpText lang="de-DE">Es wird immer die erste passende Eigenschaft verwendet. Meta erwartet, dass alle Varianten eines Produkts dieselben Variantenfelder befüllen.</helpText>
+        </component>
+
+        <component name="sw-entity-multi-id-select">
+            <name>variantSize</name>
+            <entity>property_group</entity>
+            <label>Variant size mapping</label>
+            <label lang="de-DE">Zuweisung für Variantengrößen</label>
+            <placeholder>Select variant properties...</placeholder>
+            <placeholder lang="de-DE">Varianten-Eigenschaften auswählen ...</placeholder>
+            <helpText>The first matching property is always used. Meta expects every variant of a product to fill the same variant fields.</helpText>
+            <helpText lang="de-DE">Es wird immer die erste passende Eigenschaft verwendet. Meta erwartet, dass alle Varianten eines Produkts dieselben Variantenfelder befüllen.</helpText>
+        </component>
+
+        <component name="sw-entity-multi-id-select">
+            <name>variantGender</name>
+            <entity>property_group</entity>
+            <label>Variant gender mapping</label>
+            <label lang="de-DE">Zuweisung für Variantengeschlecht</label>
+            <placeholder>Select variant properties...</placeholder>
+            <placeholder lang="de-DE">Varianten-Eigenschaften auswählen ...</placeholder>
+            <helpText>The first matching property is always used. Meta accepts only "female", "male" or "unisex"; other values are left out of the item.</helpText>
+            <helpText lang="de-DE">Es wird immer die erste passende Eigenschaft verwendet. Meta akzeptiert nur "female", "male" oder "unisex"; andere Werte werden im Item weggelassen.</helpText>
+        </component>
+
+        <component name="sw-entity-multi-id-select">
+            <name>variantAgeGroup</name>
+            <entity>property_group</entity>
+            <label>Variant age group mapping</label>
+            <label lang="de-DE">Zuweisung für Variantenaltersgruppe</label>
+            <placeholder>Select variant properties...</placeholder>
+            <placeholder lang="de-DE">Varianten-Eigenschaften auswählen ...</placeholder>
+            <helpText>The first matching property is always used. Meta accepts only "adult", "all ages", "teen", "kids", "toddler", "infant" or "newborn"; other values are left out of the item.</helpText>
+            <helpText lang="de-DE">Es wird immer die erste passende Eigenschaft verwendet. Meta akzeptiert nur "adult", "all ages", "teen", "kids", "toddler", "infant" oder "newborn"; andere Werte werden im Item weggelassen.</helpText>
+        </component>
+
+        <component name="sw-entity-multi-id-select">
+            <name>variantMaterial</name>
+            <entity>property_group</entity>
+            <label>Variant material mapping</label>
+            <label lang="de-DE">Zuweisung für Variantenmaterial</label>
+            <placeholder>Select variant properties...</placeholder>
+            <placeholder lang="de-DE">Varianten-Eigenschaften auswählen ...</placeholder>
+            <helpText>The first matching property is always used.</helpText>
+            <helpText lang="de-DE">Es wird immer die erste passende Eigenschaft verwendet.</helpText>
+        </component>
+
+        <component name="sw-entity-multi-id-select">
+            <name>variantPattern</name>
+            <entity>property_group</entity>
+            <label>Variant pattern mapping</label>
+            <label lang="de-DE">Zuweisung für Variantenmuster</label>
+            <placeholder>Select variant properties...</placeholder>
+            <placeholder lang="de-DE">Varianten-Eigenschaften auswählen ...</placeholder>
+            <helpText>The first matching property is always used.</helpText>
+            <helpText lang="de-DE">Es wird immer die erste passende Eigenschaft verwendet.</helpText>
+        </component>
+
+        <component name="sw-entity-multi-id-select">
+            <name>variantCustom</name>
+            <entity>property_group</entity>
+            <label>Custom variant mappings</label>
+            <label lang="de-DE">Custom-Varianten-Zuweisung</label>
+            <placeholder>Select variant properties...</placeholder>
+            <placeholder lang="de-DE">Varianten-Eigenschaften auswählen ...</placeholder>
+            <helpText>The first three matching properties are emitted as additional_variant_attribute (property name and option). Property groups already assigned to specific variant mappings (for example color or size) are automatically excluded.</helpText>
+            <helpText lang="de-DE">Die ersten drei passenden Eigenschaften werden als additional_variant_attribute (Eigenschaftsname und Option) ausgegeben. Eigenschaftsgruppen, die bereits einem spezifischen Varianten-Mapping (z. B. Farbe oder Größe) zugeordnet sind, werden automatisch ausgeschlossen.</helpText>
+        </component>
+    </card>
+</config>

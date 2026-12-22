@@ -148,29 +148,25 @@ final class CheckoutCompleterTest extends TestCase
     }
 
     #[Test]
-    public function testACheckoutThatIsAlreadyCompletedIsLeftToTheCallerToReplayWithoutTakingTheLock(): void
+    public function testAnAlreadyCompletedCheckoutIsLeftToTheCallerToReplayAndReleasesTheLock(): void
     {
         $this->completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
         $this->completionStore->method('completedOrderId')->willReturn(self::ORDER_ID);
-        $this->lockFactory->expects(static::never())->method('createLock');
-
-        self::assertNull($this->buildCompleter()->complete(self::CHECKOUT_ID, [], new Cart('cart'), $this->context('cart'), self::ucpRequestContext(), CheckoutStatus::ReadyForComplete));
-    }
-
-    #[Test]
-    public function testACheckoutCompletedWhileWaitingForTheLockIsLeftToTheCallerToReplay(): void
-    {
-        $this->completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
-        $this->completionStore->method('completedOrderId')->willReturnOnConsecutiveCalls(null, self::ORDER_ID);
         $this->lock->expects(static::once())->method('release');
         $this->orderGateway->expects(static::never())->method('placeOrder');
 
         self::assertNull($this->buildCompleter()->complete(self::CHECKOUT_ID, [], new Cart('cart'), $this->context('cart'), self::ucpRequestContext(), CheckoutStatus::ReadyForComplete));
     }
 
+    /**
+     * The in-flight completion records its order before it pays it, so a parallel request must not
+     * replay the checkout from the session while that payment runs.
+     */
     #[Test]
-    public function testACompletionWhileAnotherOneIsProcessingIsRefusedAsAnInvalidRequest(): void
+    public function testACompletionRecordedWhileAnotherRequestHoldsTheLockIsRefusedAsAnInvalidRequest(): void
     {
+        $this->completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
+        $this->completionStore->method('completedOrderId')->willReturn(self::ORDER_ID);
         $lock = $this->createMock(SharedLockInterface::class);
         $lock->method('acquire')->willReturn(false);
         $this->lockFactory = $this->createMock(LockFactory::class);

@@ -28,6 +28,10 @@ export interface FeedProviderExpectations {
         /** null where the provider leaves essential characteristics out on purpose. */
         characteristics: string | null
     }
+    /** The availability value of a product a shopper can buy. */
+    inStock: string
+    /** The availability value of a sold-out closeout product. */
+    outOfStock: string
     untrackedLinks: string[]
     breakValidation(testData: UcpTestDataService): Promise<InvalidFeedSetup>
 }
@@ -50,6 +54,8 @@ export const feedProviders: Record<string, FeedProviderExpectations> = {
             groupId: 'group_id',
             characteristics: null,
         },
+        inStock: 'in_stock',
+        outOfStock: 'out_of_stock',
         untrackedLinks: [],
         breakValidation: async testData => ({
             productIds: [(await testData.createProductWithImage()).id],
@@ -75,6 +81,8 @@ export const feedProviders: Record<string, FeedProviderExpectations> = {
             groupId: 'g:item_group_id',
             characteristics: 'g:product_detail',
         },
+        inStock: 'in_stock',
+        outOfStock: 'out_of_stock',
         untrackedLinks: ['g:canonical_link'],
         breakValidation: async (testData) => {
             const parentProduct = await testData.createProductWithImage();
@@ -88,5 +96,33 @@ export const feedProviders: Record<string, FeedProviderExpectations> = {
                 rejectedField: 'condition',
             };
         },
+    },
+    meta: {
+        contentType: 'text/xml',
+        parse: parseGoogleMerchantFeed,
+        settings: {},
+        fields: {
+            id: 'g:id',
+            title: 'g:title',
+            description: 'g:description',
+            link: 'g:link',
+            imageLink: 'g:image_link',
+            price: 'g:price',
+            availability: 'g:availability',
+            brand: 'g:brand',
+            weight: 'g:shipping_weight',
+            groupId: 'g:item_group_id',
+            characteristics: null,
+        },
+        inStock: 'in stock',
+        outOfStock: 'out of stock',
+        untrackedLinks: [],
+        // The template emits only valid values, so the one thing left to refuse is a feed without items.
+        breakValidation: async testData => ({
+            productIds: [(await testData.createBasicProduct()).id],
+            settings: {},
+            includeVariants: false,
+            rejectedField: 'item',
+        }),
     },
 };

@@ -5,7 +5,6 @@
     "module": "Preserve",
     "skipLibCheck": true,
     "allowJs": false,
-    "baseUrl": ".",
 
     /* Interop Constraints */
     "isolatedModules": true,
@@ -25,10 +24,10 @@
     "types": ["node"],
 
     "paths": {
-      "@fixtures/*": ["fixtures/*"],
-      "@page-objects/*": ["page-objects/*"],
-      "@tasks/*": ["tasks/*"],
-      "@services/*": ["services/*"],
+      "@fixtures/*": ["./fixtures/*"],
+      "@page-objects/*": ["./page-objects/*"],
+      "@tasks/*": ["./tasks/*"],
+      "@services/*": ["./services/*"],
       "SwagAgenticCommerce/*": ["../../src/Resources/app/administration/src/*"]
     }
   }
