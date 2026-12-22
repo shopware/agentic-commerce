@@ -69,6 +69,7 @@
         },
         "openAiSettingsTitle": "OpenAI-Einstellungen",
         "googleSettingsTitle": "Google-Einstellungen",
+        "metaSettingsTitle": "Meta-Einstellungen",
         "buttonResetTemplate": "Auf Standard zurücksetzen",
         "resetTemplateSuccess": "Template wurde auf Standard zurückgesetzt. Bitte speichere, um die Änderungen zu übernehmen.",
         "errorLoadingTemplate": "Standard-Template konnte nicht geladen werden.",
@@ -77,7 +78,8 @@
         "templates": {
           "template-label": {
             "open-ai": "OpenAI (JSONL)",
-            "google": "Google Shopping (XML)"
+            "google": "Google Shopping (XML)",
+            "meta": "Meta-Katalog (XML)"
           }
         },
         "integration": {
@@ -99,6 +101,14 @@
                 "description": "Dieser Verkaufskanal generiert einen XML-Produkt-Feed im Google-Merchant-Center-Format, damit Produkte in Google Shopping und in KI-Shopping-Oberflächen erscheinen können. Füge die unten stehende Export-URL im Merchant Center unter Einstellungen &rsaquo; Datenquellen als geplanten Dateiabruf hinzu."
               },
               "stepByStep": "<li>Erstelle ein Merchant-Center-Konto unter <a href=\"https://merchants.google.com\" target=\"_blank\" rel=\"noopener noreferrer\">merchants.google.com</a> und verifiziere die URL Deines Onlineshops</li><li>Öffne im Merchant Center <em>Einstellungen &rsaquo; Datenquellen</em> und klicke auf <em>Produktquelle hinzufügen</em></li><li>Wähle <em>Datei</em>, dann <em>Geplanten Abruf von einer URL hinzufügen</em>, und füge die Export-URL (unten) als Datei-URL ein</li><li>Stelle sicher, dass die Export-URL öffentlich erreichbar ist (ohne Authentifizierung)</li><li>Prüfe die <a href=\"https://support.google.com/merchants/answer/7052112\" target=\"_blank\" rel=\"noopener noreferrer\">Google-Produktdaten-Spezifikation</a> und passe die Attribute bei Bedarf an</li>"
+            },
+            "meta": {
+              "cardTitle": "Meta-Katalog-Verbindung",
+              "introduction": {
+                "title": "Anleitung: Einrichten und verbinden",
+                "description": "Dieser Verkaufskanal generiert einen XML-Katalog-Feed für den Meta Commerce Manager. Füge die unten stehende Export-URL in Deinem Meta-Katalog als geplanten Daten-Feed hinzu. Ausverkaufte Produkte bleiben als nicht vorrätig im Feed, und Produkte, die den Feed verlassen, werden aus dem Katalog entfernt."
+              },
+              "stepByStep": "<li>Öffne den <a href=\"https://business.facebook.com/commerce\" target=\"_blank\" rel=\"noopener noreferrer\">Meta Commerce Manager</a> und erstelle oder wähle einen Katalog</li><li>Füge eine Datenquelle vom Typ <em>Daten-Feed</em> hinzu und wähle einen geplanten Feed von einer URL</li><li>Füge die Export-URL (unten) als Feed-URL ein; verwende einen Meta-Export pro Katalog</li><li>Stelle sicher, dass die Export-URL öffentlich erreichbar ist (ohne Authentifizierung)</li><li>Prüfe die <a href=\"https://developers.facebook.com/docs/commerce-platform/catalog/fields\" target=\"_blank\" rel=\"noopener noreferrer\">Meta-Katalogfeld-Spezifikation</a> und kontrolliere nach dem ersten Import die Katalog-Diagnose</li>"
             }
           }
         },

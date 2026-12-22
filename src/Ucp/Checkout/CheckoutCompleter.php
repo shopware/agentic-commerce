@@ -85,10 +85,6 @@ final class CheckoutCompleter
     ): ?Checkout {
         $salesChannelId = $salesChannelContext->getSalesChannelId();
 
-        if (null !== $this->completionStore->completedOrderId($checkoutId)) {
-            return null;
-        }
-
         $lock = $this->lock($checkoutId, $salesChannelId);
 
         try {
