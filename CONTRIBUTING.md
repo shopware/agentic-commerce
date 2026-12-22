@@ -9,6 +9,32 @@ plus explicit feature detection.
 [docs/qa.md](docs/qa.md) lists the test suites. The rules below apply to every change, whoever or
 whatever writes it. [AGENTS.md](AGENTS.md) adds what is specific to coding agents.
 
+## Scope
+
+This repository is intentionally scoped to commerce-facing agent integrations. It is not a generic
+AI playground, chat assistant, or experimentation bucket. Code added here must help external agents
+discover, understand, or transact with a Shopware storefront in a controlled merchant-owned way.
+
+UCP, native agentic discovery and the product feeds should share sales-channel awareness, admin UX
+patterns, compatibility handling, and test infrastructure where possible. They should not duplicate
+Store API or UCP gateway logic just because they expose different agent-facing entry points.
+
+## Where Changes Belong
+
+Keep protocol and Shopware responsibilities separated. This plugin directly requires the
+`ucp-php-sdk/symfony-bundle` Composer package, which in turn requires SDK core. The plugin should
+not copy SDK protocol behavior or push Shopware-specific decisions into the SDK.
+
+| Layer                        | Owns                                                                                                                                                                                                                                                        | Should not own                                                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `ucp-php-sdk`                | Protocol models, transport controllers, profile building, capability contracts, payment handler contracts, request/response envelopes, shared exception mapping, signing/idempotency/replay/profile-cache abstractions, A2A/MCP/embedded transport shaping. | Shopware repositories, Store API calls, storefront rendering details, sales-channel admin UX, Shopware version detection. |
+| `SwagAgenticCommerce` plugin | Shopware adapters/gateways, sales-channel scoped config, Administration UX, lane-aware feature exposure, storefront embedded rendering, native discovery contributions, product-feed integration, demo/QA scripts.                                          | New protocol semantics, duplicated transport controllers, generic SDK storage contracts, protocol error formats.          |
+| `shopware/shopware` core     | Shared platform primitives that benefit more than this plugin, for example a generic Store API MCP endpoint or native agentic discovery infrastructure.                                                                                                     | Plugin-only UCP admin behavior, PSP-specific tokenization handlers, local QA/demo shortcuts.                              |
+
+Default rule: if multiple merchants/frameworks could reuse it, start in the SDK. If it depends on
+Shopware runtime state, sales channels, Store API, Administration, or storefront rendering, finish
+it in the plugin. Touch core only when the primitive is generally useful outside this plugin line.
+
 ## Shopware Plugin Context
 
 - Shopware uses a custom Data Abstraction Layer. Do not add Doctrine ORM, Doctrine annotations, or
@@ -206,7 +232,10 @@ That is why the bundle must stay IIFE: a webpack bundle dies in module scope (`t
 `undefined`). Packaging is therefore validated separately, by the `zip-artifact` CI job running
 `bin/ci-assert-zip-admin-bundle.sh`. Run it locally against any zip before shipping. Changes under
 `src/Resources/app/administration/` must stay esbuild-compatible: no bare (`node_modules`) imports,
-no `.vue` SFCs, and no Vite-only import suffixes such as `?raw`.
+no `.vue` SFCs, and no Vite-only import suffixes such as `?raw`. The product-feed templates are Twig
+kept in `.js` modules that export the template as a string: they must reach Shopware byte-exact (the
+OpenAI feed is JSONL, so newlines are significant), and an imported `.twig` file gets its whitespace
+collapsed by Shopware's Twig loader.
 
 The script handles the important differences:
 
