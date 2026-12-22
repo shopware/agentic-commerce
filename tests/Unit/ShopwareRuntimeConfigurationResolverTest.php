@@ -11,7 +11,6 @@ use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelD
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Core\Test\Stub\DataAbstractionLayer\StaticEntityRepository;
 use Shopware\Storefront\Framework\Routing\RequestTransformer;
-use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
 use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigurationResolver;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
@@ -27,6 +26,8 @@ use Ucp\Sdk\Model\Http\HttpRequest;
 #[CoversClass(ShopwareRuntimeConfigurationResolver::class)]
 final class ShopwareRuntimeConfigurationResolverTest extends TestCase
 {
+    use BuildsStoreApiMcpAvailability;
+
     #[Test]
     public function testItResolvesThePathPrefixedChannelOfTheRequestCoreTransformed(): void
     {
@@ -85,7 +86,7 @@ final class ShopwareRuntimeConfigurationResolverTest extends TestCase
         return new ShopwareRuntimeConfigurationResolver(
             new UcpConfigService($ucpConfigRepository, $this->createStub(LegacyConfigStoreInterface::class)),
             new SalesChannelDomainResolver($domainRepository),
-            new ShopwareVersionDetector('6.7.0.0'),
+            $this->storeApiMcpAvailability('6.7.0.0'),
             new PathPrefixRestorer($requestStack),
         );
     }

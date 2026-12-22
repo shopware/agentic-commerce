@@ -7,7 +7,6 @@ namespace Swag\AgenticCommerce\Tests\Unit;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Profile\ProfileDraftConfig;
 use Swag\AgenticCommerce\Ucp\Profile\ProfilePreviewBuilder;
@@ -21,6 +20,8 @@ require_once __DIR__.'/RecordingProfileBuilder.php';
 /** @internal */
 final class ProfilePreviewBuilderTest extends TestCase
 {
+    use BuildsStoreApiMcpAvailability;
+
     public static function setUpBeforeClass(): void
     {
         if (!class_exists('Shopware\\Core\\Framework\\Mcp\\Controller\\StoreApiMcpServerController', false)) {
@@ -40,7 +41,7 @@ final class ProfilePreviewBuilderTest extends TestCase
         $profileBuilder = new RecordingProfileBuilder();
         $previewBuilder = new ProfilePreviewBuilder(
             $profileBuilder,
-            new ShopwareVersionDetector('6.6.0.0'),
+            $this->storeApiMcpAvailability('6.6.0.0'),
             new ProfileDraftConfig(),
         );
 
@@ -70,11 +71,23 @@ final class ProfilePreviewBuilderTest extends TestCase
         };
         $config = UcpConfig::fromArray(['active' => true, 'enabledCapabilities' => ['cart']]);
 
-        (new ProfilePreviewBuilder($profileBuilder, new ShopwareVersionDetector('6.6.0.0'), $draftConfig))
+        (new ProfilePreviewBuilder($profileBuilder, $this->storeApiMcpAvailability('6.6.0.0'), $draftConfig))
             ->build($config, 'https://merchant.example');
 
         self::assertSame($config, $profileBuilder->draftDuringBuild);
         self::assertNull($draftConfig->current(), 'discovery builds after the preview use the stored config again');
+    }
+
+    #[Test]
+    public function testItLeavesMcpOutWhileTheMerchantHasItSwitchedOff(): void
+    {
+        $profileBuilder = new RecordingProfileBuilder();
+        $previewBuilder = new ProfilePreviewBuilder($profileBuilder, $this->switchedOffStoreApiMcp(), new ProfileDraftConfig());
+
+        $previewBuilder->build(UcpConfig::fromArray(['active' => true, 'enabledTransports' => ['rest', 'mcp']]), 'https://merchant.example', 'sales-channel-id');
+
+        self::assertSame([Transport::Rest], $profileBuilder->lastInput?->transports);
+        self::assertSame([], $profileBuilder->lastInput->transportEndpoints);
     }
 
     /**
@@ -95,7 +108,7 @@ final class ProfilePreviewBuilderTest extends TestCase
         $profileBuilder = new RecordingProfileBuilder();
         $previewBuilder = new ProfilePreviewBuilder(
             $profileBuilder,
-            new ShopwareVersionDetector($shopwareVersion),
+            $this->storeApiMcpAvailability($shopwareVersion),
             new ProfileDraftConfig(),
         );
 

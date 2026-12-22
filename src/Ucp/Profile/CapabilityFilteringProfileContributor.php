@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Swag\AgenticCommerce\Ucp\Profile;
 
-use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\Capability\UcpExtensionAvailability;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\Mcp\StoreApiMcpAvailability;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Ucp\Sdk\Contract\ProfileContributorInterface;
 use Ucp\Sdk\Enum\Transport;
@@ -22,7 +22,7 @@ final class CapabilityFilteringProfileContributor implements ProfileContributorI
     public function __construct(
         private readonly SalesChannelDomainResolver $domainResolver,
         private readonly UcpConfigService $configService,
-        private readonly ShopwareVersionDetector $versionDetector,
+        private readonly StoreApiMcpAvailability $mcpAvailability,
         private readonly UcpExtensionAvailability $extensionAvailability,
         private readonly ProfileDraftConfig $draftConfig,
     ) {
@@ -30,8 +30,8 @@ final class CapabilityFilteringProfileContributor implements ProfileContributorI
 
     public function contribute(PlatformProfile $profile, ProfileBuildInput $input): PlatformProfile
     {
-        $config = $this->draftConfig->current()
-            ?? $this->configService->getConfig($this->domainResolver->resolveByBaseUri($input->baseUri)?->salesChannelId);
+        $salesChannelId = $input->tenantIdentifier ?? $this->domainResolver->resolveByBaseUri($input->baseUri)?->salesChannelId;
+        $config = $this->draftConfig->current() ?? $this->configService->getConfig($salesChannelId);
         $enabledDescriptors = $config->runtimeEnabledCapabilityDescriptors();
         if (!$this->extensionAvailability->supportsIdentityLinking()) {
             $enabledDescriptors = array_values(array_diff($enabledDescriptors, [UcpCapabilityCatalog::DESCRIPTOR_IDENTITY_LINKING]));
@@ -43,7 +43,7 @@ final class CapabilityFilteringProfileContributor implements ProfileContributorI
 
         $enabledTransports = array_map(
             static fn (Transport $transport): string => $transport->value,
-            $config->runtimeTransports($this->versionDetector->supportsStoreApiMcp()),
+            $config->runtimeTransports($this->mcpAvailability->isAvailable($salesChannelId)),
         );
 
         $capabilities = array_intersect_key($profile->capabilities, array_flip($enabledDescriptors));

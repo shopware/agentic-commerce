@@ -1,3 +1,7 @@
+# next version
+
+- MCP für Agenten richtet sich nach dem Schalter „Zugriff für KI-Agenten (MCP)“, den Shopware `6.7.18.0` an jedem Verkaufskanal ergänzt und ausgeschaltet ausliefert. Solange er aus ist, führt `/.well-known/ucp` MCP nicht auf, und `/ucp/mcp` antwortet mit `404`, auch wenn MCP in den UCP-Einstellungen angehakt ist. Bisher bot das Profil MCP weiter an, während Shopware jede Anfrage daran ablehnte. Schalte ihn nach dem Shopware-Update in der Karte „Status“ des Verkaufskanals ein, um MCP weiter zu nutzen; die UCP-Einstellungen zeigen einen Hinweis, solange er aus ist. REST, A2A und der eingebettete Checkout sind nicht betroffen.
+
 # 1.6.0
 
 - Das Packagist-Paket `shopware/agentic-commerce` enthält jetzt die kompilierte Administration. Ein Composer-Projekt muss die Administration nach Installation oder Update der Erweiterung nicht mehr bauen. In 1.5.0 fehlten ohne diesen Build die Einstellungen der Erweiterung, und ab Shopware `6.7.12.0` blieb der Verkaufskanaltyp Agentic Commerce deaktiviert. `shopware-cli project ci` verwendet jetzt die mitgelieferten Dateien, statt sie zu bauen. Aktualisiert wird die Erweiterung mit `composer update shopware/agentic-commerce` und `bin/console plugin:update --refresh SwagAgenticCommerce`.

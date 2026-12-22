@@ -20,7 +20,7 @@ global.Shopware = {
 
 require('./index');
 
-const { transportItems } = register.mock.calls[0][1].computed;
+const { isMcpSwitchedOffInCore, transportItems } = register.mock.calls[0][1].computed;
 
 function offeredTransports(adminVersion, meta) {
     global.Shopware.Context.app.config.version = adminVersion;
@@ -35,5 +35,29 @@ describe('sw-sales-channel-detail-agentic-commerce transports', () => {
 
     it('hides MCP on a current version when the Admin API reports no support', () => {
         expect(offeredTransports('6.7.10.0', { supportsStoreApiMcp: false })).not.toContain('mcp');
+    });
+});
+describe('sw-sales-channel-detail-agentic-commerce MCP switched off hint', () => {
+    function showsHint(meta, enabledTransports) {
+        return isMcpSwitchedOffInCore.call({
+            meta,
+            isTransportEnabled: (transport) => enabledTransports.includes(transport),
+        });
+    }
+
+    it('shows when MCP is ticked but switched off in core', () => {
+        expect(showsHint({ supportsStoreApiMcp: true, storeApiMcpAvailable: false }, ['mcp'])).toBe(true);
+    });
+
+    it('stays hidden while MCP is not ticked', () => {
+        expect(showsHint({ supportsStoreApiMcp: true, storeApiMcpAvailable: false }, ['rest'])).toBe(false);
+    });
+
+    it('stays hidden when MCP is switched on in core', () => {
+        expect(showsHint({ supportsStoreApiMcp: true, storeApiMcpAvailable: true }, ['mcp'])).toBe(false);
+    });
+
+    it('stays hidden on a core without Store API MCP', () => {
+        expect(showsHint({ supportsStoreApiMcp: false, storeApiMcpAvailable: false }, ['mcp'])).toBe(false);
     });
 });

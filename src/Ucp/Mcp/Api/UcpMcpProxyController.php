@@ -12,9 +12,9 @@ use Shopware\Core\Framework\Routing\StoreApiRouteScope;
 use Shopware\Core\PlatformRequest;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
 use Shopware\Storefront\Framework\Routing\StorefrontRouteScope;
-use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
+use Swag\AgenticCommerce\Ucp\Mcp\StoreApiMcpAvailability;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Symfony\Component\HttpFoundation\Request;
@@ -40,7 +40,7 @@ final class UcpMcpProxyController
         private readonly SalesChannelDomainResolver $domainResolver,
         private readonly EntityRepository $salesChannelRepository,
         private readonly UcpConfigService $configService,
-        private readonly ShopwareVersionDetector $versionDetector,
+        private readonly StoreApiMcpAvailability $mcpAvailability,
         private readonly SymfonyRequestContextFactory $requestContextFactory,
         private readonly UcpSdkConfiguration $sdkConfiguration,
     ) {
@@ -65,7 +65,7 @@ final class UcpMcpProxyController
         $config = $this->configService->getConfig($salesChannel['salesChannelId']);
         if (
             !$config->active
-            || !\in_array(Transport::Mcp, $config->runtimeTransports($this->versionDetector->supportsStoreApiMcp()), true)
+            || !\in_array(Transport::Mcp, $config->runtimeTransports($this->mcpAvailability->isAvailable($salesChannel['salesChannelId'])), true)
         ) {
             return $this->errorResponse('UCP MCP is not available for this host.', Response::HTTP_NOT_FOUND);
         }

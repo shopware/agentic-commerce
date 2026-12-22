@@ -12,8 +12,8 @@ use Shopware\Core\Framework\Test\TestCaseBase\IntegrationTestBehaviour;
 use Shopware\Core\Framework\Test\TestCaseBase\KernelLifecycleManager;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\System\SystemConfig\SystemConfigService;
-use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\Mcp\StoreApiMcpAvailability;
 use Swag\AgenticCommerce\Ucp\Test\StaticAgentProfileFetcher;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\HttpFoundation\Response;
@@ -79,6 +79,8 @@ trait UcpFlowTestBehaviour
         // The completed-checkout response requires order.permalink_url, which is built from the
         // continue-url template; set it (as the smoke does) before any config read is cached.
         $config->set('SwagAgenticCommerce.config.continueUrlTemplate', $this->ucpDomain.'/checkout/confirm?checkoutId={checkoutId}', $this->ucpSalesChannelId);
+        // Core ships the Store API MCP endpoint switched off; older cores ignore the key.
+        $config->set('core.mcp.storeApiEnabled', true, $this->ucpSalesChannelId);
 
         $container->get(StaticAgentProfileFetcher::class)->setProfile($this->buildMerchantProfile());
     }
@@ -168,7 +170,7 @@ trait UcpFlowTestBehaviour
     {
         $container = static::getContainer();
         $config = $container->get(UcpConfigService::class)->getConfig($this->ucpSalesChannelId);
-        $storeApiMcp = $container->get(ShopwareVersionDetector::class)->supportsStoreApiMcp();
+        $storeApiMcp = $container->get(StoreApiMcpAvailability::class)->isAvailable($this->ucpSalesChannelId);
 
         return $container->get(ProfileBuilderInterface::class)->build(new ProfileBuildInput(
             $config::ucpVersion(),

@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Config;
 
 use Shopware\Core\Framework\Log\Package;
-use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Http\PathPrefixRestorer;
+use Swag\AgenticCommerce\Ucp\Mcp\StoreApiMcpAvailability;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Ucp\Sdk\Model\Config\RuntimeConfiguration;
 use Ucp\Sdk\Model\Http\HttpRequest;
@@ -19,7 +19,7 @@ final class ShopwareRuntimeConfigurationResolver implements RuntimeConfiguration
     public function __construct(
         private readonly UcpConfigService $configService,
         private readonly SalesChannelDomainResolver $domainResolver,
-        private readonly ShopwareVersionDetector $versionDetector,
+        private readonly StoreApiMcpAvailability $mcpAvailability,
         private readonly PathPrefixRestorer $pathPrefixRestorer,
         private readonly bool $profileFetchingDevelopmentMode = false,
     ) {
@@ -34,7 +34,7 @@ final class ShopwareRuntimeConfigurationResolver implements RuntimeConfiguration
             $baseUri = $resolution->baseUrl;
         }
 
-        return $config->toRuntimeConfiguration($baseUri, $resolution?->salesChannelId, $this->versionDetector->supportsStoreApiMcp(), $this->profileFetchingDevelopmentMode);
+        return $config->toRuntimeConfiguration($baseUri, $resolution?->salesChannelId, $this->mcpAvailability->isAvailable($resolution?->salesChannelId), $this->profileFetchingDevelopmentMode);
     }
 
     private function fallbackBaseUri(string $absoluteUri): string

@@ -12,6 +12,7 @@ use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigException;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Swag\AgenticCommerce\Ucp\Mcp\StoreApiMcpAvailability;
 use Swag\AgenticCommerce\Ucp\Profile\ProfilePreviewBuilder;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelView;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
@@ -34,6 +35,7 @@ final class UcpAdminController
         private readonly ProfilePreviewBuilder $profilePreviewBuilder,
         private readonly ShopwareVersionDetector $versionDetector,
         private readonly PlatformProfileCacheRepositoryInterface $platformProfileCacheRepository,
+        private readonly StoreApiMcpAvailability $mcpAvailability,
         private readonly bool $allowHttpLocalWebhookOverride = false,
     ) {
     }
@@ -80,6 +82,7 @@ final class UcpAdminController
             'meta' => [
                 'shopwareVersion' => $this->shopwareVersionLabel(),
                 'supportsStoreApiMcp' => $this->versionDetector->supportsStoreApiMcp(),
+                'storeApiMcpAvailable' => $this->mcpAvailability->isAvailable($salesChannelId),
             ],
         ]);
     }

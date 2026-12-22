@@ -181,6 +181,13 @@
                                     @update:checked="(checked) => updateTransport(transport.value, checked)"
                                 />
                             </div>
+                            <p
+                                v-if="isMcpSwitchedOffInCore"
+                                class="sw-sales-channel-detail-agentic-commerce__hint"
+                                data-testid="ac-ucp__mcp-switched-off"
+                            >
+                                {{ $t('sw-sales-channel.detail.agenticCommerce.ucp.mcpSwitchedOffHint') }}
+                            </p>
                         </div>
                         {% endblock %}
                     </div>
