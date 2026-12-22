@@ -1,0 +1,22 @@
+{% block swag_agentic_commerce_findings %}
+<ul class="swag-agentic-commerce-findings">
+    <li
+        v-for="item in items"
+        :key="item.key"
+        class="swag-agentic-commerce-findings__item"
+        :class="`swag-agentic-commerce-findings__item--${item.severity}`"
+    >
+        {{ item.text }}
+        <span
+            v-if="item.fix"
+            class="swag-agentic-commerce-findings__fix"
+        >
+            {{ item.fix }}
+        </span>
+        <code
+            v-if="item.command"
+            class="swag-agentic-commerce-findings__command"
+        >{{ item.command }}</code>
+    </li>
+</ul>
+{% endblock %}

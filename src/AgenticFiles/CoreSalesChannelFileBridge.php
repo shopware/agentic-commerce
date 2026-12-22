@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Swag\AgenticCommerce\AgenticFiles;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Shopware\Core\Defaults;
@@ -55,6 +56,33 @@ final class CoreSalesChannelFileBridge implements AgenticFilesCoreBridgeInterfac
         foreach ($this->loadActiveUcpSalesChannelIds() as $salesChannelId) {
             $this->initializeForSalesChannel($salesChannelId);
         }
+    }
+
+    public function describeForSalesChannels(array $salesChannelIds): array
+    {
+        $salesChannelIds = array_values(array_filter($salesChannelIds, Uuid::isValid(...)));
+        if ([] === $salesChannelIds || !$this->feature->isDatabaseReady($this->connection)) {
+            return [];
+        }
+
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT LOWER(HEX(sales_channel_id)) AS sales_channel_id, file_name, enabled
+             FROM sales_channel_file
+             WHERE file_family = :file_family AND sales_channel_id IN (:ids)',
+            ['file_family' => self::FILE_FAMILY, 'ids' => Uuid::fromHexToBytesList($salesChannelIds)],
+            ['ids' => ArrayParameterType::BINARY],
+        );
+
+        $states = array_fill_keys($salesChannelIds, array_fill_keys(self::FILE_NAMES, 'missing'));
+        foreach ($rows as $row) {
+            $salesChannelId = (string) $row['sales_channel_id'];
+            $fileName = (string) $row['file_name'];
+            if (isset($states[$salesChannelId][$fileName])) {
+                $states[$salesChannelId][$fileName] = (bool) $row['enabled'] ? 'enabled' : 'disabled';
+            }
+        }
+
+        return $states;
     }
 
     public static function syncActiveUcpSalesChannelsWithConnection(Connection $connection): void

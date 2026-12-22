@@ -93,6 +93,44 @@ class UcpConfigValidatorTest extends TestCase
         $findings = $this->validate($this->config(), [$this->activeKey($soon)], self::DOMAINS, $now);
 
         $this->assertFindingSeverity($findings, 'signing_keys_expiring', Severity::Warning);
+        static::assertNotContains('signing_keys_rotation_due', $this->codes($findings));
+    }
+
+    public function testAllActiveKeysPastTheirRotationDateIsDue(): void
+    {
+        $now = new \DateTimeImmutable('2026-07-02T00:00:00+00:00');
+        $past = $now->sub(new \DateInterval('P9D'))->format(\DATE_ATOM);
+
+        $findings = $this->validate($this->config(), [$this->activeKey($past)], self::DOMAINS, $now);
+
+        $this->assertFindingSeverity($findings, 'signing_keys_rotation_due', Severity::Warning);
+        static::assertNotContains('signing_keys_expiring', $this->codes($findings));
+    }
+
+    public function testOneKeyStillBeforeItsRotationDateIsNotDue(): void
+    {
+        $now = new \DateTimeImmutable('2026-07-02T00:00:00+00:00');
+        $past = $now->sub(new \DateInterval('P9D'))->format(\DATE_ATOM);
+        $soon = $now->add(new \DateInterval('P5D'))->format(\DATE_ATOM);
+
+        $findings = $this->validate($this->config(), [$this->activeKey($past), $this->activeKey($soon)], self::DOMAINS, $now);
+
+        static::assertContains('signing_keys_expiring', $this->codes($findings));
+        static::assertNotContains('signing_keys_rotation_due', $this->codes($findings));
+    }
+
+    public function testRotationAdviceAddsAKeyUnderANewKeyId(): void
+    {
+        $now = new \DateTimeImmutable('2026-07-02T00:00:00+00:00');
+        $past = $now->sub(new \DateInterval('P1D'))->format(\DATE_ATOM);
+
+        $findings = $this->validate($this->config(), [$this->activeKey($past)], self::DOMAINS, $now);
+        $remediations = array_map(static fn (Finding $finding): ?string => $finding->remediation, $findings);
+
+        static::assertContains(
+            'bin/console ucp:signing-keys:generate --sales-channel='.self::CHANNEL_ID.' --kid=<new-key-id>, then ucp:signing-keys:retire --kid=<old-key-id> once platforms use the new key',
+            $remediations,
+        );
     }
 
     public function testAKeyWithoutRetirementDateDoesNotWarn(): void

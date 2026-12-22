@@ -108,6 +108,7 @@ use Swag\AgenticCommerce\Ucp\Adapter\ShopwareCheckoutAdapter;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareDiscountAdapter;
 use Swag\AgenticCommerce\Ucp\Adapter\ShopwareOrderAdapter;
 use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
+use Swag\AgenticCommerce\Ucp\Admin\Api\UcpSetupController;
 use Swag\AgenticCommerce\Ucp\Capability\CartCapability;
 use Swag\AgenticCommerce\Ucp\Capability\CatalogCapability;
 use Swag\AgenticCommerce\Ucp\Capability\CheckoutCapability;
@@ -176,6 +177,8 @@ use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolverCacheInvalidator;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelViewProvider;
+use Swag\AgenticCommerce\Ucp\Setup\UcpSetupChannelLoader;
+use Swag\AgenticCommerce\Ucp\Setup\UcpSetupPreparer;
 use Swag\AgenticCommerce\Ucp\Storage\SdkStorageConnectionFactory;
 use Swag\AgenticCommerce\Ucp\Test\Api\TestWebhookController;
 use Swag\AgenticCommerce\Ucp\Test\WebhookCaptureStore;
@@ -469,6 +472,15 @@ return static function (ContainerConfigurator $container): void {
     $services->set(UcpAdminController::class)
         ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
         ->tag('controller.service_arguments');
+
+    $services->set(UcpSetupController::class)
+        ->tag('controller.service_arguments');
+
+    $services->set(UcpSetupChannelLoader::class)
+        ->arg('$salesChannelRepository', service('sales_channel.repository'));
+
+    $services->set(UcpSetupPreparer::class)
+        ->arg('$logger', service('logger')->nullOnInvalid());
 
     $services->set(FallbackAgenticFileController::class)
         ->tag('controller.service_arguments');
