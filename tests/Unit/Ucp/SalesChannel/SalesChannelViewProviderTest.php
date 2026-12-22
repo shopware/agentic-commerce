@@ -11,6 +11,7 @@ use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Sorting\FieldSorting;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainCollection;
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Core\System\SalesChannel\SalesChannelCollection;
@@ -106,11 +107,12 @@ final class SalesChannelViewProviderTest extends TestCase
         static::assertNull($provider->get('does-not-exist', Context::createDefaultContext()));
     }
 
-    public function testItResolvesTheFirstDomainUrl(): void
+    public function testItResolvesTheOldestDomainUrl(): void
     {
         $provider = new SalesChannelViewProvider($this->salesChannelRepository(
             static function (Criteria $criteria): void {
                 static::assertSame(['storefront-channel'], $criteria->getIds());
+                static::assertEquals([new FieldSorting('createdAt'), new FieldSorting('id')], $criteria->getAssociation('domains')->getSorting());
             },
             withDomain: true,
         ), $this->resolver());
