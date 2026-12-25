@@ -10,7 +10,7 @@ use Shopware\Core\Framework\Log\Package;
 #[Package('checkout')]
 interface CheckoutCompletionStoreInterface
 {
-    public function complete(string $checkoutId, string $orderId): void;
+    public function complete(string $checkoutId, string $orderId, CompletionPath $path): void;
 
     /**
      * @phpstan-impure a concurrent completion can write the row between two calls

@@ -121,7 +121,7 @@ final class CheckoutCompleter
             // The order is tied to the checkout before the payment runs, so a crash in between cannot lose it.
             // The session comes first: a reader that finds the completion row needs its rotated context token.
             $this->saveSession($checkoutId, $customerContext, $buyer, $order, $paymentOutcome ?? CompletionPaymentResult::inProgress());
-            $this->completionStore->complete($checkoutId, $order->getId());
+            $this->completionStore->complete($checkoutId, $order->getId(), CompletionPath::Agent);
 
             // Before the payment call: its transaction changes send `order.updated`, which must not come first.
             $this->webhookEmitter->publish('order.created', $order, $checkoutId, $customerContext->getContext(), $requestContext);
