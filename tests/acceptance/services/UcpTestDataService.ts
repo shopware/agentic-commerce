@@ -542,6 +542,11 @@ export class UcpTestDataService extends TestDataService {
         });
         expect(response.ok(), await response.text()).toBeTruthy();
 
+        if (overrides.enabledTransports?.includes('mcp')) {
+            // From 6.7.18.0 core answers /store-api/_mcp only for sales channels that switch it on.
+            await this.setChannelSystemConfig(salesChannelId, { 'core.mcp.storeApiEnabled': true });
+        }
+
         return ((await response.json()) as { data: UcpConfigPayload }).data;
     }
 
