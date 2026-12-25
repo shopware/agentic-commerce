@@ -15,13 +15,13 @@ use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelD
 use Shopware\Core\System\SalesChannel\Aggregate\SalesChannelDomain\SalesChannelDomainEntity;
 use Shopware\Core\System\SalesChannel\SalesChannelCollection;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
-use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Http\SymfonyRequestContextFactory;
 use Swag\AgenticCommerce\Ucp\Mcp\Api\UcpMcpProxyController;
+use Swag\AgenticCommerce\Ucp\Mcp\StoreApiMcpAvailability;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
 use Swag\AgenticCommerce\Ucp\SalesChannel\SalesChannelDomainResolver;
 use Symfony\Component\HttpFoundation\Request;
@@ -47,6 +47,8 @@ use Ucp\Sdk\Symfony\UcpSdkConfiguration;
 /** @internal */
 final class UcpMcpProxyControllerTest extends TestCase
 {
+    use BuildsStoreApiMcpAvailability;
+
     public static function setUpBeforeClass(): void
     {
         if (!class_exists('Shopware\\Core\\Framework\\Mcp\\Controller\\StoreApiMcpServerController')) {
@@ -136,7 +138,30 @@ final class UcpMcpProxyControllerTest extends TestCase
             new UcpConfig(active: true, enabledTransports: ['mcp']),
             $kernel,
             $requestContextFactory,
-            new ShopwareVersionDetector(versionOverride: '6.6.0.0'),
+            $this->storeApiMcpAvailability('6.6.0.0'),
+        );
+
+        $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST));
+
+        self::assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
+    }
+
+    #[Test]
+    public function testItRejectsWhileTheMerchantHasStoreApiMcpSwitchedOff(): void
+    {
+        $kernel = $this->createMock(HttpKernelInterface::class);
+        $kernel->expects(self::never())->method('handle');
+
+        $requestContextFactory = $this->createMock(HttpRequestContextFactoryInterface::class);
+        $requestContextFactory->expects(self::never())->method('create');
+
+        $controller = $this->controller(
+            $this->knownDomains(),
+            $this->knownSalesChannels(),
+            new UcpConfig(active: true, enabledTransports: ['mcp']),
+            $kernel,
+            $requestContextFactory,
+            $this->switchedOffStoreApiMcp(),
         );
 
         $response = $controller->proxy(Request::create('https://shop.example/ucp/mcp', Request::METHOD_POST));
@@ -456,7 +481,7 @@ final class UcpMcpProxyControllerTest extends TestCase
         UcpConfig $config,
         ?HttpKernelInterface $kernel = null,
         ?HttpRequestContextFactoryInterface $requestContextFactory = null,
-        ?ShopwareVersionDetector $versionDetector = null,
+        ?StoreApiMcpAvailability $mcpAvailability = null,
         ?UcpSdkConfiguration $sdkConfiguration = null,
     ): UcpMcpProxyController {
         return new UcpMcpProxyController(
@@ -464,7 +489,7 @@ final class UcpMcpProxyControllerTest extends TestCase
             $this->domainResolver($domains),
             $this->salesChannelRepository($salesChannels),
             $this->configService($config),
-            $versionDetector ?? new ShopwareVersionDetector(versionOverride: '6.7.0.0'),
+            $mcpAvailability ?? $this->storeApiMcpAvailability('6.7.0.0'),
             new SymfonyRequestContextFactory($requestContextFactory ?? $this->requestContextFactory()),
             $sdkConfiguration ?? $this->sdkConfiguration(),
         );

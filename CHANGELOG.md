@@ -1,3 +1,7 @@
+# next version
+
+- MCP for agents follows the switch _AI agent access (MCP)_ that Shopware `6.7.18.0` adds to each sales channel and ships switched off. While it is off, `/.well-known/ucp` does not list MCP and `/ucp/mcp` answers `404`, even if MCP is ticked in the UCP settings. Before, the profile kept offering MCP while Shopware refused every request to it. After updating Shopware, turn the switch on in the _Status_ card of the sales channel to keep MCP; the UCP settings show a hint while it is off. REST, A2A and the embedded checkout are not affected.
+
 # 1.6.0
 
 - Ship the compiled Administration in the Packagist package `shopware/agentic-commerce`. A Composer project no longer builds the Administration after installing or updating the extension; 1.5.0 without that build showed no extension settings and, from Shopware `6.7.12.0` on, kept the Agentic Commerce sales channel type disabled. `shopware-cli project ci` now uses the shipped files instead of building them. Update the extension with `composer update shopware/agentic-commerce` and `bin/console plugin:update --refresh SwagAgenticCommerce`.

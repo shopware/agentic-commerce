@@ -145,6 +145,14 @@ registerOrOverride('sw-sales-channel-detail-agentic-commerce', {
         transportItems() {
             return availableTransports(this.meta);
         },
+        // Core has its own switch per sales channel; without it the ticked transport stays unadvertised.
+        isMcpSwitchedOffInCore() {
+            return (
+                this.meta.supportsStoreApiMcp === true &&
+                this.meta.storeApiMcpAvailable === false &&
+                this.isTransportEnabled('mcp')
+            );
+        },
         profileDomainOptions() {
             const domains = Array.isArray(this.salesChannel?.domains) ? this.salesChannel.domains : [];
             return domains.map((domain) => ({ value: domain.url, label: domain.url })).filter((option) => option.value);

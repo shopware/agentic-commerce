@@ -63,6 +63,7 @@
           "transportA2aDescription": "A2A – Agent-zu-Agent-Protokoll.",
           "transportEmbeddedDescription": "Embedded – eingebettete In-Context-Oberfläche.",
           "transportMcpDescription": "MCP – Model-Context-Protocol-Server.",
+          "mcpSwitchedOffHint": "Agenten können MCP noch nicht nutzen: „Zugriff für KI-Agenten (MCP)“ ist für diesen Verkaufskanal ausgeschaltet. Schalte ihn in der Karte „Status“ des Verkaufskanals ein.",
           "docsLinkLabel": "Mehr über die UCP-Einstellungen in der Dokumentation erfahren",
           "docsUrl": "https://docs.shopware.com/de/shopware-6-de/erweiterungen/agentic-commerce#ucp-universal-commerce-protocol",
           "previewLabel": "Profilvorschau"

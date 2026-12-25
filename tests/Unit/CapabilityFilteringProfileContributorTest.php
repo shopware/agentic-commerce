@@ -11,7 +11,6 @@ use Shopware\Core\Framework\DataAbstractionLayer\EntityCollection;
 use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\EntitySearchResult;
-use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\Capability\UcpExtensionAvailability;
 use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
@@ -33,6 +32,8 @@ use Ucp\Sdk\Service\PaymentHandlerRegistryInterface;
 /** @internal */
 final class CapabilityFilteringProfileContributorTest extends TestCase
 {
+    use BuildsStoreApiMcpAvailability;
+
     #[Test]
     public function testItPrunesDiscountExtendsToAdvertisedParents(): void
     {
@@ -209,7 +210,7 @@ final class CapabilityFilteringProfileContributorTest extends TestCase
         return new CapabilityFilteringProfileContributor(
             new SalesChannelDomainResolver($domainRepository),
             new UcpConfigService($this->createMock(UcpConfigRepositoryInterface::class), $legacyStore),
-            new ShopwareVersionDetector('6.7.0.0'),
+            $this->storeApiMcpAvailability('6.7.0.0'),
             new UcpExtensionAvailability([], $paymentHandlerRegistry),
             $draftConfig,
         );

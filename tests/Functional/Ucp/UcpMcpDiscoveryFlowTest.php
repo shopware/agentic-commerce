@@ -7,6 +7,7 @@ namespace Swag\AgenticCommerce\Tests\Functional\Ucp;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Swag\AgenticCommerce\Ucp\Mcp\UcpMcpToolset;
@@ -46,6 +47,25 @@ final class UcpMcpDiscoveryFlowTest extends TestCase
     }
 
     #[Test]
+    public function testMcpIsNeitherAdvertisedNorServedWhileCoreHasItSwitchedOff(): void
+    {
+        $switch = 'Shopware\\Core\\Framework\\Mcp\\Controller\\StoreApiMcpServerController::CONFIG_KEY_ENABLED';
+        if (!\defined($switch)) {
+            self::markTestSkipped('This core has no switch for the Store API MCP endpoint.');
+        }
+        $this->configureUcpRuntime();
+        static::getContainer()->get(UcpConfigService::class)->saveConfig(['enabledTransports' => ['rest', 'mcp']], $this->ucpSalesChannelId);
+        self::assertContains('mcp', $this->advertisedTransports());
+
+        static::getContainer()->get(SystemConfigService::class)->set('core.mcp.storeApiEnabled', false, $this->ucpSalesChannelId);
+
+        self::assertNotContains('mcp', $this->advertisedTransports());
+        $response = $this->ucpRequest('POST', '/ucp/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list']);
+        self::assertSame(Response::HTTP_NOT_FOUND, $response->getStatusCode());
+        self::assertStringContainsString('UCP MCP is not available for this host.', (string) $response->getContent());
+    }
+
+    #[Test]
     public function testAPlainStoreApiSessionOnlyAdvertisesTheDiscoveryTools(): void
     {
         $this->requireShopware(self::CONNECT_TIME_TOOLSETS_VERSION);
@@ -70,6 +90,17 @@ final class UcpMcpDiscoveryFlowTest extends TestCase
         // Gated on the version, not on the probe: a probe broken by a core rename must fail here
         // rather than silently re-enable the fallback pass on every Store API connection.
         self::assertTrue(UcpMcpToolset::coreSupportsConnectTimeToolsets(), 'Core supports connect-time toolsets, but UcpMcpToolset no longer detects them.');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function advertisedTransports(): array
+    {
+        $response = $this->ucpRequest('GET', '/.well-known/ucp');
+        self::assertSame(Response::HTTP_OK, $response->getStatusCode(), (string) $response->getContent());
+
+        return array_column(array_merge(...array_values($this->decode($response)['ucp']['services'])), 'transport');
     }
 
     private function requireShopware(string $minimumVersion): void

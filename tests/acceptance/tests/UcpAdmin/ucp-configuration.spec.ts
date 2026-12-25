@@ -91,6 +91,8 @@ test.describe('Agentic Commerce tab configuration @UcpAdmin', () => {
     test('the MCP transport is offered exactly when the Admin API reports Store-API MCP support', async ({ TestDataService, AdminPage, browser }) => {
         const channel = await TestDataService.createStorefrontSalesChannelOnOwnHost();
         await TestDataService.activateUcp(channel.salesChannel.id, { enabledTransports: ['rest'] });
+        // Discovery leaves MCP out while core has it switched off for the channel.
+        await TestDataService.setChannelSystemConfig(channel.salesChannel.id, { 'core.mcp.storeApiEnabled': true });
         const ucpSalesChannelDetail = new UcpSalesChannelDetail(AdminPage);
 
         const meta = await ucpSalesChannelDetail.openAgenticCommerceTab(channel.salesChannel.id);

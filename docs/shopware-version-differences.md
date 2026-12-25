@@ -23,9 +23,12 @@ local lane tooling.
 ## MCP Tool Visibility
 
 The MCP transport is offered when core's `StoreApiMcpServerController` exists (first in
-`v6.7.12.0`), and on 6.7.12 and 6.7.13 only with the `MCP_SERVER` feature flag active.
-`/.well-known/ucp` advertises it on exactly those lines, which the `UcpProtocol` acceptance project
-(`mcp.spec.ts`) asserts.
+`v6.7.12.0`), and on 6.7.12 and 6.7.13 only with the `MCP_SERVER` feature flag active. From 6.7.18
+on, core also has a switch per sales channel, `core.mcp.storeApiEnabled`, labelled _AI agent access
+(MCP)_ and off by default. While it is off, `/.well-known/ucp` does not advertise MCP, `/ucp/mcp`
+answers `404`, and the UCP tab says why. The plugin never turns the switch on, because that also
+opens `/store-api/_mcp`. `StoreApiMcpAvailability` holds the rule. The `UcpProtocol` acceptance
+project (`mcp.spec.ts`) asserts the advertised transport.
 
 The UCP MCP tools belong to the `ucp` toolset, not to core's `discovery` group, whose tools are
 listed on every Store API session. What the first `tools/list` of a fresh session contains:
