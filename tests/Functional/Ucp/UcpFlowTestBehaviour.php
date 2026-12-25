@@ -79,7 +79,7 @@ trait UcpFlowTestBehaviour
         // The completed-checkout response requires order.permalink_url, which is built from the
         // continue-url template; set it (as the smoke does) before any config read is cached.
         $config->set('SwagAgenticCommerce.config.continueUrlTemplate', $this->ucpDomain.'/checkout/confirm?checkoutId={checkoutId}', $this->ucpSalesChannelId);
-        // Core ships the Store API MCP endpoint switched off; older cores ignore the key.
+        // From 6.7.18.0 core answers /store-api/_mcp only for sales channels that switch it on.
         $config->set('core.mcp.storeApiEnabled', true, $this->ucpSalesChannelId);
 
         $container->get(StaticAgentProfileFetcher::class)->setProfile($this->buildMerchantProfile());

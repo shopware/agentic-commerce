@@ -529,8 +529,6 @@ export class UcpTestDataService extends TestDataService {
      * the worker's agent profile passes the SDK's per-channel host checks.
      */
     async activateUcp(salesChannelId: string, overrides: Partial<UcpConfigPayload> = {}): Promise<UcpConfigPayload> {
-        // Core ships the Store API MCP endpoint switched off; older cores ignore the key.
-        await this.setChannelSystemConfig(salesChannelId, { 'core.mcp.storeApiEnabled': true });
         const response = await this.saveUcpConfig(salesChannelId, {
             active: true,
             enabledCapabilities: ALL_UCP_CAPABILITIES,
@@ -543,6 +541,11 @@ export class UcpTestDataService extends TestDataService {
             ...overrides,
         });
         expect(response.ok(), await response.text()).toBeTruthy();
+
+        if (overrides.enabledTransports?.includes('mcp')) {
+            // From 6.7.18.0 core answers /store-api/_mcp only for sales channels that switch it on.
+            await this.setChannelSystemConfig(salesChannelId, { 'core.mcp.storeApiEnabled': true });
+        }
 
         return ((await response.json()) as { data: UcpConfigPayload }).data;
     }
