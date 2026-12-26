@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Uuid\Uuid;
+use Swag\AgenticCommerce\Ucp\Checkout\CompletionPath;
 use Swag\AgenticCommerce\Ucp\Checkout\DoctrineDbalCheckoutCompletionStore;
 
 /**
@@ -35,13 +36,14 @@ final class DoctrineDbalCheckoutCompletionStoreTest extends TestCase
                     static::assertSame(Uuid::fromHexToBytes(self::ORDER_ID), $payload['order_id']);
                     static::assertSame(Uuid::fromHexToBytes(Defaults::LIVE_VERSION), $payload['order_version_id']);
                     static::assertArrayNotHasKey('sales_channel_id', $payload);
+                    static::assertSame('ucp_complete', $payload['completion_path']);
                     static::assertIsString($payload['created_at']);
 
                     return true;
                 }),
             );
 
-        (new DoctrineDbalCheckoutCompletionStore($connection))->complete(self::CHECKOUT_ID, self::ORDER_ID);
+        (new DoctrineDbalCheckoutCompletionStore($connection))->complete(self::CHECKOUT_ID, self::ORDER_ID, CompletionPath::Agent);
     }
 
     #[Test]

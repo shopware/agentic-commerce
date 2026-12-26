@@ -82,6 +82,10 @@ final class UcpCheckoutFlowTest extends TestCase
         $replayed = $this->decode($completeAgain);
         self::assertSame('completed', $replayed['status'], 'Expected a second checkout.complete to replay the completed session.');
         self::assertSame($orderId, $replayed['order']['id'] ?? null, 'Expected a second checkout.complete to place no second order.');
+        self::assertSame(['ucp_complete'], static::getContainer()->get(Connection::class)->fetchFirstColumn(
+            'SELECT completion_path FROM swag_agentic_commerce_ucp_checkout_completion WHERE checkout_id = :checkoutId AND order_id = :orderId',
+            ['checkoutId' => $checkoutId, 'orderId' => Uuid::fromHexToBytes($orderId)],
+        ));
 
         $completedGet = $this->ucpRequest('GET', '/ucp/v1/checkout-sessions/'.$checkoutId);
         self::assertSame(Response::HTTP_OK, $completedGet->getStatusCode(), (string) $completedGet->getContent());

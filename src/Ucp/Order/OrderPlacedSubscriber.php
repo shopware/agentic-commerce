@@ -14,6 +14,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompleter;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManagerInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
+use Swag\AgenticCommerce\Ucp\Checkout\CompletionPath;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -120,7 +121,7 @@ final class OrderPlacedSubscriber implements EventSubscriberInterface
                 payment: $payment,
             );
 
-            $this->completionStore->complete($checkoutId, $order->getId());
+            $this->completionStore->complete($checkoutId, $order->getId(), CompletionPath::Handoff);
         } finally {
             $lock->release();
         }

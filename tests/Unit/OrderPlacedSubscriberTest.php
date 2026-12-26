@@ -31,6 +31,7 @@ use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionManagerInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutSessionStore;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutWebhookUrlGuard;
+use Swag\AgenticCommerce\Ucp\Checkout\CompletionPath;
 use Swag\AgenticCommerce\Ucp\Checkout\OrderPermalinkBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
@@ -104,7 +105,7 @@ final class OrderPlacedSubscriberTest extends TestCase
         $completionStore->method('completedOrderId')->with(self::CHECKOUT_ID)->willReturn(null);
         $completionStore->expects(static::once())
             ->method('complete')
-            ->with(self::CHECKOUT_ID, self::ORDER_ID)
+            ->with(self::CHECKOUT_ID, self::ORDER_ID, CompletionPath::Handoff)
             ->willReturnCallback(static function () use (&$calls): void {
                 $calls[] = 'row';
             });
@@ -161,7 +162,7 @@ final class OrderPlacedSubscriberTest extends TestCase
 
         $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
         $completionStore->method('completedOrderId')->willReturn(null);
-        $completionStore->expects(static::once())->method('complete')->with(self::CHECKOUT_ID, self::ORDER_ID);
+        $completionStore->expects(static::once())->method('complete')->with(self::CHECKOUT_ID, self::ORDER_ID, CompletionPath::Handoff);
 
         $mapper = $this->createMock(ShopwareDataMapperInterface::class);
         $mapper->method('toOrderView')->willReturn(new OrderView(self::ORDER_ID, 'EUR', [], []));
@@ -187,7 +188,7 @@ final class OrderPlacedSubscriberTest extends TestCase
             ->with(self::CHECKOUT_ID, static::isInstanceOf(SalesChannelContext::class), 'completed');
         $completionStore = $this->createMock(CheckoutCompletionStoreInterface::class);
         $completionStore->method('completedOrderId')->with(self::CHECKOUT_ID)->willReturn(null);
-        $completionStore->expects(static::once())->method('complete')->with(self::CHECKOUT_ID, self::ORDER_ID);
+        $completionStore->expects(static::once())->method('complete')->with(self::CHECKOUT_ID, self::ORDER_ID, CompletionPath::Handoff);
 
         $mapper = $this->createMock(ShopwareDataMapperInterface::class);
         $mapper->method('toOrderView')->willReturn(new OrderView(self::ORDER_ID, 'EUR', [], []));

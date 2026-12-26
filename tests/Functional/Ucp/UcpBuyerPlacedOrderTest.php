@@ -50,6 +50,7 @@ final class UcpBuyerPlacedOrderTest extends TestCase
         self::assertNotEmpty($orderId);
 
         self::assertSame(1, $this->completionRows($checkoutId), 'Expected the buyer-placed order to write the completion record.');
+        self::assertSame('handoff', $this->completionPath($checkoutId), 'Expected the buyer-placed order to record the handoff path.');
 
         $get = $this->ucpRequest('GET', '/ucp/v1/checkout-sessions/'.$checkoutId);
         self::assertSame(Response::HTTP_OK, $get->getStatusCode(), (string) $get->getContent());
@@ -242,6 +243,14 @@ final class UcpBuyerPlacedOrderTest extends TestCase
         $this->browser->request($method, $this->ucpDomain.$path, [], [], $server, $body);
 
         return $this->browser->getResponse();
+    }
+
+    private function completionPath(string $checkoutId): mixed
+    {
+        return static::getContainer()->get(Connection::class)->fetchOne(
+            'SELECT completion_path FROM swag_agentic_commerce_ucp_checkout_completion WHERE checkout_id = :checkoutId',
+            ['checkoutId' => $checkoutId],
+        );
     }
 
     private function completionRows(string $checkoutId): int
