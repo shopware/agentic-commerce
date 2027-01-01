@@ -19,9 +19,11 @@ use Swag\AgenticCommerce\DependencyInjection\AgenticCommerceCoexistenceCompilerP
 use Swag\AgenticCommerce\DependencyInjection\TestAgentProfileFetcherCompilerPass;
 use Swag\AgenticCommerce\Exception\PluginFilesReplacedException;
 use Swag\AgenticCommerce\Exception\SdkNotAvailableException;
+use Swag\AgenticCommerce\Ucp\Admin\SigningKey\SigningKeyProvisioner;
 use Swag\AgenticCommerce\Ucp\DependencyInjection\AdvertiseUcpToolsWithoutToolsetPinningPass;
 use Swag\AgenticCommerce\UpdateProtection\ClassPreloader;
 use Swag\AgenticCommerce\UpdateProtection\LeftoverComposerDependencyRemover;
+use Swag\AgenticCommerce\UpdateProtection\ObsoleteSdkTables;
 use Swag\AgenticCommerce\UpdateProtection\PendingSdkSchema;
 use Swag\AgenticCommerce\UpdateProtection\UpdateProtectionServices;
 use Symfony\Component\DependencyInjection\Compiler\PassConfig;
@@ -163,6 +165,7 @@ final class SwagAgenticCommerce extends Plugin
         $this->removeLeftoverComposerDependency($updateContext);
         $this->markSdkSchemaAsPending();
         $this->bootstrapSdkSchema();
+        $this->provisionSigningKeys();
         $this->syncCoreAgenticFiles();
     }
 
@@ -182,6 +185,7 @@ final class SwagAgenticCommerce extends Plugin
         parent::activate($activateContext);
 
         $this->bootstrapSdkSchema();
+        $this->provisionSigningKeys();
         $this->syncCoreAgenticFiles();
     }
 
@@ -285,7 +289,23 @@ final class SwagAgenticCommerce extends Plugin
 
         // The plugin is not active during install yet, so SDK services are not wired into the container.
         // Build the bootstrapper directly and keep request handling free from schema checks.
+        ObsoleteSdkTables::dropFrom(Kernel::getConnection());
         (new SchemaBootstrapper(Kernel::getConnection()))->ensureSchema();
+    }
+
+    /**
+     * The container of the version before the update does not have the service; the next container build runs it then.
+     */
+    private function provisionSigningKeys(): void
+    {
+        if (!isset($this->container) || !$this->container->has(SigningKeyProvisioner::class)) {
+            return;
+        }
+
+        $provisioner = $this->container->get(SigningKeyProvisioner::class);
+        if ($provisioner instanceof SigningKeyProvisioner) {
+            $provisioner->provision();
+        }
     }
 
     private function markSdkSchemaAsPending(): void

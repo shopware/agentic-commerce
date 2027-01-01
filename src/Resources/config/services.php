@@ -105,6 +105,7 @@ use Swag\AgenticCommerce\TestData\Seeder\TestDataTax;
 use Swag\AgenticCommerce\TestData\ShopLanguagesLoader;
 use Swag\AgenticCommerce\TestData\TestDataEnvironment;
 use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
+use Swag\AgenticCommerce\Ucp\Admin\SigningKey\SigningKeyProvisioner;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
@@ -183,6 +184,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\env;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
 
 use Ucp\Sdk\Module\DiscountModule;
@@ -610,6 +612,11 @@ return static function (ContainerConfigurator $container): void {
     $services->set(UcpConfigService::class)
         ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
         ->arg('$salesChannelTypeResolver', service(AbstractSalesChannelTypeResolver::class));
+
+    // Public for the plugin's activate()/update() hooks.
+    $services->set(SigningKeyProvisioner::class)
+        ->arg('$configService', service_closure(UcpConfigService::class))
+        ->public();
 
     $services->alias(AbstractSalesChannelTypeResolver::class, SalesChannelTypeResolver::class);
     $services->alias(UcpConfigRepositoryInterface::class, DoctrineDbalUcpConfigRepository::class);

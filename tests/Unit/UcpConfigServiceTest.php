@@ -9,16 +9,42 @@ use PHPUnit\Framework\TestCase;
 use Swag\AgenticCommerce\AgenticFiles\AgenticFilesCoreBridgeInterface;
 use Swag\AgenticCommerce\System\SalesChannel\AbstractSalesChannelTypeResolver;
 use Swag\AgenticCommerce\System\SalesChannel\SalesChannelTypeClassification;
+use Swag\AgenticCommerce\Tests\Unit\Ucp\Admin\SigningKey\InMemorySigningKeyRepository;
+use Swag\AgenticCommerce\Ucp\Admin\SigningKey\UcpSigningKeyService;
 use Swag\AgenticCommerce\Ucp\Config\LegacyConfigStoreInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfig;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigException;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigRepositoryInterface;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
+use Ucp\Sdk\Security\DefaultSigningKeyManager;
 
 /** @internal */
 #[CoversClass(UcpConfigService::class)]
 final class UcpConfigServiceTest extends TestCase
 {
+    public function testItCreatesASigningKeyOnlyForActiveSalesChannelsWithoutOne(): void
+    {
+        $keys = new InMemorySigningKeyRepository();
+        $signingKeyService = new UcpSigningKeyService($keys, new DefaultSigningKeyManager());
+        $signingKeyService->create('active-with-key', 'existing-key');
+        $service = new UcpConfigService(
+            new InMemoryUcpConfigRepository([
+                'active-with-key' => UcpConfig::fromArray(['active' => true]),
+                'active-without-key' => UcpConfig::fromArray(['active' => true]),
+                'inactive' => UcpConfig::fromArray(['active' => false]),
+            ]),
+            $this->createMock(LegacyConfigStoreInterface::class),
+            signingKeyService: $signingKeyService,
+        );
+
+        $service->ensureSigningKeys();
+        $service->ensureSigningKeys();
+
+        static::assertSame(['existing-key'], array_column($signingKeyService->all('active-with-key'), 'kid'));
+        static::assertCount(1, $signingKeyService->all('active-without-key'));
+        static::assertSame([], $signingKeyService->all('inactive'));
+    }
+
     public function testItLoadsPersistedSalesChannelConfigFromRepository(): void
     {
         $repository = new InMemoryUcpConfigRepository([
@@ -411,6 +437,11 @@ final class InMemoryUcpConfigRepository implements UcpConfigRepositoryInterface
             static fn (UcpConfig $config): ?string => $config->profileDomain,
             $this->configs,
         ));
+    }
+
+    public function activeSalesChannelIds(): array
+    {
+        return array_keys(array_filter($this->configs, static fn (UcpConfig $config): bool => $config->active));
     }
 }
 

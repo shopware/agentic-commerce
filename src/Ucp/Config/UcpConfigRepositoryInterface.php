@@ -27,4 +27,9 @@ interface UcpConfigRepositoryInterface
      * @return array<string, string> profile domain by sales channel id
      */
     public function profileDomains(): array;
+
+    /**
+     * @return list<string> every sales channel whose stored config is active, whatever its type
+     */
+    public function activeSalesChannelIds(): array;
 }

@@ -122,6 +122,23 @@ final class DoctrineDbalUcpConfigRepository implements UcpConfigRepositoryInterf
         return $profileDomains;
     }
 
+    public function activeSalesChannelIds(): array
+    {
+        $rows = $this->connection->fetchAllAssociative(\sprintf(
+            'SELECT LOWER(HEX(sales_channel_id)) AS sales_channel_id, config_json FROM `%s`',
+            self::TABLE,
+        ));
+
+        $salesChannelIds = [];
+        foreach ($rows as $row) {
+            if ($this->hydrate($row)->active) {
+                $salesChannelIds[] = (string) $row['sales_channel_id'];
+            }
+        }
+
+        return $salesChannelIds;
+    }
+
     private function invalidateProfileDomains(): void
     {
         $this->cache?->invalidateTags([SalesChannelDomainResolver::CACHE_TAG]);
