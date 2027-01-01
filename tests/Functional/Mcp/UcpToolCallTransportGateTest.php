@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use Shopware\Core\DevOps\Environment\EnvironmentHelper;
 use Shopware\Core\Framework\Test\TestCaseBase\IntegrationTestBehaviour;
 use Shopware\Core\Framework\Test\TestCaseBase\KernelLifecycleManager;
+use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -63,6 +64,9 @@ final class UcpToolCallTransportGateTest extends TestCase
         self::assertIsArray($channel, \sprintf('Expected a storefront sales-channel domain at APP_URL (%s).', $this->baseUrl));
         $this->salesChannelId = $channel['id'];
         $this->accessKey = $channel['access_key'];
+
+        // From 6.7.18.0 core answers /store-api/_mcp only for sales channels that switch it on.
+        static::getContainer()->get(SystemConfigService::class)->set('core.mcp.storeApiEnabled', true, $this->salesChannelId);
     }
 
     public function testAUcpToolIsRefusedOnAChannelThatServesUcpOverRestOnly(): void
