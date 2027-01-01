@@ -66,6 +66,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\RouterInterface;
 use Ucp\Sdk\Domain\Checkout\Checkout;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
+use Ucp\Sdk\Domain\Checkout\OrderConfirmation;
 use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
 use Ucp\Sdk\Domain\Common\JsonObject;
 use Ucp\Sdk\Domain\Common\Message;
@@ -197,7 +198,7 @@ final class CheckoutCompleterTest extends TestCase
         self::assertSame(['completion-row', 'order-webhook', 'payment'], $this->calls);
         self::assertSame(CheckoutStatus::Completed, $checkout->status);
         self::assertSame(self::CHECKOUT_ID, $checkout->id);
-        self::assertSame(['id' => self::ORDER_ID, 'permalink_url' => 'https://shop.test/account/order/deep-link-code'], $checkout->order);
+        self::assertEquals(new OrderConfirmation(self::ORDER_ID, 'https://shop.test/account/order/deep-link-code'), $checkout->order);
         self::assertSame('ada@example.com', $checkout->buyer?->email);
     }
 

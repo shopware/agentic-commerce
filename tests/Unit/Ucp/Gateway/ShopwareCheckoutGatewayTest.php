@@ -108,6 +108,7 @@ use Ucp\Sdk\Domain\Checkout\CheckoutCompleteCommand;
 use Ucp\Sdk\Domain\Checkout\CheckoutCreateCommand;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
 use Ucp\Sdk\Domain\Checkout\CheckoutUpdateCommand;
+use Ucp\Sdk\Domain\Checkout\OrderConfirmation;
 use Ucp\Sdk\Domain\Checkout\Payment;
 use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
 use Ucp\Sdk\Domain\Common\Buyer;
@@ -319,7 +320,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
         $checkout = $this->gateway->create(new CheckoutCreateCommand(cartId: 'cart-token'), self::requestContext());
 
         self::assertSame(CheckoutStatus::Completed, $checkout->status);
-        self::assertSame(self::ORDER_ID, $checkout->order['id'] ?? null);
+        self::assertSame(self::ORDER_ID, $checkout->order?->id);
     }
 
     #[Test]
@@ -534,7 +535,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
         $checkout = $this->gateway->get('cart-token', self::requestContext());
 
         self::assertSame(CheckoutStatus::Completed, $checkout->status);
-        self::assertSame(['id' => self::ORDER_ID, 'permalink_url' => 'https://shop.test/account/order/deep-link-code'], $checkout->order);
+        self::assertEquals(new OrderConfirmation(self::ORDER_ID, 'https://shop.test/account/order/deep-link-code'), $checkout->order);
         self::assertSame('ada@example.com', $checkout->buyer?->email);
     }
 
@@ -547,7 +548,7 @@ final class ShopwareCheckoutGatewayTest extends TestCase
         $checkout = $this->gateway->complete(new CheckoutCompleteCommand('cart-token', new Payment([$this->invoiceInstrument()])), self::requestContext());
 
         self::assertSame(CheckoutStatus::Completed, $checkout->status);
-        self::assertSame(self::ORDER_ID, $checkout->order['id'] ?? null);
+        self::assertSame(self::ORDER_ID, $checkout->order?->id);
     }
 
     #[Test]
