@@ -11,6 +11,7 @@ use Shopware\Core\System\SalesChannel\SalesChannelContext;
 use Swag\AgenticCommerce\Ucp\Checkout\Payment\CompletionPaymentResult;
 use Ucp\Sdk\Domain\Checkout\Checkout;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
+use Ucp\Sdk\Domain\Checkout\OrderConfirmation;
 use Ucp\Sdk\Domain\Common\Buyer;
 use Ucp\Sdk\Domain\Common\EmbeddedSession;
 use Ucp\Sdk\Domain\Common\Link;
@@ -133,7 +134,7 @@ final class ShopwareCheckoutMapper
             $this->orderMapper->buyer($order),
             messages: $messages ?? $payment->messages(),
             continueUrl: $payment->continueUrl($continueUrl),
-            order: CheckoutStatus::Completed === $payment->status ? ['id' => $order->getId(), 'permalink_url' => $permalinkUrl] : null,
+            order: CheckoutStatus::Completed === $payment->status ? new OrderConfirmation($order->getId(), $permalinkUrl) : null,
         );
     }
 }

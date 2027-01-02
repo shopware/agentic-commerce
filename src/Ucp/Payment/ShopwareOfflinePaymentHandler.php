@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Swag\AgenticCommerce\Ucp\Payment;
 
 use Shopware\Core\Framework\Log\Package;
+use Ucp\Sdk\Domain\Checkout\AvailablePaymentInstrument;
 use Ucp\Sdk\Domain\Checkout\PaymentHandlerDescriptor;
 use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
 use Ucp\Sdk\Kernel\RequestContext;
@@ -65,7 +66,7 @@ final class ShopwareOfflinePaymentHandler implements ShopwarePaymentHandlerInter
                 'tokenization' => false,
                 'description' => 'Uses the payment method of the sales channel that runs the matching Shopware offline payment handler. No raw credential tokenization is performed.',
             ],
-            availableInstruments: [['type' => $instrumentType]],
+            availableInstruments: [new AvailablePaymentInstrument($instrumentType)],
         );
     }
 

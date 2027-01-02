@@ -8,8 +8,9 @@
 // acme/csv is a provider that does not exist today — included to prove the logic
 // is registry-driven, not hardcoded to specific providers or formats.
 const TEMPLATE_REGISTRY = {
-    openAi: { providerName: 'open-ai', fileFormat: 'jsonl' },
-    google: { providerName: 'google', fileFormat: 'xml' },
+    openAi: { providerName: 'open-ai', fileFormat: 'jsonl', includeVariants: false },
+    google: { providerName: 'google', fileFormat: 'xml', includeVariants: false },
+    meta: { providerName: 'meta', fileFormat: 'xml', includeVariants: true },
     futureProvider: { providerName: 'acme', fileFormat: 'csv' },
 };
 
@@ -32,7 +33,31 @@ global.Shopware = {
 
 const { swSalesChannelDetailOverride } = require('Resources/extension/sw-sales-channel/page/sw-sales-channel-detail');
 
-const { syncExportFileName } = swSalesChannelDetailOverride.methods;
+const { syncExportFileName, onTemplateModalConfirm } = swSalesChannelDetailOverride.methods;
+
+describe('sw-sales-channel-detail onTemplateModalConfirm', () => {
+    function confirmTemplate(templateName, productExport) {
+        const context = {
+            productExport: { isNew: () => true, ...productExport },
+            productComparison: { selectedTemplate: TEMPLATE_REGISTRY[templateName], showTemplateModal: true },
+            createNotificationInfo: jest.fn(),
+            $t: (key) => key,
+        };
+
+        onTemplateModalConfirm.call(context);
+
+        return context.productExport;
+    }
+
+    it('applies the Meta template defaults, including variant rows', () => {
+        expect(confirmTemplate('meta', { provider: 'google', includeVariants: false }))
+            .toMatchObject({ provider: 'meta', fileFormat: 'xml', includeVariants: true });
+    });
+
+    it.each(['google', 'openAi'])('turns variant rows off when switching from Meta to %s', (templateName) => {
+        expect(confirmTemplate(templateName, { provider: 'meta', includeVariants: true }).includeVariants).toBe(false);
+    });
+});
 const { shouldRenderAgenticCommerceTab, shouldRenderAgenticCommerceContent } = swSalesChannelDetailOverride.computed;
 
 describe('sw-sales-channel-detail syncExportFileName', () => {

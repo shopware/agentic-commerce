@@ -81,10 +81,22 @@ for (const [providerName, expectations] of Object.entries(feedProviders)) {
             expect(row[fields.title]).toBe(listedProduct.name);
             expect(row[fields.description]).toBe(listedProduct.description);
             expect(row[fields.price]).toBe(`${listedProduct.price[0].gross.toFixed(2)} ${currency.isoCode}`);
-            expect(row[fields.availability]).toBe('in_stock');
+            expect(row[fields.availability]).toBe(expectations.inStock);
             expect(row[fields.brand]).toBe(manufacturer.name);
             expect(row[fields.imageLink]).toMatch(/^https?:\/\/.+\/media\/.+\.png/);
             expect(row[fields.link]).toContain(listedProduct.productNumber);
+        });
+
+        test('a sold-out closeout product stays in the feed as out of stock', async ({ TestDataService, request }) => {
+            const soldOutProduct = await TestDataService.createProductWithImage({ stock: 0, isCloseout: true });
+
+            const feed = await TestDataService.createProductFeed(await shippedTemplate(providerName), [soldOutProduct.id]);
+            await TestDataService.saveFeedSettings(feed.feedChannel.id, expectations.settings);
+
+            const feedRows = await fetchFeed(request, feed, expectations);
+
+            expect(feedRows.map(row => row[fields.id])).toEqual([soldOutProduct.productNumber]);
+            expect(feedRows[0][fields.availability]).toBe(expectations.outOfStock);
         });
 
         test('product links carry the feed channel and its tracking codes, other links none', async ({ TestDataService, request }) => {

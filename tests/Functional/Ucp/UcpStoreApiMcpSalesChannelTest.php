@@ -11,6 +11,7 @@ use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\Uuid\Uuid;
 use Shopware\Core\System\SalesChannel\SalesChannelEntity;
+use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Swag\AgenticCommerce\Compatibility\ShopwareVersionDetector;
 use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
@@ -165,6 +166,7 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
             'navigationCategoryId' => $ucpSalesChannel->getNavigationCategoryId(),
             'customerGroupId' => $ucpSalesChannel->getCustomerGroupId(),
         ]], Context::createDefaultContext());
+        $this->switchOnStoreApiMcp($salesChannelId);
         static::getContainer()->get('product_visibility.repository')->create([[
             'productId' => $this->productId,
             'salesChannelId' => $salesChannelId,
@@ -209,8 +211,17 @@ final class UcpStoreApiMcpSalesChannelTest extends TestCase
                 'snippetSetId' => $ucpSalesChannel->getDomains()?->first()?->getSnippetSetId(),
             ]],
         ]], Context::createDefaultContext());
+        $this->switchOnStoreApiMcp($salesChannelId);
         static::getContainer()->get(UcpConfigService::class)->saveConfig(['active' => false], $salesChannelId);
 
         return $accessKey;
+    }
+
+    /**
+     * From 6.7.18.0 core answers /store-api/_mcp only for sales channels that switch it on.
+     */
+    private function switchOnStoreApiMcp(string $salesChannelId): void
+    {
+        static::getContainer()->get(SystemConfigService::class)->set('core.mcp.storeApiEnabled', true, $salesChannelId);
     }
 }

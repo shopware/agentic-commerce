@@ -38,6 +38,11 @@ __SHOPWARE_PHPSTAN_PARAMETERS__
             identifier: method.deprecated
             message: '#^Call to deprecated method addFlags\(\) of class #'
             path: src/Content/ProductExport/Tracking
+        # DBAL 4 deprecates these, but DBAL 3 of Shopware 6.5 and 6.6 lacks the replacements.
+        -
+            identifier: method.deprecated
+            message: '#^Call to deprecated method (listTableIndexes|getColumns|isPrimary)\(\) of class Doctrine\\DBAL\\Schema\\#'
+            path: src/UpdateProtection/ObsoleteSdkTables.php
 __SHOPWARE_UNEXPECTED_TEST_COVERS_IGNORE__
         # DBAL fetchAllKeyValue() declares array<int|string, mixed>; the actual keys/values are strings.
         -

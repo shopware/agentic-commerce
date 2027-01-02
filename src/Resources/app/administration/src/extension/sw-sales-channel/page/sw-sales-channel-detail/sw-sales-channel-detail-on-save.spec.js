@@ -121,6 +121,7 @@ function buildContext({ saveSalesChannel, isSaveSuccessful = true } = {}) {
     });
     ctx.hasUcpChanges = swSalesChannelDetailOverride.methods.hasUcpChanges.bind(ctx);
     ctx.refreshUcpPreview = swSalesChannelDetailOverride.methods.refreshUcpPreview.bind(ctx);
+    ctx.resetSaveChainPointer = swSalesChannelDetailOverride.methods.resetSaveChainPointer.bind(ctx);
     ctx.defaultAgenticCommerceExportConfig = [{ provider: 'open-ai' }];
     ctx.realSaveAgenticCommerceExportConfig = swSalesChannelDetailOverride.methods.saveAgenticCommerceExportConfig.bind(ctx);
     ctx.realValidateAgenticCommerceExportConfig = swSalesChannelDetailOverride.methods.validateAgenticCommerceExportConfig.bind(ctx);
@@ -445,6 +446,32 @@ describe('sw-sales-channel-detail onSave — export configuration validation', (
 
         expect(ctx.validateAgenticCommerceExportConfig.mock.invocationCallOrder[0])
             .toBeLessThan(ctx.$super.mock.invocationCallOrder[0]);
+    });
+
+    it('reports the export configuration as loading while any provider is still loading', () => {
+        const isLoadingAgenticCommerceExportConfig = swSalesChannelDetailOverride.computed.isLoadingAgenticCommerceExportConfig;
+
+        expect(isLoadingAgenticCommerceExportConfig.call({
+            agenticCommerceExportConfig: [{ isLoading: false }, { isLoading: true }],
+        })).toBe(true);
+        expect(isLoadingAgenticCommerceExportConfig.call({
+            agenticCommerceExportConfig: [{ isLoading: false }, { isLoading: false }],
+        })).toBe(false);
+    });
+
+    it('does not save before the export configuration has loaded, as validation would skip its required fields', async () => {
+        const ctx = buildContext({ saveSalesChannel: jest.fn(() => Promise.resolve(true)) });
+        ctx.agenticCommerceExportConfig[0].isLoading = true;
+        ctx.agenticCommerceExportConfig[0].isLoaded = false;
+        ctx.isLoadingAgenticCommerceExportConfig = true;
+        ctx._virtualCallStack = { onSave: 'sw-sales-channel-detail', createdComponent: 'sw-sales-channel-detail' };
+
+        await swSalesChannelDetailOverride.methods.onSave.call(ctx);
+
+        expect(ctx.validateAgenticCommerceExportConfig).not.toHaveBeenCalled();
+        expect(ctx.saveSalesChannel).not.toHaveBeenCalled();
+        expect(ctx.$super).not.toHaveBeenCalled();
+        expect(ctx._virtualCallStack).toEqual({ onSave: undefined, createdComponent: 'sw-sales-channel-detail' });
     });
 });
 

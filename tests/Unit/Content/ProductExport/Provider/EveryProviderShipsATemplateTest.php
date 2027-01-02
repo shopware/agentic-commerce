@@ -58,6 +58,24 @@ final class EveryProviderShipsATemplateTest extends TestCase
         }
     }
 
+    public function testEveryProviderValidatorIsTaggedForCoreValidation(): void
+    {
+        $validatorClasses = $this->concreteSubclassesIn('Validator', AbstractProviderValidator::class);
+        static::assertNotEmpty($validatorClasses);
+
+        $services = (string) file_get_contents(\dirname(__DIR__, 5).'/src/Resources/config/services.php');
+
+        foreach ($validatorClasses as $validatorClass) {
+            $shortName = (new \ReflectionClass($validatorClass))->getShortName();
+
+            static::assertMatchesRegularExpression(
+                '/->set\('.preg_quote($shortName, '/').'::class\)[^;]*->tag\(\'shopware\.product_export\.validator\'\)/',
+                $services,
+                \sprintf('%s is not tagged shopware.product_export.validator in services.php.', $shortName),
+            );
+        }
+    }
+
     public function testEveryTemplateBelongsToAProvider(): void
     {
         $providerNames = array_map(

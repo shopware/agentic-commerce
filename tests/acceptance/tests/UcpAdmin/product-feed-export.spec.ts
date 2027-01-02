@@ -25,6 +25,30 @@ test.describe('Product feed export settings @UcpAdmin', () => {
             headerTemplate: google.headerTemplate,
             bodyTemplate: google.bodyTemplate,
             footerTemplate: google.footerTemplate,
+            generateByCronjob: true,
+            interval: 86400,
+        });
+    });
+
+    test('the Meta template turns variant rows on and switching away from it turns them off again', async ({ TestDataService, AdminPage }) => {
+        const { salesChannel } = await TestDataService.createFeedSalesChannelWithExport('google');
+        const feed = new AgenticCommerceFeedDetail(AdminPage);
+        await feed.open(salesChannel.id);
+
+        await feed.chooseTemplate('meta');
+        await feed.confirmTemplateChange();
+        await feed.save();
+        expect((await TestDataService.getSalesChannelReadback(salesChannel.id)).productExports[0]).toMatchObject({
+            provider: 'meta',
+            includeVariants: true,
+        });
+
+        await feed.chooseTemplate('google');
+        await feed.confirmTemplateChange();
+        await feed.save();
+        expect((await TestDataService.getSalesChannelReadback(salesChannel.id)).productExports[0]).toMatchObject({
+            provider: 'google',
+            includeVariants: false,
         });
     });
 

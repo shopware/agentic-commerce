@@ -11,6 +11,7 @@ use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\Test\TestCaseBase\IntegrationTestBehaviour;
 use Shopware\Core\Framework\Test\TestCaseBase\KernelLifecycleManager;
 use Shopware\Core\Framework\Uuid\Uuid;
+use Shopware\Core\System\SystemConfig\SystemConfigService;
 use Swag\AgenticCommerce\Ucp\Capability\UcpCapabilityCatalog;
 use Swag\AgenticCommerce\Ucp\Config\ShopwareRuntimeConfigResolver;
 use Swag\AgenticCommerce\Ucp\Config\UcpConfigService;
@@ -84,6 +85,8 @@ trait UcpFlowTestBehaviour
             'signaturePolicy' => 'log',
             'continueUrlTemplate' => $this->ucpDomain.'/checkout/confirm?checkoutId={checkoutId}',
         ], $this->ucpSalesChannelId);
+        // From 6.7.18.0 core answers /store-api/_mcp only for sales channels that switch it on.
+        $container->get(SystemConfigService::class)->set('core.mcp.storeApiEnabled', true, $this->ucpSalesChannelId);
 
         $container->get(StaticAgentProfileFetcher::class)->setProfile($this->buildMerchantProfile());
     }

@@ -63,10 +63,12 @@ use Swag\AgenticCommerce\Content\ProductExport\AgenticProductExportDefinition;
 use Swag\AgenticCommerce\Content\ProductExport\AgenticProductExportHydrator;
 use Swag\AgenticCommerce\Content\ProductExport\Provider\AgenticCommerceProductExportProviderRegistry;
 use Swag\AgenticCommerce\Content\ProductExport\Provider\GoogleProductExportProvider;
+use Swag\AgenticCommerce\Content\ProductExport\Provider\MetaProductExportProvider;
 use Swag\AgenticCommerce\Content\ProductExport\Provider\OpenAiProductExportProvider;
 use Swag\AgenticCommerce\Content\ProductExport\Service\EssentialCharacteristicsResolver;
 use Swag\AgenticCommerce\Content\ProductExport\Service\JsonlAwareProductExportRenderer;
 use Swag\AgenticCommerce\Content\ProductExport\Service\ProductMeasurementsResolver;
+use Swag\AgenticCommerce\Content\ProductExport\Service\ValidatingProductExportFileHandler;
 use Swag\AgenticCommerce\Content\ProductExport\Subscriber\AgenticCommerceProductExportCriteriaSubscriber;
 use Swag\AgenticCommerce\Content\ProductExport\Subscriber\AgenticCommerceProductExportProviderContextSubscriber;
 use Swag\AgenticCommerce\Content\ProductExport\Subscriber\JsonlContentTypeSubscriber;
@@ -79,6 +81,7 @@ use Swag\AgenticCommerce\Content\ProductExport\Tracking\SalesChannelTrackingOrde
 use Swag\AgenticCommerce\Content\ProductExport\Twig\AgenticProductExportExtension;
 use Swag\AgenticCommerce\Content\ProductExport\Validator\GoogleProductExportValidator;
 use Swag\AgenticCommerce\Content\ProductExport\Validator\JsonlRowParser;
+use Swag\AgenticCommerce\Content\ProductExport\Validator\MetaProductExportValidator;
 use Swag\AgenticCommerce\Content\ProductExport\Validator\OpenAiProductExportValidator;
 use Swag\AgenticCommerce\SdkAvailability;
 use Swag\AgenticCommerce\System\SalesChannel\AbstractSalesChannelTypeResolver;
@@ -102,6 +105,7 @@ use Swag\AgenticCommerce\TestData\Seeder\TestDataTax;
 use Swag\AgenticCommerce\TestData\ShopLanguagesLoader;
 use Swag\AgenticCommerce\TestData\TestDataEnvironment;
 use Swag\AgenticCommerce\Ucp\Admin\Api\UcpAdminController;
+use Swag\AgenticCommerce\Ucp\Admin\SigningKey\SigningKeyProvisioner;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutCompletionStoreInterface;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilder;
 use Swag\AgenticCommerce\Ucp\Checkout\CheckoutContinueUrlBuilderInterface;
@@ -180,6 +184,7 @@ use function Symfony\Component\DependencyInjection\Loader\Configurator\env;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service_closure;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\tagged_iterator;
 
 use Ucp\Sdk\Module\DiscountModule;
@@ -608,6 +613,11 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$allowHttpLocalWebhookOverride', $allowHttpLocalWebhookOverride)
         ->arg('$salesChannelTypeResolver', service(AbstractSalesChannelTypeResolver::class));
 
+    // Public for the plugin's activate()/update() hooks.
+    $services->set(SigningKeyProvisioner::class)
+        ->arg('$configService', service_closure(UcpConfigService::class))
+        ->public();
+
     $services->alias(AbstractSalesChannelTypeResolver::class, SalesChannelTypeResolver::class);
     $services->alias(UcpConfigRepositoryInterface::class, DoctrineDbalUcpConfigRepository::class);
     $services->alias(LegacyConfigStoreInterface::class, SystemConfigLegacyConfigStore::class);
@@ -649,6 +659,9 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$salesChannelRepository', service('sales_channel.repository'))
         ->tag('swag_agentic_commerce.product_export.provider');
 
+    $services->set(MetaProductExportProvider::class)
+        ->tag('swag_agentic_commerce.product_export.provider');
+
     // ── Product export: essential characteristics & measurements ─────────────
 
     $services->set(EssentialCharacteristicsResolver::class)
@@ -663,6 +676,17 @@ return static function (ContainerConfigurator $container): void {
     $services->set(JsonlAwareProductExportRenderer::class)
         ->decorate('Shopware\\Core\\Content\\ProductExport\\Service\\ProductExportRenderer')
         ->arg('$inner', service('.inner'));
+
+    $services->set(ValidatingProductExportFileHandler::class)
+        ->decorate('Shopware\\Core\\Content\\ProductExport\\Service\\ProductExportFileHandler')
+        ->args([
+            service('.inner'),
+            service('shopware.filesystem.private'),
+            service('product_export.repository'),
+            service('Shopware\\Core\\Content\\ProductExport\\Service\\ProductExportValidator'),
+            service('logger'),
+            param('product_export.directory'),
+        ]);
 
     // ── Product export: subscribers ───────────────────────────────────────────
 
@@ -680,6 +704,9 @@ return static function (ContainerConfigurator $container): void {
         ->tag('shopware.product_export.validator');
 
     $services->set(GoogleProductExportValidator::class)
+        ->tag('shopware.product_export.validator');
+
+    $services->set(MetaProductExportValidator::class)
         ->tag('shopware.product_export.validator');
 
     // ── Tracking: entity definitions (plugin-owned until SW 6.7.10+) ─────────

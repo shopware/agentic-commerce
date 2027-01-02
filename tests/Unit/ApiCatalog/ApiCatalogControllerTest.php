@@ -127,6 +127,11 @@ final class ApiCatalogControllerTest extends TestCase
             {
                 return [];
             }
+
+            public function activeSalesChannelIds(): array
+            {
+                return [];
+            }
         };
 
         return new UcpConfigService($repository, $this->createMock(LegacyConfigStoreInterface::class));

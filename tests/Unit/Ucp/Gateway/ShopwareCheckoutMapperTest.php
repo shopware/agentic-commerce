@@ -27,6 +27,7 @@ use Swag\AgenticCommerce\Ucp\Gateway\ShopwareOrderMapper;
 use Ucp\Sdk\Domain\Cart\AppliedDiscount;
 use Ucp\Sdk\Domain\Cart\Discounts;
 use Ucp\Sdk\Domain\Checkout\CheckoutStatus;
+use Ucp\Sdk\Domain\Checkout\OrderConfirmation;
 use Ucp\Sdk\Domain\Common\Buyer;
 use Ucp\Sdk\Domain\Common\Link;
 use Ucp\Sdk\Domain\Common\Message;
@@ -184,7 +185,7 @@ final class ShopwareCheckoutMapperTest extends TestCase
         $checkout = $this->mapper->toPlacedOrderCheckout($this->order(), 'checkout-1', 'EUR', 'https://shop.test/checkout/checkout-1', 'https://shop.test/account/order/code', [], CompletionPaymentResult::completed());
 
         self::assertSame(CheckoutStatus::Completed, $checkout->status);
-        self::assertSame(['id' => 'order-1', 'permalink_url' => 'https://shop.test/account/order/code'], $checkout->order);
+        self::assertEquals(new OrderConfirmation('order-1', 'https://shop.test/account/order/code'), $checkout->order);
         self::assertSame('https://shop.test/checkout/checkout-1', $checkout->continueUrl);
         self::assertSame('ada@example.com', $checkout->buyer?->email);
         self::assertSame([], $checkout->messages);

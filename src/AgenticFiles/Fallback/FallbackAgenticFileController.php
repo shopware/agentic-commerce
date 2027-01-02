@@ -13,8 +13,8 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 
-#[Route(defaults: [PlatformRequest::ATTRIBUTE_ROUTE_SCOPE => [StorefrontRouteScope::ID], 'auth_required' => false])]
 /** @internal */
+#[Route(defaults: [PlatformRequest::ATTRIBUTE_ROUTE_SCOPE => [StorefrontRouteScope::ID], 'auth_required' => false])]
 #[Package('discovery')]
 final class FallbackAgenticFileController
 {
@@ -52,7 +52,7 @@ final class FallbackAgenticFileController
         return new Response(
             $this->renderer->render($fileName, $context),
             Response::HTTP_OK,
-            ['content-type' => $this->renderer->contentType($fileName)],
+            ['Content-Type' => $this->renderer->contentType($fileName)],
         );
     }
 }

@@ -35,6 +35,13 @@ describe('sw-sales-channel-detail template override', () => {
         expect(template).not.toContain('@template-modal-confirm="onTemplateModalConfirm"');
     });
 
+    it('keeps Save disabled and loading while the feed settings load', () => {
+        expect(template).toContain(':is-loading="isLoading || isSavingUcp || isLoadingAgenticCommerceExportConfig"');
+        expect(template).toContain(
+            ':disabled="!allowSaving || isLoading || isSavingUcp || isLoadingAgenticCommerceExportConfig || productComparison.invalidFileName"',
+        );
+    });
+
     it('shows a localized warning when the routed content gate denies access', () => {
         expect(template).toContain('<template v-if="!isAgenticCommerce || shouldRenderAgenticCommerceContent">');
         expect(template).toContain('class="sw-sales-channel-detail__content-denied"');

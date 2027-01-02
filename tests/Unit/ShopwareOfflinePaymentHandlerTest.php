@@ -16,6 +16,7 @@ use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\IdSearchResult;
 use Swag\AgenticCommerce\Ucp\Payment\SalesChannelPaymentMethods;
 use Swag\AgenticCommerce\Ucp\Payment\ShopwareOfflinePaymentHandler;
+use Ucp\Sdk\Domain\Checkout\AvailablePaymentInstrument;
 use Ucp\Sdk\Domain\Checkout\PaymentInstrument;
 
 /** @internal */
@@ -54,7 +55,7 @@ final class ShopwareOfflinePaymentHandlerTest extends TestCase
         self::assertSame('com.shopware.invoice', $descriptor->id);
         self::assertSame('2026-08-25', $descriptor->version);
         self::assertSame('https://developer.shopware.com/ucp/payment-handlers/invoice', $descriptor->spec);
-        self::assertSame([['type' => 'invoice']], $descriptor->availableInstruments);
+        self::assertEquals([new AvailablePaymentInstrument('invoice')], $descriptor->availableInstruments);
         self::assertFalse($descriptor->config['tokenization']);
         self::assertSame(['id' => 'com.shopware.invoice', 'version' => '2026-08-25', 'spec' => 'https://developer.shopware.com/ucp/payment-handlers/invoice', 'config' => $descriptor->config, 'available_instruments' => [['type' => 'invoice']]], $descriptor->toWire());
     }
@@ -67,7 +68,7 @@ final class ShopwareOfflinePaymentHandlerTest extends TestCase
 
         $descriptor = $handler->descriptor(self::ucpRequestContext(self::SALES_CHANNEL_ID));
 
-        self::assertSame([['type' => 'cash_on_delivery']], $descriptor?->availableInstruments);
+        self::assertEquals([new AvailablePaymentInstrument('cash_on_delivery')], $descriptor?->availableInstruments);
         self::assertSame('https://developer.shopware.com/ucp/payment-handlers/cash-on-delivery', $descriptor->spec);
     }
 

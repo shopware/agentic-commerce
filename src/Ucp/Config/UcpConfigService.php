@@ -169,6 +169,18 @@ final class UcpConfigService
         return $this->repository->profileDomains();
     }
 
+    /**
+     * Creates a signing key for every active sales channel that has none left.
+     */
+    public function ensureSigningKeys(): void
+    {
+        foreach ($this->getConfigs($this->repository->activeSalesChannelIds()) as $salesChannelId => $config) {
+            if ($config->active) {
+                $this->ensureSigningKey($salesChannelId);
+            }
+        }
+    }
+
     private function isEligible(string $salesChannelId): bool
     {
         return null === $this->salesChannelTypeResolver
